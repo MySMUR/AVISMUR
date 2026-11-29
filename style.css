@@ -3958,3 +3958,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 
 /* Reprise d'une check-list : ancienne valeur barrée avant la nouvelle */
 .modif-avant { color: var(--gris); font-weight: 400; }
+
+/* Plein fait depuis la check-list : carburant à 8/8 sur fond vert clair, AdBlue fait en gras sur fond vert */
+.parc-tableau td.plein-fait { background-color: #DDF3EF; }
+.parc-tableau td.adblue-fait { color: #fff; font-weight: 700; background-color: var(--rhone); }

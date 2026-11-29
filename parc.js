@@ -237,6 +237,16 @@ const Parc = (() => {
     return lignes;
   }
 
+  const heureDe = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  /** Plein fait aujourd'hui et plus récent que la check-list du jour (ou sans check-list) : sinon la check-list le reflète déjà. */
+  function pleinApresChecklist(info) {
+    const p = info && info.dernierPlein;
+    if (!p || jourISO(p.date) !== jourISO(new Date())) return null;
+    if (info.statut && new Date(info.statut.date) >= new Date(p.date)) return null;
+    return p;
+  }
+
   function cellule(libelle, valeur) {
     if (valeur === undefined) return { texte: '—', classe: 'na', titre: 'Non concerné' };
     if (valeur === '' || valeur === null) return { texte: '', classe: 'vide' };
@@ -370,6 +380,15 @@ const Parc = (() => {
       }
       corps.append(ligne(l.libelle, infos.map((x) => {
         const reponses = x.info.statut && x.info.statut.reponses;
+        // Plein fait aujourd'hui après la check-list : carburant à 8/8 (fond vert clair), AdBlue « fait » (fond vert).
+        const plein = !passe ? pleinApresChecklist(x.info) : null;
+        if (plein && /carburant/i.test(l.libelle)) {
+          const j8 = niveauJauge(l.libelle, '8/8');
+          if (j8) return el('td', { classe: `plein-fait${classeColonne(x)}`, title: `Plein fait à ${heureDe(plein.date)}${plein.agent ? ` · ${plein.agent}` : ''}` }, elementJauge(j8, true));
+        }
+        if (plein && plein.adblue && /ad-?blue/i.test(l.libelle) && !(reponses && /non concern/i.test(String(reponses[Object.keys(reponses).find((k) => normaliser(canonique(k)) === l.id)] ?? '')))) {
+          return el('td', { classe: `adblue-fait${classeColonne(x)}`, title: `Ad-blue fait à ${heureDe(plein.date)}${plein.agent ? ` · ${plein.agent}` : ''}`, texte: '✓ Ad Blue fait' });
+        }
         if (!reponses) return el('td', { classe: `vide${classeColonne(x)}` });
         const cle = Object.keys(reponses).find((k) => normaliser(canonique(k)) === l.id);
         const c = cellule(l.libelle, cle === undefined ? undefined : reponses[cle]);
