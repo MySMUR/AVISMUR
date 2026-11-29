@@ -603,6 +603,9 @@ const Parc = (() => {
   // Check-lists : jour par jour, ou recherche entre deux dates
   function listeVerifs(liste, ouvrirPremiere) {
     const ul = el('ul', { classe: 'parc-verifs' });
+    // Check-list précédente du même jour : une reprise n'affiche que ce qui a changé.
+    const precedente = (cl) => liste.filter((x) => jourISO(x.date) === jourISO(cl.date) && new Date(x.date) < new Date(cl.date))
+      .sort((x, y) => new Date(y.date) - new Date(x.date))[0] || null;
     liste.forEach((cl, i) => {
       const r = cl.reponses || {};
       const anomalies = cl.anomalies || [];
@@ -613,7 +616,7 @@ const Parc = (() => {
           el('span', { classe: 'parc-resume', texte: [r.Kilométrage ? km(r.Kilométrage) : '', r.Carburant ? `carburant ${r.Carburant}` : ''].filter(Boolean).join(' · ') }),
           el('span', { classe: anomalies.length ? 'parc-badge attention' : 'parc-badge ok', texte: anomalies.length ? `${anomalies.length} anomalie(s)` : 'sans anomalie' })),
         anomalies.length ? el('div', { classe: 'note-parc anomalie' }, el('ul', {}, ...anomalies.map((a) => el('li', { texte: nettoyerAnomalie(a) })))) : null,
-        rendreReponses(r))));
+        precedente(cl) ? rendreModifications(precedente(cl).reponses, r, new Date(precedente(cl).date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })) : rendreReponses(r))));
     });
     return ul;
   }

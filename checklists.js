@@ -139,6 +139,61 @@ function rendreReponses(reponses) {
   return racine;
 }
 
+/** Valeur d'une réponse pour une comparaison : obus en bars, carburant n/8, « vide » si non renseigné. */
+function texteValeurReponse(libelle, valeur) {
+  if (valeur === '' || valeur === null || valeur === undefined) return 'vide';
+  const j = niveauJauge(libelle, valeur);
+  if (j) return j.max === 10 ? `${j.n * 20} B` : `${j.n}/${j.max}`;
+  return String(valeur);
+}
+
+/**
+ * Check-list reprise et modifiée : seulement les éléments qui ont changé par rapport à la précédente
+ * (ancienne valeur barrée → nouvelle), classés par rubrique.
+ */
+function rendreModifications(avant, apres, heureAvant) {
+  const a = avant || {}; const b = apres || {};
+  const cles = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((k) => !k.startsWith('Position (') && String(a[k] ?? '') !== String(b[k] ?? ''));
+  const racine = document.createElement('div');
+  racine.className = 'reponses-rubriques reponses-modifs';
+  const resume = document.createElement('p');
+  resume.className = 'aide-question';
+  resume.textContent = `Reprise de la check-list de ${heureAvant} : ${cles.length ? `${cles.length} élément${cles.length > 1 ? 's' : ''} modifié${cles.length > 1 ? 's' : ''}` : 'aucune modification'}.`;
+  racine.append(resume);
+  const groupes = new Map();
+  cles.forEach((cle) => {
+    const m = /^(.*?)\s*\[(.*)\]\s*$/.exec(cle);
+    const rubrique = m && m[1] ? m[1] : rubriqueSansCrochets(cle);
+    if (!groupes.has(rubrique)) groupes.set(rubrique, []);
+    groupes.get(rubrique).push({ cle, libelle: m && m[1] ? m[2] : cle });
+  });
+  groupes.forEach((lignes, rubrique) => {
+    const section = document.createElement('section');
+    section.className = 'reponses-rubrique';
+    const titre = document.createElement('h4');
+    titre.textContent = rubrique;
+    const liste = document.createElement('dl');
+    liste.className = 'reponses';
+    lignes.forEach(({ cle, libelle }) => {
+      const ligne = document.createElement('div');
+      ligne.className = `reponse${b[cle] === 'Manquant' ? ' manquant' : ''}`;
+      const dt = document.createElement('dt');
+      dt.textContent = libelle;
+      const dd = document.createElement('dd');
+      const ancien = document.createElement('s');
+      ancien.className = 'modif-avant';
+      ancien.textContent = texteValeurReponse(libelle, a[cle]);
+      dd.append(ancien, ' → ', texteValeurReponse(libelle, b[cle]));
+      ligne.append(dt, dd);
+      liste.append(ligne);
+    });
+    section.append(titre, liste);
+    racine.append(section);
+  });
+  return racine;
+}
+
 // Valeurs aberrantes : on avertit l'utilisateur, qui confirme s'il est sûr de lui (jamais de blocage définitif).
 const PLAUSIBLE = {
   kmMax: 500000, // au-delà : compteur mal lu ou faute de frappe

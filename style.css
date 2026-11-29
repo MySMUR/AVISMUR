@@ -3953,3 +3953,6 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 /* Agents ayant fait la check-list : le détail apparaît au survol (ou au focus) du nom */
 .auteur-cl { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .auteur-cl:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 3px; }
+
+/* Reprise d'une check-list : ancienne valeur barrée avant la nouvelle */
+.modif-avant { color: var(--gris); font-weight: 400; }
