@@ -840,7 +840,7 @@ const Parc = (() => {
       })));
       grille.append(el('figure', { classe: 'parc-face' }, el('figcaption', { texte: defauts.length ? `${libelle} (${defauts.length})` : libelle }), schema));
     });
-    corps.append(el('h3', { texte: 'Défauts connus (non réparés)' }), el('p', { classe: 'aide-question', texte: 'Touchez une pastille pour voir le détail et la photo.' }), grille, el('h3', { texte: 'Défauts signalés et réparés' }));
+    corps.append(grille, el('h3', { texte: 'Défauts signalés et réparés' }));
     panneauListe(corps, 'exterieur');
   }
 
