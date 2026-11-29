@@ -46,6 +46,12 @@ const SEUILS_ANOMALIE = {
 const RUBRIQUE_FLUIDES = 'Fluides médicaux';
 const rubriqueSansCrochets = (libelle) => (/obus|bouteille/i.test(libelle) ? RUBRIQUE_FLUIDES : 'Général');
 
+/** Anomalie « Manquant : Rubrique : Item » (anciennes check-lists) → « Manquant : Item » : on ne garde que l'item. */
+function nettoyerAnomalie(a) {
+  const m = /^Manquant : [^:]+ : (.+)$/.exec(String(a));
+  return m ? `Manquant : ${m[1]}` : String(a);
+}
+
 /** Niveau « jaugeable » d'une réponse : obus/bouteille (n/10) ou carburant (n/8) ; null sinon. */
 function niveauJauge(libelle, valeur) {
   let n = null; let max = null;

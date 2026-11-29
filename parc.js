@@ -358,7 +358,7 @@ const Parc = (() => {
       const liste = x.info.statut ? x.info.statut.anomalies : null;
       if (!liste) return el('td', { classe: `vide${classeColonne(x)}` });
       return liste.length
-        ? el('td', { classe: `attention${classeColonne(x)}`, title: liste.join('\n'), texte: String(liste.length) })
+        ? el('td', { classe: `attention${classeColonne(x)}`, title: liste.map(nettoyerAnomalie).join('\n'), texte: String(liste.length) })
         : el('td', { classe: `ok${classeColonne(x)}`, texte: '✓', title: 'Aucune anomalie' });
     }), 'parc-synthese'));
 
@@ -495,7 +495,7 @@ const Parc = (() => {
         classe: `tuile-pastille ${(cl.anomalies || []).length ? 'anomalie' : 'fait'}`,
         title: `${date(cl.date)} · ${(cl.anomalies || []).length} anomalie(s)`, texte: jour(cl.date).slice(0, 5),
       }))),
-      derniere && (derniere.anomalies || []).length ? petit(`${derniere.anomalies.length} anomalie(s) : ${derniere.anomalies.slice(0, 2).join(' ; ')}${derniere.anomalies.length > 2 ? '…' : ''}`, 'alerte') : null);
+      derniere && (derniere.anomalies || []).length ? petit(`${derniere.anomalies.length} anomalie(s) : ${derniere.anomalies.slice(0, 2).map(nettoyerAnomalie).join(' ; ')}${derniere.anomalies.length > 2 ? '…' : ''}`, 'alerte') : null);
 
     // Kilométrage : dernier relevé et moyenne récente
     const pointsKm = verifs.concat(pleins).map((e) => ({ date: e.date, km: Number((e.reponses && e.reponses.Kilométrage) || (e.detail && e.detail.km)) }))
@@ -612,7 +612,7 @@ const Parc = (() => {
           el('strong', { texte: date(cl.date) }), el('span', { texte: cl.agent || '' }),
           el('span', { classe: 'parc-resume', texte: [r.Kilométrage ? km(r.Kilométrage) : '', r.Carburant ? `carburant ${r.Carburant}` : ''].filter(Boolean).join(' · ') }),
           el('span', { classe: anomalies.length ? 'parc-badge attention' : 'parc-badge ok', texte: anomalies.length ? `${anomalies.length} anomalie(s)` : 'sans anomalie' })),
-        anomalies.length ? el('div', { classe: 'note-parc anomalie' }, el('ul', {}, ...anomalies.map((a) => el('li', { texte: a })))) : null,
+        anomalies.length ? el('div', { classe: 'note-parc anomalie' }, el('ul', {}, ...anomalies.map((a) => el('li', { texte: nettoyerAnomalie(a) })))) : null,
         rendreReponses(r))));
     });
     return ul;

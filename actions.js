@@ -132,7 +132,7 @@ const Actions = (() => {
     }
     const liste = rendreReponses(cl.reponses);
     const anomalies = cl.anomalies && cl.anomalies.length
-      ? el('div', { classe: 'note-parc anomalie' }, el('p', { texte: 'Anomalies :' }), el('ul', {}, ...cl.anomalies.map((a) => el('li', { texte: a }))))
+      ? el('div', { classe: 'note-parc anomalie' }, el('p', { texte: 'Anomalies :' }), el('ul', {}, ...cl.anomalies.map((a) => el('li', { texte: nettoyerAnomalie(a) }))))
       : el('p', { classe: 'note-parc fait', texte: 'Aucune anomalie.' });
     fenetre(`${v.nom || v.id} · check-list du ${date(cl.date)}`,
       el('p', { classe: 'fenetre-resume', texte: `Par ${cl.agent}` }), anomalies, liste, boutonRetour(v, info, etatV));

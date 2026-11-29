@@ -630,7 +630,7 @@ const Ambulancier = (() => {
     // Anomalies au survol (ordinateur)
     if (etatV.statut && etatV.statut.anomalies.length) {
       const liste = el('ul');
-      etatV.statut.anomalies.forEach((a) => liste.append(el('li', { texte: a })));
+      etatV.statut.anomalies.forEach((a) => liste.append(el('li', { texte: nettoyerAnomalie(a) })));
       bouton.append(el('span', { classe: 'infobulle', role: 'tooltip' }, el('strong', { texte: 'Anomalies du jour' }), liste));
     }
     return bouton;
@@ -753,7 +753,7 @@ const Ambulancier = (() => {
       const pied = el('p', { classe: 'note-reprise', texte: 'Ses réponses sont reprises ci-dessous. Pour corriger, modifiez puis enregistrez : la nouvelle check-list remplace la précédente.' });
       if (statut.anomalies.length) {
         const liste = el('ul');
-        statut.anomalies.forEach((a) => liste.append(el('li', { texte: a })));
+        statut.anomalies.forEach((a) => liste.append(el('li', { texte: nettoyerAnomalie(a) })));
         note.append(liste);
       }
       if (statut.reponses) note.append(pied);
