@@ -3932,3 +3932,11 @@ html[data-palette="dalto"] .dsm-avertissement { border-color: #8E1B5A; backgroun
 /* Statuts du matériel (couleurs posées en ligne : !important) */
 html[data-palette="dalto"] .mat-pastille[class*="statut-en-service"] { background: #DCEBF8 !important; color: #0B3F6B !important; }
 html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background: #F6E0EC !important; color: #5E1139 !important; }
+
+/* Administration d'un défaut réparé (remettre en cours, modifier, supprimer) */
+.defaut-admin { display: grid; gap: 0.4rem; margin-top: 0.6rem; }
+.defaut-admin .secondaire {
+  width: 100%; min-height: 3rem; padding: 0.6rem 1rem; font-weight: 600; text-align: left;
+  color: var(--bleu); background: #fff; border: 1px solid var(--bleu); border-radius: var(--rayon);
+}
+.defaut-admin .secondaire:hover { background: #EAF1FB; }

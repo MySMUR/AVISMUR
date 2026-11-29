@@ -740,7 +740,7 @@ const Parc = (() => {
     if (type === 'plein') return [d.km ? km(d.km) : '', d.carburant !== undefined && d.carburant !== '' ? `carburant ${d.carburant}/8` : '', d.adblue ? 'AdBlue complété' : '', d.commentaire].filter(Boolean).join(' · ');
     if (type === 'garage') return [d.motif, d.commentaire].filter(Boolean).join(' · ');
     if (type === 'nettoyage') return [d.interieur && d.exterieur ? 'Intérieur et extérieur' : (d.interieur ? 'Intérieur' : 'Extérieur'), d.commentaire].filter(Boolean).join(' · ');
-    if (type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', d.commentaire].filter(Boolean).join(' · ');
+    if (type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', (d.rouverts || []).length ? `${d.rouverts.length} remis en cours` : '', (d.supprimes || []).length ? `${d.supprimes.length} supprimé(s)` : '', (d.modifies || []).length ? `${d.modifies.length} modifié(s)` : '', d.commentaire].filter(Boolean).join(' · ');
     return '';
   }
   const ICONES = { plein: '⛽', garage: '🔧', nettoyage: '🧽', exterieur: '🚐' };
@@ -751,13 +751,7 @@ const Parc = (() => {
   /** Liste des défauts du véhicule (en cours en rouge, réparés en vert avec la date) ; toucher une ligne ouvre le détail. */
   function listeDefauts(entrees, e) {
     const v = vehiculesActifs().find((x) => x.id === choisi);
-    const tous = {};
-    const repares = {};
-    entrees.forEach((en) => {
-      const d = en.detail || {};
-      (d.defauts || []).forEach((x) => { tous[x.id] = { ...x, date: en.date, agent: en.agent }; });
-      (d.repares || []).forEach((idR) => { repares[idR] = { repareLe: en.date, reparePar: en.agent }; });
-    });
+    const { tous, repares } = Actions.defautsDepuisHistorique(entrees);
     // Défauts signalés sur cet appareil et pas encore revenus du serveur
     Ambulancier.infosVehicule(choisi).defauts.forEach((d) => { if (!tous[d.id]) tous[d.id] = d; });
     const liste = Object.values(tous).map((d) => {
@@ -772,10 +766,16 @@ const Parc = (() => {
       Actions.fermer();
       rendre();
     };
+    const apresRetouche = (d) => () => {
+      delete reparesIci[d.id];
+      [...memo.keys()].filter((k) => k.startsWith(`${choisi}|exterieur|`)).forEach((k) => memo.delete(k));
+      Actions.fermer();
+      rendre();
+    };
     return [texte(`${liste.length} défaut(s) · ${nbOuverts} en cours · ${liste.length - nbOuverts} réparé(s).`),
       el('ul', { classe: 'defauts-liste parc-defauts-histo' }, ...liste.map((d) => el('li', {}, el('button', {
         type: 'button', classe: `defaut-ligne${d.repare ? ' repare' : ''}`,
-        surclick: () => Actions.detailDefaut(v, d, d.repare, Actions.fermer, apresReparation(d)),
+        surclick: () => Actions.detailDefaut(v, d, d.repare, Actions.fermer, apresReparation(d), apresRetouche(d)),
       },
       el('span', { classe: `repere ${d.repare ? 'repare' : 'connu'}`, 'aria-hidden': 'true', texte: d.repare ? '✓' : '!' }),
       el('span', { classe: 'defaut-ligne-texte' },

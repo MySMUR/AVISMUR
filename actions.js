@@ -458,7 +458,7 @@ const Actions = (() => {
     const blocPasses = el('div', {});
     if (passes === null) blocPasses.append(el('p', { classe: 'aide-question', texte: 'Chargement des défauts passés…' }));
     else if (passes === false) blocPasses.append(el('p', { classe: 'aide-question', texte: 'Défauts passés indisponibles hors ligne.' }));
-    else if (passes.length) blocPasses.append(el('ul', { classe: 'defauts-liste' }, ...passes.map((d) => ligne(d, true))));
+    else if (passes.map(retoucher).filter(Boolean).length) blocPasses.append(el('ul', { classe: 'defauts-liste' }, ...passes.map(retoucher).filter(Boolean).map((d) => ligne(d, true))));
     else blocPasses.append(el('p', { classe: 'aide-question', texte: 'Aucun défaut passé.' }));
 
     const panneau = fenetre(titre,
@@ -470,13 +470,7 @@ const Actions = (() => {
     if (passes === null) {
       App.appeler('historiqueVehicule', { vehicule: v.id }).then((rep) => {
         if (!rep.ok) throw new Error();
-        const tous = {};
-        const repares = {};
-        (rep.historique || []).filter((e) => e.type === 'exterieur').forEach((e) => {
-          const d = e.detail || {};
-          (d.defauts || []).forEach((x) => { tous[x.id] = { ...x, date: e.date, agent: e.agent }; });
-          (d.repares || []).forEach((idR) => { repares[idR] = { repareLe: e.date, reparePar: e.agent }; });
-        });
+        const { tous, repares } = defautsDepuisHistorique((rep.historique || []).filter((e) => e.type === 'exterieur'));
         const liste = Object.values(tous).filter((d) => repares[d.id] && !info.defauts.some((x) => x.id === d.id))
           .map((d) => ({ ...d, ...repares[d.id] })).sort(recent);
         return liste;
@@ -486,22 +480,146 @@ const Actions = (() => {
     }
   }
 
-  /** Détail d'un défaut ; s'il est en cours, n'importe quel ambulancier peut le déclarer réparé. */
-  function detailDefaut(v, d, passe, revenir, apresReparation = null) {
+  // ---------- Retouches des défauts par les administrateurs des véhicules ----------
+  // Effets déjà demandés sur cet appareil, en attendant que le serveur les renvoie : id → { supprime, rouvert, commentaire, photoLocale, photoRetiree }.
+  const retouches = {};
+  const peutRetoucher = () => Boolean(App.aDroit && App.aDroit('VEHICULES'));
+
+  /**
+   * Défauts d'un véhicule d'après ses vérifications extérieures (toutes dates) : { tous, repares }.
+   * Les événements sont rejoués du plus ancien au plus récent : signalé, réparé, remis en cours, modifié, supprimé.
+   */
+  function defautsDepuisHistorique(entrees) {
+    const tous = {};
+    const repares = {};
+    [...entrees].sort((a, b) => new Date(a.date) - new Date(b.date)).forEach((en) => {
+      const d = en.detail || {};
+      (d.defauts || []).forEach((x) => { tous[x.id] = { ...x, date: en.date, agent: en.agent }; });
+      (d.repares || []).forEach((idR) => { repares[idR] = { repareLe: en.date, reparePar: en.agent }; });
+      (d.rouverts || []).forEach((idR) => { delete repares[idR]; });
+      (d.supprimes || []).forEach((idS) => { delete tous[idS]; delete repares[idS]; });
+      (d.modifies || []).forEach((m) => {
+        if (!tous[m.id]) return;
+        if (typeof m.commentaire === 'string') tous[m.id].commentaire = m.commentaire;
+        if (m.photo) tous[m.id].photo = m.photo;
+        else if (m.retirerPhoto) tous[m.id].photo = '';
+      });
+    });
+    Object.keys(retouches).forEach((idR) => {
+      const r = retouches[idR];
+      if (!tous[idR]) return;
+      if (r.supprime) { delete tous[idR]; delete repares[idR]; return; }
+      if (r.rouvert) delete repares[idR];
+      if (typeof r.commentaire === 'string') tous[idR].commentaire = r.commentaire;
+      if (r.photoLocale) { tous[idR].photoLocale = r.photoLocale; tous[idR].photo = ''; }
+      else if (r.photoRetiree) { tous[idR].photo = ''; tous[idR].photoLocale = ''; }
+    });
+    return { tous, repares };
+  }
+
+  /** Défaut réparé tel qu'on doit l'afficher après les retouches faites ici ; null s'il est supprimé ou remis en cours. */
+  function retoucher(d) {
+    const r = retouches[d.id];
+    if (!r) return d;
+    if (r.supprime || r.rouvert) return null;
+    const x = { ...d };
+    if (typeof r.commentaire === 'string') x.commentaire = r.commentaire;
+    if (r.photoLocale) { x.photoLocale = r.photoLocale; x.photo = ''; }
+    else if (r.photoRetiree) { x.photo = ''; x.photoLocale = ''; }
+    return x;
+  }
+
+  /** Fenêtre de confirmation : « Oui » exécute l'action, « Annuler » revient au détail du défaut. */
+  function confirmer(v, titre, question, libelleOui, surOui, retour) {
+    const panneau = fenetre(`${v.nom || v.id} · ${titre}`,
+      el('p', { texte: question }),
+      el('button', { type: 'button', classe: 'principal', texte: libelleOui, surclick: () => {
+        if (!surOui()) message(panneau, 'Enregistrement impossible.', 'erreur');
+      } }),
+      el('button', { type: 'button', classe: 'lien', texte: 'Annuler', surclick: retour }));
+  }
+
+  /** Détail d'un défaut ; s'il est en cours, n'importe quel ambulancier peut le déclarer réparé (après confirmation). */
+  function detailDefaut(v, d, passe, revenir, apresReparation = null, apresRetouche = null) {
     const photo = el('div', { classe: 'photo-defaut' });
+    const ici = () => detailDefaut(v, d, passe, revenir, apresReparation, apresRetouche);
+    const termine = apresRetouche || revenir;
+    const envoyer = (detail) => App.envoyerEvenement('exterieur', v.id, { defauts: [], repares: [], commentaire: '', ...detail });
+    const resume = (d.commentaire || 'Sans description');
+
+    const reparer = () => confirmer(v, 'défaut réparé', `Confirmer que ce défaut est réparé ? « ${resume} »`, '✓ Oui, il est réparé', () => {
+      if (!envoyer({ repares: [d.id] })) return false;
+      delete retouches[d.id];
+      (apresReparation || revenir)();
+      return true;
+    }, ici);
+
+    const rouvrir = () => confirmer(v, 'remettre en cours', `Remettre ce défaut en cours (non réparé) ? « ${resume} »`, '↺ Oui, remettre en cours', () => {
+      if (!envoyer({ rouverts: [d.id], rouvertsLocal: [{ ...d, photo: d.photo || '' }] })) return false;
+      retouches[d.id] = { ...retouches[d.id], rouvert: true };
+      termine();
+      return true;
+    }, ici);
+
+    const supprimer = () => confirmer(v, 'supprimer le défaut', `Supprimer définitivement ce défaut ? « ${resume} »`, '🗑 Oui, supprimer', () => {
+      if (!envoyer({ supprimes: [d.id] })) return false;
+      retouches[d.id] = { supprime: true };
+      termine();
+      return true;
+    }, ici);
+
+    const admin = passe && peutRetoucher() ? el('div', { classe: 'defaut-admin' },
+      el('h3', { classe: 'defauts-titre', texte: 'Administration du défaut' }),
+      el('button', { type: 'button', classe: 'secondaire', texte: '↺ Remettre en cours (non réparé)', surclick: rouvrir }),
+      el('button', { type: 'button', classe: 'secondaire', texte: '✎ Modifier la description ou la photo', surclick: () => modifierDefaut(v, d, ici, termine) }),
+      el('button', { type: 'button', classe: 'secondaire', texte: '🗑 Supprimer le défaut', surclick: supprimer })) : null;
+
     const panneau = fenetre(`${v.nom || v.id} · défaut`,
       el('p', {}, el('strong', { texte: d.commentaire || 'Sans description' })),
       el('p', { classe: 'aide-question', texte: `${FACES[d.face] || ''} · signalé le ${date(d.date)}${d.agent ? ` par ${d.agent}` : ''}` }),
       passe ? el('p', { classe: 'aide-question', texte: `Réparé le ${date(d.repareLe)}${d.reparePar ? ` (signalé par ${d.reparePar})` : ''}` }) : null,
       photo,
-      passe ? null : el('button', { type: 'button', classe: 'principal', texte: '✓ Signaler comme réparé', surclick: () => {
-        if (App.envoyerEvenement('exterieur', v.id, { defauts: [], repares: [d.id], commentaire: '' })) (apresReparation || revenir)();
-        else message(panneau, 'Enregistrement impossible.', 'erreur');
-      } }),
+      passe ? null : el('button', { type: 'button', classe: 'principal', texte: '✓ Signaler comme réparé', surclick: reparer }),
+      admin,
       el('button', { type: 'button', classe: 'lien', texte: '← Retour au schéma', surclick: revenir }));
     if (d.photoLocale) photo.append(el('img', { classe: 'photo-apercu', alt: 'Photo du défaut', src: d.photoLocale }));
     else if (d.photo) afficherPhotoServeur(photo, d.photo);
     else photo.append(el('p', { classe: 'aide-question', texte: 'Pas de photo pour ce défaut.' }));
+  }
+
+  /** Modification de la description et de la photo d'un défaut (administrateurs des véhicules). */
+  function modifierDefaut(v, d, retour, termine) {
+    const idC = id();
+    const saisie = { commentaire: d.commentaire || '', photo: '', retirer: false };
+    const actuelle = el('div', { classe: 'photo-defaut' });
+    const retirerActuelle = el('button', { type: 'button', classe: 'lien', texte: 'Retirer la photo actuelle', hidden: !(d.photo || d.photoLocale),
+      surclick: () => { saisie.retirer = true; retirerActuelle.hidden = true; afficher(); } });
+    function afficher() {
+      actuelle.textContent = '';
+      if (saisie.retirer) actuelle.append(el('p', { classe: 'aide-question', texte: 'La photo actuelle sera retirée.' }));
+      else if (d.photoLocale) actuelle.append(el('img', { classe: 'photo-apercu', alt: 'Photo du défaut', src: d.photoLocale }));
+      else if (d.photo) afficherPhotoServeur(actuelle, d.photo);
+      else actuelle.append(el('p', { classe: 'aide-question', texte: 'Pas de photo pour ce défaut.' }));
+    }
+    afficher();
+    const panneau = fenetre(`${v.nom || v.id} · modifier le défaut`,
+      el('div', { classe: 'champ' }, el('label', { for: idC, texte: 'Description' }),
+        el('input', { id: idC, valeur: saisie.commentaire, placeholder: 'Rayure, impact, bosse…', surinput: (e) => { saisie.commentaire = e.target.value; } })),
+      actuelle, retirerActuelle,
+      champPhoto('Nouvelle photo (remplace l\'actuelle)', (p) => { saisie.photo = p; }),
+      el('button', { type: 'button', classe: 'principal', texte: 'Enregistrer les modifications', surclick: () => {
+        const m = { id: d.id, commentaire: saisie.commentaire };
+        if (saisie.photo) m.photo = saisie.photo;
+        else if (saisie.retirer) m.retirerPhoto = true;
+        if (!App.envoyerEvenement('exterieur', v.id, { defauts: [], repares: [], modifies: [m], commentaire: '' })) { message(panneau, 'Enregistrement impossible.', 'erreur'); return; }
+        retouches[d.id] = {
+          ...retouches[d.id], commentaire: saisie.commentaire,
+          ...(saisie.photo ? { photoLocale: saisie.photo, photoRetiree: false } : {}),
+          ...(saisie.retirer && !saisie.photo ? { photoRetiree: true, photoLocale: '' } : {}),
+        };
+        termine();
+      } }),
+      el('button', { type: 'button', classe: 'lien', texte: 'Annuler', surclick: retour }));
   }
 
   /** Signalement d'un nouveau défaut à l'endroit touché. */
@@ -534,7 +652,7 @@ const Actions = (() => {
     if (e.type === 'plein') return [d.km ? `${Number(d.km).toLocaleString('fr-FR')} km` : '', `carburant ${d.carburant}/8`, d.adblue ? 'AdBlue' : '', d.commentaire].filter(Boolean).join(' · ');
     if (e.type === 'garage') return [d.motif, d.commentaire].filter(Boolean).join(' · ');
     if (e.type === 'nettoyage') return [d.interieur && d.exterieur ? 'intérieur et extérieur' : (d.interieur ? 'intérieur' : 'extérieur'), d.commentaire].filter(Boolean).join(' · ');
-    if (e.type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', d.commentaire].filter(Boolean).join(' · ');
+    if (e.type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', (d.rouverts || []).length ? `${d.rouverts.length} remis en cours` : '', (d.supprimes || []).length ? `${d.supprimes.length} supprimé(s)` : '', (d.modifies || []).length ? `${d.modifies.length} modifié(s)` : '', d.commentaire].filter(Boolean).join(' · ');
     return '';
   }
 
@@ -579,5 +697,5 @@ const Actions = (() => {
     return p;
   }
 
-  return { ouvrir, ouvrirAction, dialogue, proposerChecklist, fermer, silhouette, FACES, afficherPhotoServeur, detailDefaut };
+  return { ouvrir, ouvrirAction, dialogue, proposerChecklist, fermer, silhouette, FACES, afficherPhotoServeur, detailDefaut, defautsDepuisHistorique, retoucher };
 })();

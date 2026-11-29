@@ -977,10 +977,24 @@ const Ambulancier = (() => {
       if (detail.exterieur) i.dernierNettoyageExterieur = { ...base, commentaire: detail.commentaire };
     } else if (type === 'exterieur') {
       i.derniereVerifExterieure = base;
-      const repares = new Set(detail.repares || []);
+      const repares = new Set([...(detail.repares || []), ...(detail.supprimes || [])]);
       i.defauts = (i.defauts || []).filter((d) => !repares.has(d.id))
         .concat((detail.defauts || []).filter((d) => !(i.defauts || []).some((x) => x.id === d.id))
           .map((d) => ({ ...d, photo: '', photoLocale: d.photo || '', vehicule, ...base })));
+      // Défauts remis en cours par un administrateur (« rouvertsLocal » : copie du défaut, utile seulement ici).
+      (detail.rouvertsLocal || []).forEach((d) => {
+        if (!i.defauts.some((x) => x.id === d.id)) i.defauts.push({ ...d, vehicule });
+      });
+      // Description ou photo modifiée par un administrateur.
+      (detail.modifies || []).forEach((m) => {
+        i.defauts = i.defauts.map((d) => {
+          if (d.id !== m.id) return d;
+          const x = { ...d };
+          if (typeof m.commentaire === 'string') x.commentaire = m.commentaire;
+          if (m.photo) { x.photo = ''; x.photoLocale = m.photo; } else if (m.retirerPhoto) { x.photo = ''; x.photoLocale = ''; }
+          return x;
+        });
+      });
     }
     ecrireStockage(CLE_INFOS, tous);
     rendreVehicules();

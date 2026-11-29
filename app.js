@@ -941,7 +941,7 @@ function ouvrirInfoDuLien(lien) {
 }
 
 // Accès pour les écrans d'actions (actions.js).
-window.App = { appeler, envoyerEvenement, ouvrirChecklist };
+window.App = { appeler, envoyerEvenement, ouvrirChecklist, aDroit };
 Infos.initialiser({
   appeler,
   mettreEnFile,
