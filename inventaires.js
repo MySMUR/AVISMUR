@@ -7623,7 +7623,8 @@ const Inventaires = (() => {
         c.desaffecte.ignore ? el('small', { classe: 'inv-trace', texte: `Alerte ignorée${c.desaffecte.ignore.par ? ` par ${c.desaffecte.ignore.par}` : ''}${c.desaffecte.ignore.le ? ` le ${new Date(c.desaffecte.ignore.le).toLocaleDateString('fr-FR')}` : ''}. ` }) : null,
         el('button', { type: 'button', classe: 'lien', texte: 'Publier une alerte sur le mur', surclick: () => publierARetrouver(c) })) : null,
       ...(questionScelle ? [blocQuestionScelle(c)] : []),
-      !consultation && !modele && !questionScelle && !gestion ? blocScellesGroupes(c) : null,
+      // Encadré « N contenants scellables non vérifiés » (+ « Identifier le contenant ») retiré de l'affichage à la demande de Louis.
+      // blocScellesGroupes(c) est conservé au cas où on voudrait le rétablir.
       c.clAmbulancier && !modele ? blocNiveauxOxygene(c) : null,
       // Check-list : pas de récapitulatif (place laissée à la photo ; l'état se lit sur les gommettes).
       modele || !gestion ? null : el('p', { classe: `inv-statut ${b.classe}` },
