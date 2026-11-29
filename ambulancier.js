@@ -841,7 +841,7 @@ const Ambulancier = (() => {
           const cle = cleElement(q, i);
           const ok = etat.reponses[cle] === 'OK';
           reponses[cle] = ok ? 'OK' : 'Manquant';
-          if (!ok) manquants.push(`${q.titre} : ${i.libelle}`);
+          if (!ok) manquants.push(i.libelle);
         });
         return;
       }
