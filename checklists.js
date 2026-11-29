@@ -64,11 +64,19 @@ function niveauJauge(libelle, valeur) {
 function elementJauge(j, compacte = false) {
   const barre = document.createElement('span');
   barre.className = 'jauge-barre';
-  // Un rectangle par graduation (8 pour le carburant, 10 pour les obus), pleins jusqu'au niveau relevé.
-  for (let i = 0; i < j.max; i += 1) {
-    const seg = document.createElement('span');
-    seg.className = `jauge-seg${i < j.n ? ' plein' : ''}`;
-    barre.append(seg);
+  // Carburant (/8) : un rectangle par graduation. Fluides médicaux (obus /10) : barre continue, comme avant.
+  if (j.max === 8) {
+    barre.classList.add('jauge-segments');
+    for (let i = 0; i < j.max; i += 1) {
+      const seg = document.createElement('span');
+      seg.className = `jauge-seg${i < j.n ? ' plein' : ''}`;
+      barre.append(seg);
+    }
+  } else {
+    const rempli = document.createElement('span');
+    rempli.className = 'jauge-rempli';
+    rempli.style.width = `${Math.max(0, Math.min(1, j.n / j.max)) * 100}%`;
+    barre.append(rempli);
   }
   const valeur = document.createElement('span');
   valeur.className = 'jauge-valeur';
