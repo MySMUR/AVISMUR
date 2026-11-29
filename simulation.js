@@ -22,7 +22,7 @@ const Simulation = (() => {
     CLE, CLE_DISPO, 'avismur_appareil', 'avismur_rester_connecte', 'avismur_config', 'avismur_inv_modifs', 'avismur_photo', 'avismur_profil',
     'avismur_annuaire', 'avismur_push_cle', 'avismur_push_desactive', 'avismur_detourage', 'avismur-echelle-mm',
     'mysmur.inventaires.impression', 'avismur_inv_astuce_retour', 'avismur_rafale', 'avismur_vrac_camera', 'avismur_cible_nfc',
-    'avismur_infos_filtre', 'avismur_inv_tb_niveaux', 'avismur_inv_tableau', 'avismur-traceurs',
+    'avismur_infos_filtre', 'avismur_inv_tb_niveaux', 'avismur_inv_tableau', 'avismur-traceurs', 'avismur_audience_file',
   ]);
   // Paramétrage gardé sur l'appareil : commun en simulation d'utilisation, mis à part en simulation totale.
   const PARAMETRAGE_LOCAL = new Set(['avismur_config', 'avismur_inv_modifs']);

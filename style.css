@@ -3962,3 +3962,34 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 /* Plein fait depuis la check-list : carburant à 8/8 sur fond vert clair, AdBlue fait en gras sur fond vert */
 .parc-tableau td.plein-fait { background-color: #DDF3EF; }
 .parc-tableau td.adblue-fait { color: #fff; font-weight: 700; background-color: var(--rhone); }
+
+/* ---------- Audience (Administration > Audience, audience.js) ---------- */
+.audience { padding-bottom: 2rem; }
+.aud-filtres { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; margin: 0.4rem 0 0.8rem; }
+.aud-filtres select { width: auto; min-width: 11rem; }
+.aud-case { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; }
+.aud-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; }
+.aud-tuile { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.7rem 0.8rem; background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon); }
+.aud-tuile-titre { font-size: 0.85rem; color: var(--gris); font-weight: 700; }
+.aud-tuile-valeur { font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--encre); }
+.aud-tuile-detail { font-size: 0.8rem; color: var(--gris); }
+.aud-graphe { display: block; width: 100%; height: auto; max-height: 11rem; }
+.aud-axe { stroke: var(--trait); stroke-width: 1; }
+.aud-barre { fill: var(--bleu); }
+.aud-valeur { font-size: 11px; font-weight: 700; fill: var(--encre); }
+.aud-etiquette { font-size: 10px; fill: var(--gris); }
+.aud-note { color: var(--gris); font-size: 0.9rem; margin: 0.3rem 0 0.6rem; }
+.aud-rgpd { margin-top: 1rem; }
+.aud-detail { margin-top: 0.5rem; }
+.aud-detail summary { cursor: pointer; font-weight: 700; color: var(--bleu); min-height: 2.2rem; display: flex; align-items: center; }
+.aud-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.aud-liste li { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr; gap: 0.1rem 0.8rem; align-items: center; }
+.aud-nom { font-weight: 700; }
+.aud-rail { height: 0.6rem; background: #E1E8F2; border-radius: 4px; overflow: hidden; }
+.aud-rempli { display: block; height: 100%; background: var(--bleu); border-radius: 4px; }
+.aud-chiffres { grid-column: 1 / -1; font-size: 0.85rem; color: var(--gris); }
+.aud-tableau { overflow-x: auto; }
+.aud-tableau table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.aud-tableau th, .aud-tableau td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid #E1E8F2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.aud-tableau th { color: var(--gris); font-size: 0.8rem; }
+@media (min-width: 700px) { .aud-liste li { grid-template-columns: minmax(9rem, 14rem) 1fr minmax(12rem, auto); } .aud-chiffres { grid-column: auto; text-align: right; } }

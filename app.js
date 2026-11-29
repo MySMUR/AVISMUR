@@ -589,6 +589,7 @@ $('deconnexion').addEventListener('click', async () => {
   const enSimulation = Simulation.actif();
   if (enSimulation) await Simulation.sortir({ confirmer: false, recharger: false }); // la journée simulée est effacée
   const enregistre = appareil.lire();
+  await Audience.surDeconnexion(); // dernier écran et événements en attente, tant que la session existe
   await Infos.desabonner(); // cet appareil ne reçoit plus les notifications de l'agent
   try {
     await requete('logout', { jetonAppareil: enregistre && enregistre.jetonAppareil });
@@ -740,7 +741,7 @@ function majMenuAdmin() {
 }
 // Vues d'administration et droit(s) nécessaire(s).
 const DROITS_VUES = {
-  configuration: ['VEHICULES'], utilisateurs: ['UTILISATEURS', 'ETUDIANTS', 'GRANT'], 'types-infos': ['COMMUNICATION'], 'gestion-inventaires': ['INVENTAIRES'],
+  audience: ['AUDIENCE'], configuration: ['VEHICULES'], utilisateurs: ['UTILISATEURS', 'ETUDIANTS', 'GRANT'], 'types-infos': ['COMMUNICATION'], 'gestion-inventaires': ['INVENTAIRES'],
 };
 const accesInventaires = () => roleCourant !== 'ambulancier';
 
@@ -781,6 +782,7 @@ function ouvrirVue(demandee) {
     ficheExigee = true;
   }
   vueCourante = vue;
+  Audience.vue(vue); // audience : écran consulté (audience.js)
   // Lien actif dans le menu : la check-list du jour de l'IADE, ce sont ses inventaires ; celle de l'ambulancier, ses véhicules.
   const active = vue === 'aujourdhui' ? (profilIade() ? 'inventaires' : 'checklist-ambulancier') : vue;
   document.querySelectorAll('#menu [data-vue]').forEach((lien) => {
@@ -817,6 +819,10 @@ function ouvrirVue(demandee) {
   if (utilisateurs) Utilisateurs.ouvrir();
   else Utilisateurs.masquer();
 
+  const audience = vue === 'audience';
+  if (audience) Audience.ouvrir();
+  else Audience.masquer();
+
   const monProfil = vue === 'profil';
   if (monProfil) Profil.ouvrir();
   else Profil.masquer();
@@ -839,7 +845,7 @@ function ouvrirVue(demandee) {
   else Infos.masquer();
   cibleInfo = '';
 
-  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides;
+  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides && !audience;
   $('zone-ambulancier').hidden = !vehicules;
   if (vehicules) {
     const def = VUES_VEHICULES[vue] || VUES_VEHICULES['checklist-ambulancier'];
@@ -1003,6 +1009,7 @@ Regulation.initialiser({ appeler, mettreEnFile, ouvrirVue: (v) => ouvrirVue(v), 
 Fluides.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire(), vignette: (id, classe) => (Ambulancier.vignette ? Ambulancier.vignette(id, classe) : null) });
 ConfigAdmin.initialiser({ appeler, surEnregistrement: majConfig });
 Utilisateurs.initialiser({ appeler, aDroit, estPrincipal: () => roleCourant === 'admin' });
+Audience.demarrer({ appeler, identifiant: () => (session.lire() || {}).identifiant || '', simulation: () => Simulation.actif() });
 Annuaire.initialiser({
   appeler,
   ouvrirVue,
