@@ -363,7 +363,9 @@ h2 { margin: 0; font-size: 1.25rem; }
 
 /* Réponses à une touche : niveaux d'obus, carburant, oui/non, véhicules. */
 .puces { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-.puces input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
+/* Radios invisibles : pointer-events none, sinon, sur smartphone, l'appui près du coin d'une pastille « accroche » le dernier radio (empilés dans le coin du groupe) */
+.puces { position: relative; }
+.puces input { position: absolute; top: 0; left: 0; opacity: 0; width: 1px; height: 1px; min-height: 0; margin: 0; pointer-events: none; }
 .puces label {
   display: inline-flex;
   flex-direction: column;
