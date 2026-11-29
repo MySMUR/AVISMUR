@@ -764,13 +764,13 @@ const Parc = (() => {
       reparesIci[d.id] = new Date().toISOString();
       [...memo.keys()].filter((k) => k.startsWith(`${choisi}|exterieur|`)).forEach((k) => memo.delete(k));
       Actions.fermer();
-      rendre();
+      redessiner();
     };
     const apresRetouche = (d) => () => {
       delete reparesIci[d.id];
       [...memo.keys()].filter((k) => k.startsWith(`${choisi}|exterieur|`)).forEach((k) => memo.delete(k));
       Actions.fermer();
-      rendre();
+      redessiner();
     };
     return [texte(`${liste.length} défaut(s) · ${nbOuverts} en cours · ${liste.length - nbOuverts} réparé(s).`),
       el('ul', { classe: 'defauts-liste parc-defauts-histo' }, ...liste.map((d) => el('li', {}, el('button', {
@@ -836,7 +836,7 @@ const Parc = (() => {
       defauts.forEach((d, i) => schema.append(el('button', {
         type: 'button', classe: 'repere connu', style: `left:${d.x * 100}%;top:${d.y * 100}%`,
         'aria-label': `Défaut ${i + 1} : ${d.commentaire || 'sans description'}`, title: d.commentaire || 'Sans description', texte: String(i + 1),
-        surclick: () => Actions.detailDefaut(v, d, false, Actions.fermer, () => { Actions.fermer(); rendre(); }, () => { Actions.fermer(); rendre(); }),
+        surclick: () => Actions.detailDefaut(v, d, false, Actions.fermer, () => { Actions.fermer(); redessiner(); }, () => { Actions.fermer(); redessiner(); }),
       })));
       grille.append(el('figure', { classe: 'parc-face' }, el('figcaption', { texte: defauts.length ? `${libelle} (${defauts.length})` : libelle }), schema));
     });
@@ -852,6 +852,11 @@ const Parc = (() => {
     else rendreFiche();
     ajusterHauteur();
     requestAnimationFrame(ajusterHauteur); // une fois la mise en page posée (en-tête, photos, polices)
+  }
+
+  /** Après une action sur un défaut : redessine le panneau ouvert (carrosserie), que rendre() laisserait tel quel. */
+  function redessiner() {
+    if (panneau) { if (racine && !racine.hidden) { rendreColonne(); rendrePanneau(); } } else rendre();
   }
 
   function rendre() {
