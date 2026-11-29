@@ -60,14 +60,16 @@ function niveauJauge(libelle, valeur) {
   };
 }
 
-/** Jauge horizontale (barre + valeur) ; `compacte` pour une cellule de tableau. */
+/** Jauge horizontale (rectangles + valeur) ; `compacte` pour une cellule de tableau. */
 function elementJauge(j, compacte = false) {
   const barre = document.createElement('span');
   barre.className = 'jauge-barre';
-  const rempli = document.createElement('span');
-  rempli.className = 'jauge-rempli';
-  rempli.style.width = `${Math.max(0, Math.min(1, j.n / j.max)) * 100}%`;
-  barre.append(rempli);
+  // Un rectangle par graduation (8 pour le carburant, 10 pour les obus), pleins jusqu'au niveau relevé.
+  for (let i = 0; i < j.max; i += 1) {
+    const seg = document.createElement('span');
+    seg.className = `jauge-seg${i < j.n ? ' plein' : ''}`;
+    barre.append(seg);
+  }
   const valeur = document.createElement('span');
   valeur.className = 'jauge-valeur';
   valeur.textContent = `${j.n}/${j.max}`;

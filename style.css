@@ -3940,3 +3940,12 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
   color: var(--bleu); background: #fff; border: 1px solid var(--bleu); border-radius: var(--rayon);
 }
 .defaut-admin .secondaire:hover { background: #EAF1FB; }
+
+/* Jauges : un rectangle par graduation (carburant /8, obus /10), même code couleur qu'avant */
+.jauge-barre { display: flex; gap: 2px; height: 0.8rem; background: none; border-radius: 0; overflow: visible; }
+.jauge-seg { flex: 1; min-width: 0; border-radius: 2px; background: #DCE4EF; }
+.jauge-seg.plein { background: var(--jauge); }
+.jauge-compacte .jauge-barre { min-width: 4rem; }
+
+/* Ad-Blue à compléter : texte blanc gras sur fond rouge, pictogramme danger */
+.parc-tableau td.adblue-alerte { color: #fff; font-weight: 700; background-color: var(--erreur); }

@@ -253,7 +253,7 @@ const Parc = (() => {
     const t = String(valeur);
     if (/^\d+\/8$/.test(t)) { const j = niveauJauge(libelle, t); return { texte: t, classe: parseInt(t, 10) <= SEUILS_ANOMALIE.carburant ? 'mauvais' : '', titre: j.titre, jauge: j }; }
     if (/non concern/i.test(t)) return { texte: '—', classe: 'na', titre: t };
-    if (/ad-?blue/i.test(libelle)) return { texte: 'À compléter', classe: 'attention', titre: t };
+    if (/ad-?blue/i.test(libelle)) return { texte: '⚠ Ad-blue à faire', classe: 'adblue-alerte', titre: `Ad-blue à faire (${t})` };
     return { texte: t.length > 24 ? `${t.slice(0, 22)}…` : t, classe: /remarque/i.test(libelle) ? 'attention' : '', titre: t };
   }
 
