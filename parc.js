@@ -836,7 +836,7 @@ const Parc = (() => {
       defauts.forEach((d, i) => schema.append(el('button', {
         type: 'button', classe: 'repere connu', style: `left:${d.x * 100}%;top:${d.y * 100}%`,
         'aria-label': `Défaut ${i + 1} : ${d.commentaire || 'sans description'}`, title: d.commentaire || 'Sans description', texte: String(i + 1),
-        surclick: () => Actions.detailDefaut(v, d, false, Actions.fermer, () => { Actions.fermer(); rendre(); }),
+        surclick: () => Actions.detailDefaut(v, d, false, Actions.fermer, () => { Actions.fermer(); rendre(); }, () => { Actions.fermer(); rendre(); }),
       })));
       grille.append(el('figure', { classe: 'parc-face' }, el('figcaption', { texte: defauts.length ? `${libelle} (${defauts.length})` : libelle }), schema));
     });

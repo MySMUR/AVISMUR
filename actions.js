@@ -500,8 +500,9 @@ const Actions = (() => {
       (d.supprimes || []).forEach((idS) => { delete tous[idS]; delete repares[idS]; });
       (d.modifies || []).forEach((m) => {
         if (!tous[m.id]) return;
+        const ajoutSeul = typeof m.commentaire !== 'string' && !m.retirerPhoto; // simple ajout : jamais à la place d'une photo existante
         if (typeof m.commentaire === 'string') tous[m.id].commentaire = m.commentaire;
-        if (m.photo) tous[m.id].photo = m.photo;
+        if (m.photo && !(ajoutSeul && tous[m.id].photo)) tous[m.id].photo = m.photo;
         else if (m.retirerPhoto) tous[m.id].photo = '';
       });
     });
@@ -579,12 +580,28 @@ const Actions = (() => {
       el('p', { classe: 'aide-question', texte: `${FACES[d.face] || ''} · signalé le ${date(d.date)}${d.agent ? ` par ${d.agent}` : ''}` }),
       passe ? el('p', { classe: 'aide-question', texte: `Réparé le ${date(d.repareLe)}${d.reparePar ? ` (signalé par ${d.reparePar})` : ''}` }) : null,
       photo,
+      passe || d.photo || d.photoLocale ? null : el('button', { type: 'button', classe: 'secondaire', texte: '📷 Ajouter une photo', surclick: () => ajouterPhoto(v, d, ici, termine) }),
       passe ? null : el('button', { type: 'button', classe: 'principal', texte: '✓ Signaler comme réparé', surclick: reparer }),
       admin,
       el('button', { type: 'button', classe: 'lien', texte: '← Retour au schéma', surclick: revenir }));
     if (d.photoLocale) photo.append(el('img', { classe: 'photo-apercu', alt: 'Photo du défaut', src: d.photoLocale }));
     else if (d.photo) afficherPhotoServeur(photo, d.photo);
     else photo.append(el('p', { classe: 'aide-question', texte: 'Pas de photo pour ce défaut.' }));
+  }
+
+  /** Ajout d'une photo à un défaut en cours qui n'en a pas (tout agent). */
+  function ajouterPhoto(v, d, retour, termine) {
+    let photo = '';
+    const panneau = fenetre(`${v.nom || v.id} · photo du défaut`,
+      el('p', { classe: 'aide-question', texte: d.commentaire || 'Sans description' }),
+      champPhoto('Prendre ou choisir une photo', (p) => { photo = p; }),
+      el('button', { type: 'button', classe: 'principal', texte: 'Enregistrer la photo', surclick: () => {
+        if (!photo) { message(panneau, 'Choisissez d\'abord une photo.', 'erreur'); return; }
+        if (!App.envoyerEvenement('exterieur', v.id, { defauts: [], repares: [], modifies: [{ id: d.id, photo }], commentaire: '' })) { message(panneau, 'Enregistrement impossible.', 'erreur'); return; }
+        retouches[d.id] = { ...retouches[d.id], photoLocale: photo };
+        termine();
+      } }),
+      el('button', { type: 'button', classe: 'lien', texte: 'Annuler', surclick: retour }));
   }
 
   /** Modification de la description et de la photo d'un défaut (administrateurs des véhicules). */
