@@ -113,9 +113,10 @@ const Actions = (() => {
     const cl = info.statut;
     const heureCL = cl ? new Date(cl.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
     fenetre(v.nom || v.id,
-      el('p', { classe: 'fenetre-resume', texte: cl
-        ? `Check-list faite à ${heureCL} par ${cl.agent}${cl.anomalies.length ? ` (${cl.anomalies.length} anomalie${cl.anomalies.length > 1 ? 's' : ''})` : ''}.`
-        : (etatV.position && etatV.position.position ? `Position du jour : ${etatV.position.position}` : 'Check-list du jour à faire.') }),
+      cl
+        ? el('p', { classe: 'fenetre-resume' }, `Check-list faite à ${heureCL} par `, Ambulancier.nomsAuteurs(cl),
+          `${cl.anomalies.length ? ` (${cl.anomalies.length} anomalie${cl.anomalies.length > 1 ? 's' : ''})` : ''}.`)
+        : el('p', { classe: 'fenetre-resume', texte: etatV.position && etatV.position.position ? `Position du jour : ${etatV.position.position}` : 'Check-list du jour à faire.' }),
       el('div', { classe: 'actions' },
         el('button', { type: 'button', classe: 'action action-principale', surclick: () => { fermer(); App.ouvrirChecklist(v.id); } },
           el('span', { classe: 'action-icone', 'aria-hidden': 'true', texte: '📋' }),

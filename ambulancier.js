@@ -123,6 +123,30 @@ const Ambulancier = (() => {
   }
   const heure = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+  /**
+   * Noms de tous les agents qui ont fait la check-list du jour (statut.auteurs, calculé par le serveur) ; au survol (ou au focus)
+   * de chaque nom : la check-list initiale, ou les modifications faites par cette personne (élément : avant → après).
+   */
+  const libelleReponse = (cle) => { const m = /^(.*?)\s*\[(.*)\]\s*$/.exec(cle); return m ? m[2] : cle; };
+  const valeurReponse = (v) => (v === '' || v === undefined || v === null ? 'vide' : String(v));
+  function nomsAuteurs(statut) {
+    const racine = el('span', { classe: 'auteurs-cl' });
+    const auteurs = statut.auteurs && statut.auteurs.length ? statut.auteurs : [{ agent: statut.agent, date: statut.date, initial: true, modifs: [] }];
+    auteurs.forEach((a, i) => {
+      if (i) racine.append(', ');
+      const lignes = [];
+      if (a.initial) lignes.push(`Check-list faite à ${heure(a.date)}`);
+      else if (!a.modifs.length) lignes.push(`Check-list reprise à ${heure(a.date)}, sans modification`);
+      if (a.modifs.length) {
+        lignes.push(`${a.initial ? 'Puis modifications' : 'Modifications'} à ${heure(a.modifs[0].date)} :`);
+        a.modifs.forEach((m) => lignes.push(`• ${libelleReponse(m.cle)} : ${valeurReponse(m.avant)} → ${valeurReponse(m.apres)}`));
+      }
+      const texte = `${a.agent}\n${lignes.join('\n')}`;
+      racine.append(el('span', { classe: 'auteur-cl', tabindex: '0', title: texte, 'aria-label': texte.replace(/\n/g, ', '), texte: a.agent }));
+    });
+    return racine;
+  }
+
   const estDZ = (p) => Boolean(p) && p.position.trim().toUpperCase() === 'DZ';
   const estHS = (p) => Boolean(p) && (p.disponible === 'NON' || p.position.trim().toUpperCase() === 'HS');
 
@@ -749,7 +773,7 @@ const Ambulancier = (() => {
     const statut = statutDuJour(v.id);
     if (statut) {
       const note = el('div', { classe: `note-parc ${statut.anomalies.length ? 'anomalie' : 'fait'}` },
-        el('p', { texte: `Check-list déjà faite aujourd'hui à ${heure(statut.date)} par ${statut.agent}${statut.anomalies.length ? ', avec des anomalies :' : ', sans anomalie.'}` }));
+        el('p', {}, `Check-list déjà faite aujourd'hui à ${heure(statut.date)} par `, nomsAuteurs(statut), statut.anomalies.length ? ', avec des anomalies :' : ', sans anomalie.'));
       const pied = el('p', { classe: 'note-reprise', texte: 'Ses réponses sont reprises ci-dessous. Pour corriger, modifiez puis enregistrez : la nouvelle check-list remplace la précédente.' });
       if (statut.anomalies.length) {
         const liste = el('ul');
@@ -1009,7 +1033,7 @@ const Ambulancier = (() => {
       poserPhotoVehicule(bloc, inv.photo);
       return bloc;
     },
-    initialiser, finChargement, positionDuJour, noterDisponibilite, positionConnue, infosVehicule, etatVehicule, inventaireVehicule, estDZ, helico, cadran, carburantActuel, creerCarte: carte, noterEvenement,
+    initialiser, finChargement, positionDuJour, noterDisponibilite, positionConnue, infosVehicule, etatVehicule, inventaireVehicule, estDZ, helico, cadran, carburantActuel, creerCarte: carte, noterEvenement, nomsAuteurs,
     ouvrirChecklist: (id) => choisirVehicule(id),
     vehiculeChoisi: () => etat.vehicule,
     mode: () => modeAction,

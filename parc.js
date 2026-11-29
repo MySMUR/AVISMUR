@@ -490,7 +490,7 @@ const Parc = (() => {
     const derniere = verifs[0];
     const tVerifs = tuile('checklist', '📋', 'Check-lists',
       derniere ? grand(info.statut ? 'Faite aujourd\'hui' : ilYa(derniere.date), info.statut ? '' : 'attenue') : grand('Aucune', 'attenue'),
-      derniere ? petit(`${date(derniere.date)} · ${derniere.agent || ''}`) : null,
+      derniere ? (info.statut ? el('span', { classe: 'tuile-petit' }, `${date(derniere.date)} · `, Ambulancier.nomsAuteurs(info.statut)) : petit(`${date(derniere.date)} · ${derniere.agent || ''}`)) : null,
       el('span', { classe: 'tuile-pastilles' }, ...verifs.map((cl) => el('span', {
         classe: `tuile-pastille ${(cl.anomalies || []).length ? 'anomalie' : 'fait'}`,
         title: `${date(cl.date)} · ${(cl.anomalies || []).length} anomalie(s)`, texte: jour(cl.date).slice(0, 5),

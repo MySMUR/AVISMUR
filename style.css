@@ -3949,3 +3949,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 
 /* Ad-Blue à compléter : texte blanc gras sur fond rouge, pictogramme danger */
 .parc-tableau td.adblue-alerte { color: #fff; font-weight: 700; background-color: var(--erreur); }
+
+/* Agents ayant fait la check-list : le détail apparaît au survol (ou au focus) du nom */
+.auteur-cl { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.auteur-cl:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 3px; }
