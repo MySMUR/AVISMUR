@@ -705,6 +705,45 @@ const Inventaires = (() => {
     vus.add(id);
     return [c, ...enfants(id).flatMap((f) => descendants(f.id, vus))];
   }
+  /**
+   * Contenant mobile réel (exemplaire d'un inventaire type : sac, scope, frigo, pochette…). Il ne se supprime que depuis
+   * l'onglet Exemplaires de son inventaire type (même règle côté serveur, Inventaires.gs : estExemplaireMobile_).
+   */
+  const estExemplaireMobile = (x) => Boolean(x) && x.categorie === 'mobile' && Boolean(x.source) && !x.modele && !x.emplacement && !x.stock;
+  /** Exemplaire mobile identifié dans un emplacement : ne disparaît jamais avec ce qui le contient. */
+  const mobileRange = (x) => estExemplaireMobile(x) && Boolean((contenant(x.parent) || {}).emplacement);
+  /**
+   * Ce que supprimer `racine` emporte : `supprimes` (lui et son contenu) et `sortis`, les contenants mobiles identifiés
+   * dedans, qui sont conservés et désaffectés (à retrouver) au lieu d'être supprimés, avec tout leur contenu.
+   */
+  function contenuASupprimer(racine) {
+    const supprimes = [];
+    const sortis = [];
+    const vus = new Set();
+    const parcourir = (x) => {
+      if (!x || vus.has(x.id)) return;
+      vus.add(x.id);
+      if (x.id !== racine.id && mobileRange(x)) { sortis.push(x); return; }
+      supprimes.push(x);
+      enfants(x.id).forEach(parcourir);
+    };
+    parcourir(racine);
+    return { supprimes, sortis };
+  }
+  /** Supprime `racine` et son contenu ; les contenants mobiles rangés dedans sont désaffectés. Renvoie ces derniers. */
+  function supprimerAvecContenu(racine) {
+    const { supprimes, sortis } = contenuASupprimer(racine);
+    const date = new Date().toISOString();
+    sortis.forEach((x) => {
+      x.desaffecte = { depuis: date, de: x.parent, deNom: cheminNoms(x.parent), par: App.agent() };
+      x.parent = '';
+      marquer(x.id);
+    });
+    supprimes.forEach((x) => { x.supprime = true; marquer(x.id); });
+    return sortis;
+  }
+  const texteSortis = (sortis) => (sortis.length
+    ? ` ${sortis.map((x) => x.nom).join(', ')} : conservé${sortis.length > 1 ? 's' : ''}, à retrouver.` : '');
   /** Contenant primaire (véhicule, réserve) qui renferme ce contenant, lui compris. */
   const primaireDe = (id) => chemin(id).find((x) => x.categorie === 'primaire' && !x.modele) || null;
   // Consultation seule : demandée (recherche par le nom), ou aucun contenant primaire connu
@@ -5402,19 +5441,25 @@ const Inventaires = (() => {
   }
   /** Actions sur le contenant (onglet Réglages) : dupliquer, liste papier, supprimer. */
   function blocActions(c) {
-    const supprimer = el('button', {
+    // Un contenant mobile réel ne se supprime que depuis l'onglet Exemplaires de son inventaire type.
+    const exemplaire = estExemplaireMobile(c) && !dansUnModele(c.id);
+    const supprimer = exemplaire
+      ? el('p', { classe: 'note-parc', texte: 'Ce contenant mobile se supprime uniquement depuis l\'onglet Exemplaires de son inventaire type.' })
+      : el('button', {
       type: 'button', classe: 'cfg-bouton danger', texte: c.emplacement ? 'Supprimer cet emplacement' : 'Supprimer ce contenant',
       surclick: () => {
-        const tout = descendants(c.id);
+        const { supprimes, sortis } = contenuASupprimer(c);
         if (confirmer !== `supprimer-${c.id}`) {
           confirmer = `supprimer-${c.id}`;
-          supprimer.textContent = tout.length > 1 ? `Confirmer : supprimer avec ses ${tout.length - 1} sous-inventaires` : 'Confirmer la suppression';
+          const nbSous = supprimes.length - 1;
+          supprimer.textContent = (nbSous > 0 ? `Confirmer : supprimer avec ${pluriel(nbSous, 'sous-inventaire')}` : 'Confirmer la suppression')
+            + (sortis.length ? ` (${sortis.map((x) => x.nom).join(', ')} : conservé${sortis.length > 1 ? 's' : ''}, à retrouver)` : '');
           return;
         }
         const parent = contenant(c.parent);
         if (parent) { retirerCible(parent, c.id); marquer(parent.id); }
-        tout.forEach((x) => { x.supprime = true; marquer(x.id); });
-        avis = `« ${c.nom} » supprimé.`;
+        const sortisFaits = supprimerAvecContenu(c);
+        avis = `« ${c.nom} » supprimé.${texteSortis(sortisFaits)}`;
         aller(c.parent);
       },
     });
@@ -5698,11 +5743,11 @@ const Inventaires = (() => {
     enfants(e.id).forEach((ef) => {
       if (!ef.source || nm.enfants.includes(ef.source)) return;
       if (base.enfants.includes(ef.source) && (forcer || !toutPersonnalise(ef))) {
-        descendants(ef.id).forEach((x) => { x.supprime = true; marquer(x.id); });
+        supprimerAvecContenu(ef); // un contenant mobile identifié dedans est conservé (à retrouver)
         retirerCible(e, ef.id);
         bilanR.modifies += 1;
       } else if (base.enfants.includes(ef.source) && decider(e, `enfant:${ef.source}`, `Sous-inventaire retiré du type mais modifié ici : ${ef.nom} (il sera supprimé)`)) {
-        descendants(ef.id).forEach((x) => { x.supprime = true; marquer(x.id); });
+        supprimerAvecContenu(ef); // un contenant mobile identifié dedans est conservé (à retrouver)
         retirerCible(e, ef.id);
         bilanR.modifies += 1;
       } else if (base.enfants.includes(ef.source)) bilanR.conserves += 1;
@@ -5956,17 +6001,18 @@ const Inventaires = (() => {
       const cle = `supprimer-exemplaires-${choisis.map((x) => x.id).sort().join(',')}`;
       if (confirmer !== cle) {
         confirmer = cle;
-        const nbSous = choisis.reduce((n, x) => n + descendants(x.id).length - 1, 0);
+        const nbSous = choisis.reduce((n, x) => n + contenuASupprimer(x).supprimes.length - 1, 0);
         boutonSupprimer.textContent = `Confirmer : supprimer ${pluriel(choisis.length, 'exemplaire')}${nbSous ? ` et ${pluriel(nbSous, 'sous-inventaire')}` : ''}`;
         return;
       }
       confirmer = '';
+      const sortis = [];
       choisis.forEach((e) => {
         const parent = contenant(e.parent);
         if (parent) { retirerCible(parent, e.id); marquer(parent.id); }
-        descendants(e.id).forEach((x) => { x.supprime = true; marquer(x.id); });
+        sortis.push(...supprimerAvecContenu(e));
       });
-      avis = `${pluriel(choisis.length, 'exemplaire')} supprimé${choisis.length > 1 ? 's' : ''} (le type n'est pas modifié).`;
+      avis = `${pluriel(choisis.length, 'exemplaire')} supprimé${choisis.length > 1 ? 's' : ''} (le type n'est pas modifié).${texteSortis(sortis)}`;
       rendre({ garderPosition: true });
     } });
     const boutonRepercuter = el('button', { type: 'button', classe: 'cfg-bouton inv-actif', texte: `Répercuter sur les exemplaires cochés`, surclick: () => {
