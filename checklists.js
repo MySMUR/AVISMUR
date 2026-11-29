@@ -86,7 +86,7 @@ function elementJauge(j, compacte = false) {
   }
   const valeur = document.createElement('span');
   valeur.className = 'jauge-valeur';
-  valeur.textContent = `${j.n}/${j.max}`;
+  valeur.textContent = j.max === 10 ? `${j.n * 20} B` : `${j.n}/${j.max}`; // obus : 10/10 = 200 bars
   const racine = document.createElement('span');
   racine.className = `jauge jauge-${j.niveau}${compacte ? ' jauge-compacte' : ''}`;
   racine.setAttribute('role', 'meter');
