@@ -536,6 +536,20 @@ const Materiel = (() => {
       g.numeros.push(f.numInterne || '?');
       if ((e.prochaine || jour) < g.depuis) g.depuis = e.prochaine || jour;
     });
+    // Maintenance hebdomadaire des respirateurs Monnal : rappel dès le lundi, jusqu'à ce qu'elle soit enregistrée dans la semaine.
+    // Un Monnal déjà rappelé par un cycle fixe (ex. « tous les lundis ») n'est pas rappelé deux fois.
+    const dejaRappeles = new Set([...groupes.values()].flatMap((g) => g.ids));
+    const lundi = lundiDeLaSemaine();
+    fiches().filter((f) => enService(f) && !f.provisoire && f.statut === 'En service' && estMonnal(f) && !dejaRappeles.has(f.id)).forEach((f) => {
+      const derniere = interventions.filter((i) => i.materiel === f.id && String(i.description || '').startsWith(LIBELLE_MONNAL))
+        .map((i) => i.date).sort().pop();
+      if (derniere && derniere >= lundi) return;
+      const cle = `monnal|${f.type}|${f.modele}`;
+      if (!groupes.has(cle)) groupes.set(cle, { cle, monnal: true, planId: '', libelle: LIBELLE_MONNAL, cycle: 'toutes les semaines', appareil: [f.type, f.modele].filter(Boolean).join(' ') || 'Respirateur', ids: [], numeros: [], depuis: lundi });
+      const g = groupes.get(cle);
+      g.ids.push(f.id);
+      g.numeros.push(f.numInterne || '?');
+    });
     return [...groupes.values()].map((g) => ({ ...g, retard: g.depuis < jour }))
       .sort((a, b) => a.depuis.localeCompare(b.depuis) || a.appareil.localeCompare(b.appareil, 'fr'));
   }
@@ -3161,7 +3175,7 @@ const Materiel = (() => {
     ouvrirControle(groupe) {
       if (!peutControler()) return;
       if (groupe.glycemie) ouvrirChoixMonnal(groupe.ids, true);
-      else if (motifMonnal.test(normaliser(groupe.appareil))) ouvrirChoixMonnal(groupe.ids);
+      else if (groupe.monnal || motifMonnal.test(normaliser(groupe.appareil))) ouvrirChoixMonnal(groupe.ids);
       else ouvrirControle(groupe);
     },
     peutControler,
