@@ -521,10 +521,12 @@ const Infos = (() => {
     const rappels = Materiel.rappelsMaintenance();
     if (!rappels.length) return null;
     const dateFr = (iso) => iso.split('-').reverse().join('/');
-    const nb = rappels.reduce((n, r) => n + r.ids.length, 0);
+    const nb = rappels.filter((r) => !r.fait).reduce((n, r) => n + r.ids.length, 0);
     return el('section', { classe: 'mur-section mur-rappels-maintenance', 'aria-label': 'Maintenances à faire' },
       el('h2', { classe: 'mur-titre-section' }, 'Maintenances à faire', el('span', { classe: 'mur-compte', texte: String(nb) })),
-      el('div', { classe: 'mur-grille' }, rappels.map((r) => el('div', { classe: `mur-rappel${r.retard ? ' en-retard' : ''}` },
+      el('div', { classe: 'mur-grille' }, rappels.map((r) => r.fait ? el('div', { classe: 'mur-rappel fait' },
+        el('p', { classe: 'mur-rappel-titre' }, el('strong', { texte: r.libelle }), ` · ${r.appareil}`),
+        ...r.controles.map((c) => el('p', { classe: 'mur-rappel-echeance', texte: `✔ N° ${c.numero} : faite le ${dateFr(c.date)}${c.par ? ` par ${c.par}` : ''}` }))) : el('div', { classe: `mur-rappel${r.retard ? ' en-retard' : ''}` },
         el('p', { classe: 'mur-rappel-titre' }, el('strong', { texte: r.libelle }), ` · ${r.appareil}`),
         el('p', { classe: 'mur-rappel-appareils', texte: `N° ${r.numeros.join(', ')}` }),
         el('p', { classe: 'mur-rappel-echeance', texte: `${r.retard ? `En retard : prévue le ${dateFr(r.depuis)}` : 'À faire aujourd\'hui'} (${r.cycle})` }),

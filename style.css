@@ -4002,3 +4002,4 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .aud-tableau th, .aud-tableau td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid #E1E8F2; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .aud-tableau th { color: var(--gris); font-size: 0.8rem; }
 @media (min-width: 700px) { .aud-liste li { grid-template-columns: minmax(9rem, 14rem) 1fr minmax(12rem, auto); } .aud-chiffres { grid-column: auto; text-align: right; } }
+.mur-rappel.fait { border-left-color: #2e7d32; }

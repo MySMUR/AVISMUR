@@ -536,21 +536,25 @@ const Materiel = (() => {
       g.numeros.push(f.numInterne || '?');
       if ((e.prochaine || jour) < g.depuis) g.depuis = e.prochaine || jour;
     });
-    // Maintenance hebdomadaire des respirateurs Monnal : rappel dès le lundi, jusqu'à ce qu'elle soit enregistrée dans la semaine.
+    // Maintenance hebdomadaire des respirateurs Monnal (IADE uniquement) : rappel dès le lundi jusqu'à ce qu'elle soit enregistrée
+    // dans la semaine, puis carte « Faite le … par … » jusqu'à la fin de la semaine.
     // Un Monnal déjà rappelé par un cycle fixe (ex. « tous les lundis ») n'est pas rappelé deux fois.
+    const iade = Boolean(outils.estIade && outils.estIade());
+    if (!iade) { for (const [k, g] of groupes) if (motifMonnal.test(normaliser(g.appareil))) groupes.delete(k); }
     const dejaRappeles = new Set([...groupes.values()].flatMap((g) => g.ids));
     const lundi = lundiDeLaSemaine();
-    fiches().filter((f) => enService(f) && !f.provisoire && f.statut === 'En service' && estMonnal(f) && !dejaRappeles.has(f.id)).forEach((f) => {
+    if (iade) fiches().filter((f) => enService(f) && !f.provisoire && f.statut === 'En service' && estMonnal(f) && !dejaRappeles.has(f.id)).forEach((f) => {
       const derniere = interventions.filter((i) => i.materiel === f.id && String(i.description || '').startsWith(LIBELLE_MONNAL))
-        .map((i) => i.date).sort().pop();
-      if (derniere && derniere >= lundi) return;
-      const cle = `monnal|${f.type}|${f.modele}`;
-      if (!groupes.has(cle)) groupes.set(cle, { cle, monnal: true, planId: '', libelle: LIBELLE_MONNAL, cycle: 'toutes les semaines', appareil: [f.type, f.modele].filter(Boolean).join(' ') || 'Respirateur', ids: [], numeros: [], depuis: lundi });
+        .sort((x, y) => String(y.date).localeCompare(String(x.date)) || String(y.saisiLe || '').localeCompare(String(x.saisiLe || '')))[0];
+      const fait = Boolean(derniere && derniere.date >= lundi);
+      const cle = `monnal${fait ? '-fait' : ''}|${f.type}|${f.modele}`;
+      if (!groupes.has(cle)) groupes.set(cle, { cle, monnal: true, fait, planId: '', libelle: LIBELLE_MONNAL, cycle: 'toutes les semaines', appareil: [f.type, f.modele].filter(Boolean).join(' ') || 'Respirateur', ids: [], numeros: [], controles: [], depuis: lundi });
       const g = groupes.get(cle);
       g.ids.push(f.id);
       g.numeros.push(f.numInterne || '?');
+      if (fait) g.controles.push({ numero: f.numInterne || '?', date: derniere.date, par: derniere.saisiPar || '' });
     });
-    return [...groupes.values()].map((g) => ({ ...g, retard: g.depuis < jour }))
+    return [...groupes.values()].map((g) => ({ ...g, retard: !g.fait && g.depuis < jour }))
       .sort((a, b) => a.depuis.localeCompare(b.depuis) || a.appareil.localeCompare(b.appareil, 'fr'));
   }
 
@@ -567,7 +571,7 @@ const Materiel = (() => {
   }
 
   function enfiler(action, charge) {
-    const agent = '';
+    const agent = outils.agent ? outils.agent() : '';
     const ok = outils.mettreEnFile({ action, donnees: charge, agent });
     rendre();
     document.dispatchEvent(new CustomEvent('avismur-materiel'));
@@ -1222,7 +1226,7 @@ const Materiel = (() => {
       return el('li', { classe: 'mat-ligne' },
         el('span', { classe: 'mat-corps' },
           el('span', { classe: 'mat-nom' }, el('strong', { texte: nomAppareil(f) })),
-          el('span', { classe: 'mat-derniere', texte: derniere ? `Dernière maintenance le ${dateFr(derniere.date)}${anomalie ? ' (anomalie)' : ''}` : 'Aucune maintenance enregistrée' }),
+          el('span', { classe: 'mat-derniere', texte: derniere ? `Dernière maintenance le ${dateFr(derniere.date)}${derniere.saisiPar ? ` par ${derniere.saisiPar}` : ''}${anomalie ? ' (anomalie)' : ''}` : 'Aucune maintenance enregistrée' }),
           f.emplacement ? el('span', { classe: 'mat-emplacement', texte: `📍 ${texteEmplacement(f)}` }) : null),
         el('span', { classe: 'mat-etats' },
           f.statut !== 'En service' ? el('span', { classe: `mat-pastille statut-${normaliser(f.statut).replace(/\W+/g, '-')}`, texte: f.statut }) : null,
