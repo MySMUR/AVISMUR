@@ -3193,10 +3193,26 @@ const Inventaires = (() => {
       const nc = cases.filter((a) => b.coches[a.id]).length;
       toutCocher.hidden = !cases.length;
       toutCocher.textContent = nc === cases.length ? 'Tout décocher' : 'Tout cocher';
-      groupes.forEach((g) => { g.bouton.textContent = g.membres.every((a) => b.coches[a.id]) ? 'Tout décocher' : 'Tout cocher'; });
+      groupes.forEach((g) => g.maj());
     };
     // Séparations : un intertitre par section, avec « Tout cocher » pour toute la section.
     const groupes = [];
+    // Une seule section dépliée à la fois ; tout est replié au départ. Ce qui précède la 1re séparation reste visible.
+    const sections = [];
+    let sectionOuverte = '';
+    const ouvrirSection = (id) => {
+      sectionOuverte = id;
+      let courante = '';
+      [...liste.children].forEach((li) => {
+        if (li.dataset.section && li.classList.contains('inv-separation')) courante = li.dataset.section;
+        else li.hidden = Boolean(courante) && courante !== id;
+      });
+      sections.forEach((g) => {
+        const ouvert = g.id === id;
+        g.titre.setAttribute('aria-expanded', String(ouvert));
+        g.titre.querySelector('.inv-sep-fleche').textContent = ouvert ? '▾' : '▸';
+      });
+    };
     const modifie = () => {
       sauverBrouillons();
       if (confirmer) { confirmer = ''; messageVue(''); zone.querySelector('.inv-valider').textContent = 'Valider cet inventaire'; }
@@ -3215,16 +3231,27 @@ const Inventaires = (() => {
         return;
       }
       if (a.separateur) {
-        const g = { membres: [] };
+        const g = { membres: [], id: `sec-${rang}` };
         let i = c.articles.indexOf(a) + 1;
         while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !estFacultatif(c.articles[i])) g.membres.push(c.articles[i]); i++; }
-        g.bouton = el('button', { type: 'button', classe: 'lien inv-cocher-groupe', 'aria-label': `Tout cocher : section ${a.nom}`, surclick: () => {
-          const tout = !g.membres.every((x) => b.coches[x.id]);
+        // Case de la séparation : coche / décoche toute la section (état partiel affiché).
+        g.case = el('input', { type: 'checkbox', classe: 'inv-cocher-groupe', 'aria-label': `Tout cocher : section ${a.nom}`, surchange: (e) => {
+          const tout = e.target.checked;
           g.membres.forEach((x) => { b.coches[x.id] = tout; const box = liste.querySelector(`input[data-article="${x.id}"]`); if (box) box.checked = tout; });
           modifie();
         } });
+        g.compte = el('span', { classe: 'inv-sep-compte' });
+        g.maj = () => {
+          const n = g.membres.filter((x) => b.coches[x.id]).length;
+          g.case.checked = g.membres.length > 0 && n === g.membres.length;
+          g.case.indeterminate = n > 0 && n < g.membres.length;
+          g.compte.textContent = g.membres.length ? `${n}/${g.membres.length}` : '';
+        };
+        g.titre = el('button', { type: 'button', classe: 'inv-sep-titre', 'aria-expanded': 'false', surclick: () => ouvrirSection(sectionOuverte === g.id ? '' : g.id) },
+          el('span', { classe: 'inv-sep-fleche', 'aria-hidden': 'true', texte: '▸' }), el('span', { classe: 'inv-sep-nom', texte: a.nom }), g.compte);
         if (g.membres.length) groupes.push(g);
-        liste.append(el('li', { classe: 'inv-separation' }, el('span', { texte: a.nom }), g.membres.length ? g.bouton : null));
+        sections.push(g);
+        liste.append(el('li', { classe: 'inv-separation inv-separation-repliable', 'data-section': g.id }, g.titre, g.membres.length ? g.case : null));
         return;
       }
       if (estControle(a)) {
@@ -3319,6 +3346,12 @@ const Inventaires = (() => {
     // Une date non reconnue reste visible pour être corrigée.
     if (articles.some((a) => b.invalides[a.id])) peremptionsVisibles = true;
     maj();
+    // Une date non reconnue ouvre sa section pour être corrigée.
+    const invalide = articles.find((a) => b.invalides[a.id]);
+    const liInvalide = invalide && liste.querySelector(`li[data-article="${invalide.id}"]`);
+    let secInvalide = '';
+    if (liInvalide) for (let li = liInvalide.previousElementSibling; li; li = li.previousElementSibling) { if (li.classList.contains('inv-separation') && li.dataset.section) { secInvalide = li.dataset.section; break; } }
+    ouvrirSection(secInvalide);
     majBascule();
     const champRemarque = idChamp();
     const v = etat.verifs[c.id];

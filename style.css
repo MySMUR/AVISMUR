@@ -1328,7 +1328,16 @@ body.connecte.parc-ouvert .feuille { max-width: 108rem; }
   color: var(--bleu); border-bottom: 2px solid var(--trait);
 }
 .inv-separation:first-child { margin-top: 0.2rem; }
-.inv-cocher-groupe { font-size: 0.85rem; letter-spacing: 0; text-transform: none; }
+.inv-separation-repliable { align-items: center; cursor: pointer; padding: 0; }
+.inv-sep-titre {
+  flex: 1 1 auto; display: flex; align-items: center; gap: 0.5rem; min-height: 2.6rem; padding: 0.3rem 0.1rem;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; color: inherit; background: none; border: 0;
+}
+.inv-sep-fleche { width: 1rem; flex-shrink: 0; }
+.inv-sep-nom { flex: 1 1 auto; }
+.inv-sep-compte { font-size: 0.8rem; font-weight: 400; color: var(--gris); font-variant-numeric: tabular-nums; }
+.inv-cocher-groupe { width: 1.6rem; height: 1.6rem; margin: 0 0.4rem; flex-shrink: 0; accent-color: var(--bleu); }
+li[hidden] { display: none !important; }
 .inv-edition-separation { background: var(--ciel); padding: 0.4rem 0.5rem; border-radius: 8px; }
 .inv-etiquette-separation { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--bleu); }
 .inv-boutons-ajout { margin-top: 0.4rem; }
