@@ -1030,7 +1030,7 @@ Profil.initialiser({
 });
 Materiel.demarrer({
   appeler, mettreEnFile, retirerDeFile, lireFile: () => fileAttente.lire(), estAdmin: () => aDroit('MATERIEL'), peutControler: () => !estEtudiant(),
-  estIade: () => roleCourant === 'iade', agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',
+  estIade: () => profilIade(), agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',
   // Matériel de prêt : tous ceux qui ont accès au suivi du matériel, sauf les étudiants (comme MaterielPrets.gs).
   peutPreter: () => aDroit('MATERIEL') || (accesInventaires() && !estEtudiant()),
   ouvrirVue: (vue) => ouvrirVue(vue),
