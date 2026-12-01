@@ -200,21 +200,22 @@ body.connecte .bandeau { padding-bottom: 1.9rem; }
   position: absolute;
   z-index: 2;
   left: 50%;
-  bottom: 0;
+  bottom: 0.1rem;
   transform: translateX(-50%);
   display: grid;
   place-items: center;
   width: 3.4rem;
-  height: 1.7rem;
+  height: 1.4rem;
   padding: 0;
-  color: #fff;
-  background: rgb(255 255 255 / 0.14);
-  border: 0;
-  border-radius: 12px 12px 0 0;
+  color: var(--bleu);
+  background: var(--ciel);
+  border: 1px solid var(--trait);
+  border-radius: 999px;
 }
+/* Le bas du bandeau est recouvert par la feuille blanche : la languette est donc bleue sur fond clair. */
 .bouton-bandeau svg { width: 1.2rem; height: 1.2rem; transition: transform 0.2s; }
-.bouton-bandeau:hover { background: rgb(255 255 255 / 0.26); }
-.bouton-bandeau:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.bouton-bandeau:hover { background: #fff; }
+.bouton-bandeau:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 body.bandeau-reduit .bouton-bandeau svg { transform: rotate(180deg); }
 
 /* Bandeau réduit : une seule ligne (petit logo, nom, météo, menu). */
