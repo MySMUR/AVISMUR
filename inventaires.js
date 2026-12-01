@@ -1162,13 +1162,12 @@ const Inventaires = (() => {
       if (!c) continue;
       for (const locale of photosDe(c).filter((ph) => ph.startsWith('local-'))) {
         const donnees = await Photos.lire(locale);
-        let distante = '';
-        if (donnees) {
-          const rep = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
-          if (!rep.ok) throw new RefusServeur(rep.erreur || 'photo refusée');
-          distante = rep.id;
-          await Photos.ecrire(distante, donnees);
-        }
+        // Photo en attente introuvable sur cet appareil (stockage vidé, prise sur un autre téléphone) : on ne l'efface jamais du contenant, on demande de la reprendre.
+        if (!donnees) throw new RefusServeur(`Une photo de « ${c.nom} » n'est plus sur cet appareil : reprenez-la (elle n'a pas été effacée du serveur).`);
+        const rep = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
+        if (!rep.ok) throw new RefusServeur(rep.erreur || 'photo refusée');
+        const distante = rep.id;
+        await Photos.ecrire(distante, donnees);
         // Une copie d'inventaire peut partager la même photo en attente (photo principale ou vue).
         Object.values(structure.contenants).forEach((x) => {
           let change = false;
