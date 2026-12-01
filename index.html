@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <!-- ?v= : à incrémenter à chaque mise à jour, avec CACHE dans sw.js -->
-  <link rel="stylesheet" href="style.css?v=151">
+  <link rel="stylesheet" href="style.css?v=152">
   <!-- Palette adaptée aux daltoniens (choix par appareil, réglé dans Mon profil) : posée avant l'affichage -->
   <script>try { if (localStorage.getItem('avismur_palette') === 'dalto') document.documentElement.dataset.palette = 'dalto'; } catch (e) { /* stockage indisponible */ }</script>
   <title>Check-lists SMUR Avignon</title>
@@ -24,6 +24,11 @@
         <div class="titres">
           <p class="app-nom">MySMUR</p>
           <p class="app-lieu">AVIGNON</p>
+        </div>
+        <!-- Agent connecté : nom prénom et fonction (remplace le titre « MySMUR AVIGNON ») -->
+        <div id="utilisateur" class="utilisateur" hidden>
+          <p id="nom-utilisateur" class="utilisateur-nom"></p>
+          <p id="fonction-utilisateur" class="utilisateur-fonction"></p>
         </div>
       </div>
       <p id="meteo" class="meteo" role="img" hidden>
@@ -52,6 +57,11 @@
       </button>
     </div>
 
+    <!-- Réduit / agrandit le bandeau pour gagner de la place à l'écran (app.js, réglage gardé sur l'appareil) -->
+    <button id="bouton-bandeau" class="bouton-bandeau" type="button" aria-expanded="true" aria-label="Réduire le bandeau" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
+    </button>
+
     <!-- Tracé ECG prolongé par la silhouette du pont Saint-Bénézet, du rocher des Doms
          (cathédrale et sa Vierge dorée) et du Palais des Papes. -->
     <div class="ecg" aria-hidden="true">
@@ -66,11 +76,6 @@
       </svg>
     </div>
 
-    <!-- Agent connecté : nom prénom et fonction -->
-    <div id="utilisateur" class="utilisateur" hidden>
-      <p id="nom-utilisateur" class="utilisateur-nom"></p>
-      <p id="fonction-utilisateur" class="utilisateur-fonction"></p>
-    </div>
   </header>
 
   <!-- Mode simulation (simulation.js) : rappel permanent, rien n'est enregistré pour de vrai -->
@@ -356,6 +361,6 @@
       <button type="button" id="barre-notifications" aria-label="Notifications" title="Notifications"><span class="barre-cloche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><b class="barre-compteur" hidden></b></span><span>Notifications</span></button>
     </div>
   </nav>
-  <script src="app.js?v=75"></script>
+  <script src="app.js?v=76"></script>
 </body>
 </html>

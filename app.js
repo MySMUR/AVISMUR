@@ -199,6 +199,7 @@ function afficher(idEcran, erreur = '') {
   ECRANS.forEach((id) => { $(id).hidden = id !== idEcran; });
   const connecte = idEcran === 'ecran-checklist';
   $('utilisateur').hidden = !connecte;
+  $('bouton-bandeau').hidden = !connecte;
   $('bouton-menu').hidden = !connecte;
   if (!connecte) fermerMenu();
   document.body.classList.toggle('connecte', connecte);
@@ -255,6 +256,25 @@ function afficherApplication(infos) {
   // Fiche régulation téléchargée à l'avance : l'ambulancier pourra la remplir hors ligne (zone blanche).
   if (accesVehicules()) Regulation.precharger();
 }
+
+// Bandeau réduit ou non : choix gardé sur l'appareil (bouton en bas du bandeau).
+(() => {
+  const CLE = 'avismur_bandeau_reduit';
+  const bouton = $('bouton-bandeau');
+  const appliquer = (reduit) => {
+    document.body.classList.toggle('bandeau-reduit', reduit);
+    bouton.setAttribute('aria-expanded', String(!reduit));
+    bouton.setAttribute('aria-label', reduit ? 'Agrandir le bandeau' : 'Réduire le bandeau');
+  };
+  let reduit = false;
+  try { reduit = localStorage.getItem(CLE) === '1'; } catch (e) { /* stockage indisponible */ }
+  appliquer(reduit);
+  bouton.addEventListener('click', () => {
+    reduit = !document.body.classList.contains('bandeau-reduit');
+    appliquer(reduit);
+    try { localStorage.setItem(CLE, reduit ? '1' : '0'); } catch (e) { /* stockage indisponible */ }
+  });
+})();
 
 /**
  * Bandeau et en-tête du menu : nom prénom et fonction de l'agent.
