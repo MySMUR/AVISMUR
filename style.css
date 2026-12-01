@@ -4010,3 +4010,8 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-mois-zone .inv-mois { width: 4.5rem; }
 .inv-mois-alerte { color: var(--orange, #b45309); font-weight: 700; }
 .info-case-commande { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
+
+/* Photo d'un contenant : jamais plus haute que l'écran (portrait) ; la scène épouse l'image, les gommettes (en %) restent au bon endroit */
+.inv-bloc-photo .inv-photo { display: flex; justify-content: center; }
+.inv-bloc-photo .inv-photo .inv-photo-scene { width: fit-content; max-width: 100%; }
+.inv-bloc-photo .inv-photo .inv-photo-scene > img { width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 11rem); max-height: calc(100dvh - 11rem); }
