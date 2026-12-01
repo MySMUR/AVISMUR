@@ -4304,8 +4304,11 @@ const Inventaires = (() => {
     const r = resumeTableau(c);
     // Au-delà du nombre de niveaux choisi, le contenant reste un carré (son contenu n'est pas déplié).
     const replie = niveau > 0 && max > 0 && niveau >= max;
-    const nbFils = enfants(c.id).length;
-    const fils = replie ? [] : enfants(c.id).map((f) => tuileTableau(f, niveau + 1, vus, '', max)).filter(Boolean);
+    // Un appareil biomédical rangé dans un autre (ex. le Tempus LS choisi dans son Tempus Pro) reste visible même au-delà du nombre de niveaux : il fait partie du matériel.
+    const estAppareilFils = (f) => { const o = f.emplacement ? (gestion ? enfants(f.id)[0] : occupantDuJour(f)) : f; return Boolean(o) && contenantBiomed(o); };
+    const enf = enfants(c.id);
+    const nbFils = replie ? enf.filter((f) => !estAppareilFils(f)).length : enf.length;
+    const fils = (replie ? enf.filter(estAppareilFils) : enf).map((f) => tuileTableau(f, niveau + 1, vus, '', max)).filter(Boolean);
     const attrsRang = niveau === 1 ? { 'data-cle': rang.id, 'data-largeur': String(rang.largeurTb || largeurAuto(fils.length)) } : {};
     return el('div', { classe: `inv-tb-tuile ${r.classe}${fils.length ? ' parent' : ''}${niveau === 0 ? ' inv-tb-primaire' : ''}${niveau === 0 && dispositionTb ? ' inv-tb-disposition' : ''}`, ...attrsRang },
       disposer ? outilsDisposition(rang) : null,
