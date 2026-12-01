@@ -4020,3 +4020,5 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-photo-zone { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .inv-photo-controle { max-height: 5rem; max-width: 7rem; border-radius: .4rem; border: 1px solid var(--trait); object-fit: cover; }
 .inv-photo-controle[hidden] { display: none; }
+
+.inv-en-charge { display: inline-flex; align-items: center; gap: .3rem; margin-left: .6rem; white-space: nowrap; }

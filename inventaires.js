@@ -536,6 +536,9 @@ const Inventaires = (() => {
   const suiviMois = (a) => Boolean(a && a.moisRestants === true);
   const SEUIL_MOIS = 2;
   const texteMois = (n) => `${n} mois`;
+  // Batterie « en charge » : la valeur est suivie de « |C » (case cochée) ; elle passe alors au vert, quel que soit le niveau.
+  const enCharge = (v) => /\|C$/.test(String(v === undefined || v === null ? '' : v));
+  const sansCharge = (v) => String(v === undefined || v === null ? '' : v).replace(/\|C$/, '');
   const seuilBatterie = (a) => (a.seuil !== undefined ? a.seuil : (a.echelle === '4' ? 2 : 50));
   /** Contrôle dont la valeur désigne un appareil : seul le « Matériel attendu » (le contrôle « À renseigner » est une valeur libre). */
   const estIdentifiant = (a) => a.controle === 'materiel';
@@ -605,7 +608,8 @@ const Inventaires = (() => {
   }
   /** Évalue une valeur relevée : { ok, rempli }. */
   function evaluer(a, v) {
-    const t = String(v === undefined || v === null ? '' : v).trim();
+    const charge = a.controle === 'batterie' && enCharge(v);
+    const t = (a.controle === 'batterie' ? sansCharge(v) : String(v === undefined || v === null ? '' : v)).trim();
     if (!t) return { ok: false, rempli: false };
     if (a.controle === 'materiel') {
       if (a.attendu && t.toLowerCase() !== String(a.attendu).trim().toLowerCase()) {
@@ -632,7 +636,7 @@ const Inventaires = (() => {
     if (a.controle === 'photo') return { ok: true, rempli: true };
     const n = Number(t.replace(',', '.'));
     if (!Number.isFinite(n)) return { ok: false, rempli: true };
-    if (a.controle === 'batterie') return { ok: n >= seuilBatterie(a), rempli: true };
+    if (a.controle === 'batterie') return { ok: charge || n >= seuilBatterie(a), rempli: true };
     return { ok: (a.min === undefined || n >= a.min) && (a.max === undefined || n <= a.max), rempli: true };
   }
   /** Valeur affichée (avec unité). */
@@ -643,7 +647,7 @@ const Inventaires = (() => {
     if (a.controle === 'scan' && modeScan(a) === 'duree') return texteDuree(v) || String(v);
     if (a.controle === 'scan' && modeScan(a) === 'plage' && a.unite) return `${v} ${a.unite}`;
     if (a.controle === 'temperature') return `${v} °C`;
-    if (a.controle === 'batterie') return a.echelle === '4' ? `${v}/4` : `${v} %`;
+    if (a.controle === 'batterie') return `${a.echelle === '4' ? `${sansCharge(v)}/4` : `${sansCharge(v)} %`}${enCharge(v) ? ' (en charge)' : ''}`;
     if (a.controle === 'valeur' && a.unite) return `${v} ${a.unite}`;
     return String(v);
   }
@@ -3008,10 +3012,12 @@ const Inventaires = (() => {
     const champ = idChamp();
     const attente = texteAttente(a);
     const etiquette = el('label', { for: champ, classe: 'inv-nom' }, nomArticle(a), attente ? el('small', { classe: 'inv-attente', texte: ` (${attente})` }) : null, mentionFacultatif(a));
-    const val = () => (b.valeurs[a.id] === undefined ? '' : String(b.valeurs[a.id]));
+    const brut = () => (b.valeurs[a.id] === undefined ? '' : String(b.valeurs[a.id]));
+    const val = () => (a.controle === 'batterie' ? sansCharge(brut()) : brut());
+    let chargeOn = a.controle === 'batterie' && enCharge(brut());
     const ligne = el('div', { classe: 'inv-ligne' }, el('span', { classe: 'inv-pastille-controle', 'aria-hidden': 'true' }), etiquette);
     const etat_ = () => {
-      const e = evaluer(a, val());
+      const e = evaluer(a, brut());
       // Oui/Non facultatif : Oui en vert, Non en gris (jamais rouge, l'absence n'est pas une anomalie).
       const facOui = a.controle === 'oui' && estFacultatif(a);
       li.classList.toggle('controle-ok', facOui ? val() === 'Oui' : e.ok);
@@ -3019,7 +3025,7 @@ const Inventaires = (() => {
       li.classList.toggle('controle-facultatif-oui', facOui && val() === 'Oui');
       li.classList.toggle('controle-facultatif-non', facOui && val() === 'Non');
     };
-    const poser = (v) => { b.valeurs[a.id] = v; etat_(); modifie(); };
+    const poser = (v) => { b.valeurs[a.id] = a.controle === 'batterie' && v && chargeOn ? `${v}|C` : v; etat_(); modifie(); };
     // Coche « reprendre le n° de la dernière check-list » : visible tant que le champ est vide.
     const reprise = (entree, remplir) => {
       if (!precedent) return null;
@@ -3133,6 +3139,15 @@ const Inventaires = (() => {
       saisie = el('span', { classe: 'inv-valeur-zone' }, entree, unite ? el('span', { classe: 'inv-qte-attendue', texte: unite }) : null);
     }
     ligne.append(saisie);
+    if (a.controle === 'batterie' && a.miseEnCharge) {
+      // Appareil branché : sa batterie est en charge, le niveau bas n'est plus une anomalie.
+      const caseCharge = el('input', { type: 'checkbox', id: `${champ}-charge`, checked: chargeOn, surchange: (e) => {
+        chargeOn = e.target.checked;
+        if (val()) poser(val()); else etat_();
+        modifie();
+      } });
+      ligne.append(el('label', { classe: 'inv-en-charge', for: `${champ}-charge` }, caseCharge, ' En charge'));
+    }
     li.append(ligne);
     const note = noteCommentaire(a);
     if (note) li.append(note);
@@ -4248,7 +4263,7 @@ const Inventaires = (() => {
           ...(a.controle === 'oui' ? { dernierOui: (etat.dernierOui || {})[`${d.id}/${a.id}`] || '' } : {}) });
         if (e.rempli && !e.ok && !estFacultatif(a)) controleKo = true;
         if (a.controle === 'batterie' && e.rempli) {
-          const niveau = Number(String(val).replace(',', '.')) / (a.echelle === '4' ? 4 : 100);
+          const niveau = Number(sansCharge(val).replace(',', '.')) / (a.echelle === '4' ? 4 : 100);
           if (!batterie || niveau < batterie.niveau) batterie = { niveau, ok: e.ok, texte: texteValeur(a, val) };
         }
         if (estBranchement(a) && e.rempli) branchement = { ok: e.ok && (!branchement || branchement.ok) };
@@ -4674,7 +4689,8 @@ const Inventaires = (() => {
     if (a.controle === 'batterie') {
       reglages.push(el('label', { classe: 'inv-qte-libelle' }, 'Échelle ', el('select', { 'aria-label': `Échelle (${a.nom})`, surchange: (e) => { if (e.target.value === '4') a.echelle = '4'; else delete a.echelle; delete a.seuil; marquer(c.id); rendre({ garderPosition: true }); } },
         el('option', { value: 'pct', selected: a.echelle !== '4', texte: '%' }), el('option', { value: '4', selected: a.echelle === '4', texte: '0 à 4' }))),
-      nombre('seuil', 'Seuil'));
+      nombre('seuil', 'Seuil'),
+      el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', checked: a.miseEnCharge === true, surchange: (e) => { if (e.target.checked) a.miseEnCharge = true; else delete a.miseEnCharge; marquer(c.id); } }), ` Case « En charge » (vert si branché) : ${a.nom}`));
     }
     if (a.controle === 'materiel') {
       // Filtre du matériel attendu : un type du suivi du matériel (PSE, Respirateur, Scope…), ou tout appareil.
@@ -5663,7 +5679,7 @@ const Inventaires = (() => {
   const copieProfonde = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
   const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || undefined }
-    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
+    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
       : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
   const sigPoint = (p) => ({ cible: p.cible, x: p.x, y: p.y, ...(typeof p.texte === 'string' ? { texte: p.texte } : {}), ...(iconeValide(p.icone) ? { icone: p.icone } : {}), ...(Number(p.taille) > 0 && Number(p.taille) !== 1 ? { taille: Number(p.taille) } : {}) });
