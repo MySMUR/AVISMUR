@@ -5829,6 +5829,15 @@ const Inventaires = (() => {
       } else bilanR.conserves += 1; // retiré de ce sac : conservé si l'utilisateur le décide
     });
     enfants(e.id).forEach((ef) => {
+      // Sous-inventaire ajouté ici (absent du type et de son état précédent) : écrasé si on force, sinon l'utilisateur décide (jamais conservé en silence).
+      if (!nm.enfants.includes(ef.source || '') && !base.enfants.includes(ef.source || '')) {
+        if (forcer || decider(e, `ajoute:${ef.id}`, `Sous-inventaire ajouté ici : ${ef.nom} (il sera supprimé)`)) {
+          supprimerAvecContenu(ef); // un contenant mobile identifié dedans est conservé (à retrouver)
+          retirerCible(e, ef.id);
+          bilanR.modifies += 1;
+        } else bilanR.conserves += 1;
+        return;
+      }
       if (!ef.source || nm.enfants.includes(ef.source)) return;
       if (base.enfants.includes(ef.source) && (forcer || !toutPersonnalise(ef))) {
         supprimerAvecContenu(ef); // un contenant mobile identifié dedans est conservé (à retrouver)
