@@ -59,6 +59,7 @@ const Desarmement = (() => {
     vehicule: 'Resté dans les tiroirs et placards du véhicule',
     stock: 'Rangé en caisses dans les locaux du SMUR',
     autre: 'A servi à armer un autre véhicule',
+    pharmacie: 'Rendu à la pharmacie (péremptions effacées)',
     inconnu: 'Je ne sais pas',
   };
 
@@ -92,11 +93,13 @@ const Desarmement = (() => {
   const interditSvg = () => svg('0 0 24 24', '<circle cx="12" cy="12" r="9" fill="none" stroke="#c0392b" stroke-width="2.6"/><path d="M5.6 18.4 18.4 5.6" stroke="#c0392b" stroke-width="2.6"/>', 'dsm-picto-signe');
   const caisseSvg = () => svg('0 0 28 24', '<rect x="2" y="5" width="24" height="17" rx="1.5" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="2"/>'
     + '<path d="M2 11h24M9 5v4m10-4v4M10 15h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 'dsm-picto-signe');
+  const pharmacieSvg = () => svg('0 0 24 24', '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#27ae60"/>', 'dsm-picto-signe');
   const inconnuSvg = () => svg('0 0 24 24', '<text x="12" y="20" text-anchor="middle" font-size="22" font-weight="700" fill="currentColor" font-family="sans-serif">?</text>', 'dsm-picto-signe');
   const PICTOS = {
     vehicule: () => [vehiculeSvg(false), interditSvg()],
     stock: () => [vehiculeSvg(true), flecheSvg(), caisseSvg()],
     autre: () => [vehiculeSvg(true), flecheSvg(), vehiculeSvg(true, true)],
+    pharmacie: () => [vehiculeSvg(true), flecheSvg(), pharmacieSvg()],
     inconnu: () => [vehiculeSvg(true), flecheSvg(), inconnuSvg()],
   };
 
@@ -107,6 +110,7 @@ const Desarmement = (() => {
     if (e.destination === 'vehicule') return 'Contenu resté dans le véhicule';
     if (e.destination === 'stock') return 'Contenu rangé en caisses au SMUR';
     if (e.destination === 'autre') return `Contenu passé dans ${e.cible}`;
+    if (e.destination === 'pharmacie') return 'Contenu rendu à la pharmacie';
     return '';
   }
 
@@ -162,7 +166,7 @@ const Desarmement = (() => {
       corps.append(
         el('p', { texte: 'Où se trouve le contenu de ses tiroirs et placards ? Les péremptions suivront le contenu. Les sacs et le matériel ne sont pas concernés.' }),
         el('div', { classe: 'dsm-choix', role: 'radiogroup' },
-          ['vehicule', 'stock', 'autre', ...(inconnu ? ['inconnu'] : [])].filter((c) => c !== 'autre' || autres.length).map((c) => el('label', { classe: 'dsm-option' },
+          ['vehicule', 'stock', 'autre', 'pharmacie', ...(inconnu ? ['inconnu'] : [])].filter((c) => c !== 'autre' || autres.length).map((c) => el('label', { classe: 'dsm-option' },
             el('input', { type: 'radio', name: nom, valeur: c, surchange: () => { choix = c; liste.hidden = c !== 'autre'; majOk(); } }),
             el('span', { classe: 'dsm-picto' }, PICTOS[c]()),
             el('span', { classe: 'dsm-libelle', texte: LIBELLES[c] })))),
@@ -175,26 +179,51 @@ const Desarmement = (() => {
   }
 
   /**
-   * Réarmement : le contenu vient-il de caisses ? Résout { id, ecraser } (id '' : pas de ces caisses) ou null (annulé).
+   * Réarmement : d'où vient le matériel et les consommables ? Un autre véhicule (qui passe désarmé), les caisses
+   * d'un véhicule désarmé (supprimées ensuite) ou la pharmacie (péremptions vierges).
+   * Résout { source, depuis, depuisVehicule } ou null (annulé).
    */
-  function choisirStock({ vehicule, stocks }) {
-    const tries = stocks.filter((s) => !s.vehicule || compatibles(s.vehicule, vehicule)).sort((a, b) => Number(b.vehicule === vehicule) - Number(a.vehicule === vehicule));
-    // Aucune caisse de même type (VL / AR) : rien à proposer.
-    if (!tries.length) return Promise.resolve({ id: '' });
+  function choisirSource({ vehicule, vehicules = [], stocks = [] }) {
+    const autres = vehicules.filter((v) => v.id !== vehicule && compatibles(v.id, vehicule) && !estDesarme(v.id));
+    const caisses = stocks.filter((x) => !x.vehicule || compatibles(x.vehicule, vehicule))
+      .sort((a, b) => Number(b.vehicule === vehicule) - Number(a.vehicule === vehicule));
     const n = peremptionsDe(vehicule);
-    return fenetre(`${vehicule} armé`, (corps, valider) => {
-      const alerte = avertissement();
-      const boutons = tries.map((s) => el('button', { type: 'button', classe: 'cfg-bouton dsm-option', texte: s.nom, disabled: n > 0,
-        surclick: () => valider({ id: s.id, ...(n > 0 ? { ecraser: true } : {}) }) }));
-      // Le véhicule a déjà des péremptions : celles des caisses ne les remplacent qu'en acceptant de les écraser.
-      const ecr = caseEcraser(() => boutons.forEach((b) => { b.disabled = !ecr.box.checked; }));
-      if (n) { alerte.hidden = false; alerte.textContent = texteBlocage(vehicule, n); ecr.maj(vehicule, n); }
-      corps.append(el('p', { texte: 'D\'où vient le contenu des tiroirs et placards ? Les péremptions des caisses seront remises dans le véhicule.' }),
-        alerte,
-        ecr.lab,
-        el('div', { classe: 'dsm-choix' },
-          boutons,
-          el('button', { type: 'button', classe: 'cfg-bouton dsm-option', texte: 'D\'ailleurs (pas de ces caisses)', surclick: () => valider({ id: '' }) })));
+    return fenetre(`Réarmer ${vehicule}`, (corps, valider) => {
+      let choix = '';
+      const nom = `dsm-src-${Date.now()}`;
+      const listeV = el('select', { classe: 'dsm-cible', 'aria-label': 'Véhicule d\'où vient le contenu', hidden: true },
+        el('option', { valeur: '', texte: '— véhicule —' }), autres.map((v) => el('option', { valeur: v.id, texte: v.nom || v.id })));
+      const listeC = el('select', { classe: 'dsm-cible', 'aria-label': 'Caisses utilisées', hidden: true },
+        el('option', { valeur: '', texte: '— caisses —' }), caisses.map((x) => el('option', { valeur: x.id, texte: x.nom })));
+      const ok = el('button', { type: 'button', classe: 'principal', texte: 'Valider', disabled: true });
+      const note = el('p', { classe: 'aide-question' });
+      const maj = () => {
+        listeV.hidden = choix !== 'vehicule';
+        listeC.hidden = choix !== 'caisse';
+        ok.disabled = !choix || (choix === 'vehicule' && !listeV.value) || (choix === 'caisse' && !listeC.value);
+        note.textContent = ({
+          vehicule: listeV.value ? `Les péremptions de ${listeV.value} passent dans ${vehicule} ; ${listeV.value} passe désarmé.` : '',
+          caisse: 'Les péremptions des caisses passent dans le véhicule ; les caisses sont ensuite supprimées.',
+          pharmacie: 'Contenu neuf : les péremptions repartent à vide, elles seront saisies à la prochaine vérification.',
+        })[choix] || '';
+        if (choix && n) note.textContent += ` Les ${pluriel(n)} actuelles de ${vehicule} seront remplacées.`;
+      };
+      listeV.addEventListener('change', maj);
+      listeC.addEventListener('change', maj);
+      const options = [
+        autres.length ? ['vehicule', 'Avec le contenu d\'un autre véhicule', () => [vehiculeSvg(true, true), flecheSvg(), vehiculeSvg(false)]] : null,
+        caisses.length ? ['caisse', 'Avec les caisses d\'un véhicule désarmé', () => [caisseSvg(), flecheSvg(), vehiculeSvg(false)]] : null,
+        ['pharmacie', 'Depuis la pharmacie (contenu neuf)', () => [pharmacieSvg(), flecheSvg(), vehiculeSvg(false)]],
+      ].filter(Boolean);
+      corps.append(
+        el('p', { texte: 'Avec quel matériel et quels consommables ? Les péremptions suivront le contenu.' }),
+        el('div', { classe: 'dsm-choix', role: 'radiogroup' }, options.map(([c, lib, picto]) => el('label', { classe: 'dsm-option' },
+          el('input', { type: 'radio', name: nom, valeur: c, surchange: () => { choix = c; maj(); } }),
+          el('span', { classe: 'dsm-picto' }, picto()),
+          el('span', { classe: 'dsm-libelle', texte: lib })))),
+        listeV, listeC, note,
+        el('div', { classe: 'mat-boutons' }, ok));
+      ok.addEventListener('click', () => valider({ source: choix, depuis: choix === 'caisse' ? listeC.value : '', depuisVehicule: choix === 'vehicule' ? listeV.value : '' }));
     });
   }
 
@@ -203,8 +232,15 @@ const Desarmement = (() => {
     const a = lire(CLE_ARMEMENT);
     const d = lire(CLE_DESARMEMENTS);
     a[vehicule] = arme ? 'ARMÉ' : 'DÉSARMÉ';
-    if (arme) delete d[vehicule];
-    else {
+    if (arme) {
+      delete d[vehicule];
+      // Réarmé avec le contenu d'un autre véhicule : celui-ci passe désarmé (contenu passé dans le véhicule réarmé).
+      if (contenu && contenu.source === 'vehicule' && contenu.depuisVehicule) {
+        const w = contenu.depuisVehicule;
+        a[w] = 'DÉSARMÉ';
+        d[w] = { depuis: new Date().toISOString(), par: App.agent ? App.agent() : '', statut: 'traite', destination: 'autre', cible: vehicule };
+      }
+    } else {
       const e = { ...(d[vehicule] || {}), depuis: (d[vehicule] || {}).depuis || new Date().toISOString(), par: App.agent ? App.agent() : '' };
       if (!contenu || contenu.destination === 'inconnu') e.statut = 'attente';
       else {
@@ -228,16 +264,12 @@ const Desarmement = (() => {
       if (!r) return false;
       Object.assign(donnees, r);
     } else {
-      const stocks = App.stocks ? App.stocks() : [];
-      if (stocks.length) {
-        const r = await choisirStock({ vehicule, stocks });
-        if (r === null) return false;
-        donnees.depuis = r.id;
-        if (r.ecraser) donnees.ecraser = true;
-      }
+      const r = await choisirSource({ vehicule, vehicules: options.vehicules || (App.vehicules ? App.vehicules() : []), stocks: App.stocks ? App.stocks() : [] });
+      if (!r) return false;
+      Object.assign(donnees, r);
     }
     if (!App.mettreEnFile({ action: 'changerArmement', donnees })) return false;
-    noterLocal(vehicule, versArme, versArme ? null : donnees);
+    noterLocal(vehicule, versArme, donnees);
     if (App.surChangement) App.surChangement();
     return true;
   }
@@ -284,7 +316,7 @@ const Desarmement = (() => {
       if (desarmementsServeur && typeof desarmementsServeur === 'object') ecrire(CLE_DESARMEMENTS, desarmementsServeur);
       try { window.dispatchEvent(new CustomEvent('avismur-armement')); } catch (e) { /* ancien navigateur */ }
     },
-    armement, desarmements, estDesarme, resume, info, choisir, choisirStock, basculer, repondre, LIBELLES,
+    armement, desarmements, estDesarme, resume, info, choisir, choisirSource, basculer, repondre, LIBELLES,
     /** Véhicules désarmés dont le contenu reste à localiser. */
     enAttente: () => Object.entries(desarmements()).filter(([id, e]) => e && e.statut === 'attente' && estDesarme(id)).map(([id, e]) => ({ id, ...e })),
   };
