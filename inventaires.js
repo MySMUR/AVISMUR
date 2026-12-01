@@ -518,6 +518,10 @@ const Inventaires = (() => {
   const estControle = (a) => Boolean(a && CONTROLES[a.controle]);
   /** Article facultatif (ex. détecteur de CO présent sur certains sacs) : son absence ne rend pas l'inventaire non conforme. */
   const estFacultatif = (a) => Boolean(a && a.facultatif === true);
+  /** Article à durée de vie en mois (détecteur de CO) : champ « mois restants » une fois l'article présent ; à 2 mois ou moins, consigne « Commander… » sur le mur. */
+  const suiviMois = (a) => Boolean(a && a.moisRestants === true);
+  const SEUIL_MOIS = 2;
+  const texteMois = (n) => `${n} mois`;
   const seuilBatterie = (a) => (a.seuil !== undefined ? a.seuil : (a.echelle === '4' ? 2 : 50));
   /** Contrôle dont la valeur désigne un appareil : seul le « Matériel attendu » (le contrôle « À renseigner » est une valeur libre). */
   const estIdentifiant = (a) => a.controle === 'materiel';
@@ -1361,11 +1365,12 @@ const Inventaires = (() => {
         const dv = der && der.valeurs ? der.valeurs[a.id] : undefined;
         if (dv !== undefined && v) valeurs[a.id] = dv; // jamais la valeur de la veille : l'agent relit ou scanne
       });
-      brouillons.liste[c.id] = { coches, quantites: {}, dates: {}, invalides: {}, valeurs, remarque: v ? v.remarque : '' };
+      brouillons.liste[c.id] = { coches, quantites: {}, dates: {}, invalides: {}, valeurs, mois: {}, remarque: v ? v.remarque : '' };
     }
     const b = brouillons.liste[c.id];
     if (!b.quantites) b.quantites = {};
     if (!b.valeurs) b.valeurs = {};
+    if (!b.mois) b.mois = {};
     return b;
   }
   /** Quantité attendue (nombre) d'un article, ou null s'il n'en a pas. */
@@ -1390,6 +1395,7 @@ const Inventaires = (() => {
     const qte = trouvee(a, b);
     return {
       id: a.id, nom: nomArticle(a), ok: Boolean(b.coches[a.id]), ...(estFacultatif(a) ? { facultatif: true } : {}),
+      ...(suiviMois(a) && b.coches[a.id] && b.mois && b.mois[a.id] !== undefined && b.mois[a.id] !== '' ? { mois: Number(b.mois[a.id]) } : {}),
       ...(att !== null ? { attendu: att, quantite: qte === null || qte === '' ? 0 : Number(qte), ...(estMinimum(a) ? { min: true } : {}) } : {}),
       ...(suiviPeremption(a) ? { peremption: dateCourante(c, a, b) } : {}),
     };
@@ -1434,6 +1440,13 @@ const Inventaires = (() => {
       messageVue('Une date de péremption n\'est pas reconnue : corrigez-la (ex. 03/2027 ou 15/03/2027).', 'erreur');
       return;
     }
+    const sansMois = aCocher(c).find((a) => suiviMois(a) && b.coches[a.id] && (b.mois[a.id] === undefined || b.mois[a.id] === ''));
+    if (sansMois) {
+      messageVue(`Indiquez le nombre de mois restants : ${nomArticle(sansMois)}.`, 'erreur');
+      const champMois = zone.querySelector(`li[data-article="${sansMois.id}"] .inv-mois`);
+      if (champMois) { champMois.classList.add('champ-manquant'); champMois.scrollIntoView({ block: 'center', behavior: 'smooth' }); champMois.focus(); }
+      return;
+    }
     const articles = aCocher(c).map((a) => articleDuJour(c, a, b));
     const manquants = articles.filter(articleIncomplet);
     if (manquants.length && confirmer !== `valider-${c.id}`) {
@@ -1452,6 +1465,10 @@ const Inventaires = (() => {
       messageVue('Non enregistré : la mémoire de l\'appareil est pleine.', 'erreur');
       return;
     }
+    // Article à durée de vie (détecteur de CO) à 2 mois ou moins : consigne « Commander… » sur le mur (une seule ouverte à la fois, côté serveur).
+    aCocher(c).filter((a) => suiviMois(a) && b.coches[a.id] && Number(b.mois[a.id]) <= SEUIL_MOIS).forEach((a) => {
+      App.mettreEnFile({ action: 'consigneMois', donnees: { contenant: c.id, article: a.id, nom: nomArticle(a), mois: Number(b.mois[a.id]), chemin: cheminNoms(c.id, ' > ') }, agent: App.agent() });
+    });
     // Affiché tout de suite, sans attendre la réponse du serveur.
     const maintenant = new Date().toISOString();
     const valeurs = {};
@@ -3263,7 +3280,8 @@ const Inventaires = (() => {
         return;
       }
       const champCase = idChamp();
-      const coche = el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; modifie(); } });
+      let majMois = () => {};
+      const coche = el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; majMois(); modifie(); } });
       const li = el('li', { classe: 'inv-article', 'data-article': a.id });
       const ligne = el('div', { classe: 'inv-ligne' }, coche, el('label', { for: champCase, classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(a)));
       const ficheA = fiche(a);
@@ -3295,6 +3313,32 @@ const Inventaires = (() => {
       li.append(ligne);
       const note = noteCommentaire(a);
       if (note) li.append(note);
+      if (suiviMois(a)) {
+        // Mois restants : visible seulement si l'article est présent (case cochée).
+        const champMois = idChamp();
+        const saisieMois = el('input', {
+          id: champMois, type: 'number', inputmode: 'numeric', min: '0', max: '999', step: '1', classe: 'inv-qte inv-mois', placeholder: '–',
+          valeur: b.mois[a.id] === undefined ? '' : String(b.mois[a.id]),
+          surfocus: (e) => e.target.select(),
+          surinput: (e) => {
+            const t = e.target.value;
+            if (t === '') delete b.mois[a.id]; else b.mois[a.id] = Math.max(0, Math.round(Number(t)));
+            e.target.classList.remove('champ-manquant');
+            modifie();
+          },
+        });
+        const blocMois = el('div', { classe: 'inv-mois-zone' }, el('label', { for: champMois, texte: 'Mois restants' }), saisieMois,
+          el('small', { classe: 'inv-mois-alerte', role: 'status' }));
+        const alerte = blocMois.querySelector('.inv-mois-alerte');
+        majMois = () => {
+          blocMois.hidden = !b.coches[a.id];
+          const n = b.mois[a.id];
+          alerte.textContent = b.coches[a.id] && n !== undefined && n <= SEUIL_MOIS ? ' ⚠ Une consigne « commander » sera publiée sur le mur.' : '';
+        };
+        saisieMois.addEventListener('input', majMois);
+        li.append(blocMois);
+        majMois();
+      }
       if (suiviPeremption(a)) {
         const champ = idChamp();
         const echeance = el('span', { classe: 'inv-echeance' });
@@ -4533,6 +4577,14 @@ const Inventaires = (() => {
         marquer(c.id);
       } }), ' Facultatif');
   }
+  /** Case « Mois restants » (détecteur de CO) : l'article, quand il est présent, demande le nombre de mois restants ; ≤ 2 → consigne sur le mur. */
+  function caseMois(c, a) {
+    return el('label', { classe: 'inv-qte-libelle inv-case-facultatif', title: `Demande le nombre de mois restants quand l'article est présent ; à ${SEUIL_MOIS} mois ou moins, une consigne « Commander… » est publiée sur le mur des IADE` },
+      el('input', { type: 'checkbox', checked: suiviMois(a), 'aria-label': `Mois restants (${nomArticle(a)}) : consigne de commande à ${SEUIL_MOIS} mois ou moins`, surchange: (e) => {
+        if (e.target.checked) a.moisRestants = true; else delete a.moisRestants;
+        marquer(c.id);
+      } }), ' Mois restants');
+  }
   /** Champ « Commentaire » de l'édition : texte libre affiché à tous sous l'article en check-list. */
   const commentairesOuverts = new Set(); // gestion : articles sans commentaire dont on a ouvert le champ
   function champCommentaire(c, a) {
@@ -4661,7 +4713,7 @@ const Inventaires = (() => {
             if (e.target.value === 'min') a.quantiteMin = true; else delete a.quantiteMin;
             marquer(c.id);
           } }, el('option', { value: 'exact', selected: !estMinimum(a), texte: '=' }), el('option', { value: 'min', selected: estMinimum(a), texte: '≥' })),
-          qte), caseFacultatif(c, a)), retirer));
+          qte), caseFacultatif(c, a), caseMois(c, a)), retirer));
     });
 
     triable(liste, (cles) => {
@@ -5548,7 +5600,7 @@ const Inventaires = (() => {
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
   const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || undefined }
     : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
-      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined });
+      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
   const sigPoint = (p) => ({ cible: p.cible, x: p.x, y: p.y, ...(typeof p.texte === 'string' ? { texte: p.texte } : {}), ...(iconeValide(p.icone) ? { icone: p.icone } : {}), ...(Number(p.taille) > 0 && Number(p.taille) !== 1 ? { taille: Number(p.taille) } : {}) });
   /** Instantané d'un contenant du modèle : ce que ses exemplaires doivent reproduire. */
@@ -5709,6 +5761,7 @@ const Inventaires = (() => {
         if (forcer || (b && egal(sigArticle(i), sigArticle(b))) || (conflit && decider(e, `article:${id}`, `Article modifié ici : ${nomA(i)}`))) {
           const a = mm.controle || i.controle ? depuisModele() : { ...i, ...depuisModele() };
           if (!mm.facultatif) delete a.facultatif; // redevenu obligatoire dans le modèle
+          if (!mm.moisRestants) delete a.moisRestants; // suivi des mois retiré du modèle
           if (!mm.quantiteMin) delete a.quantiteMin; // redevenue exacte dans le modèle
           if (!mm.commentaire) delete a.commentaire; // commentaire retiré du modèle
           resultat.push(a);

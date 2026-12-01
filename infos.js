@@ -167,8 +167,19 @@ const Infos = (() => {
     // Suivi biomédical : étapes déjà validées sur cet appareil, pas encore envoyées au serveur.
     const etapes = {};
     file.filter((e) => e.action === 'avancerSuiviBiomed').forEach((e) => { etapes[e.donnees.id] = e; });
+    // Consigne de commande (détecteur de CO) : étapes déjà validées sur cet appareil, pas encore envoyées.
+    const etapesMois = {};
+    file.filter((e) => e.action === 'avancerConsigneMois').forEach((e) => { etapesMois[e.donnees.id] = e; });
     return mur.infos.concat(locales).map((i0) => {
       let i = i0;
+      const em = etapesMois[i.id];
+      if (em && ORDRE_MOIS.indexOf(i.suivi) !== -1) {
+        const cibleMois = em.donnees.etape === 'recu' ? 'mois-recu' : 'mois-commandee';
+        if (ORDRE_MOIS.indexOf(i.suivi) < ORDRE_MOIS.indexOf(cibleMois)) {
+          i = { ...i, suivi: cibleMois, suiviEnAttente: true, titre: cibleMois === 'mois-commandee' ? TITRE_MOIS_COMMANDEE : i.titre };
+          if (cibleMois === 'mois-recu' && !i.terminee) i.terminee = em.date;
+        }
+      }
       const e = etapes[i.id];
       if (e && i.suivi) {
         const cible = e.donnees.etape === 'recupere' ? 'recupere' : 'au-biomed';
@@ -185,7 +196,13 @@ const Infos = (() => {
 
   // Suivi d'un appareil en panne publié sur le mur : à amener → au biomédical → récupéré (SuiviBiomed.gs côté serveur).
   const ORDRE_SUIVI = ['a-amener', 'au-biomed', 'recupere'];
-  const LIBELLES_SUIVI = { 'a-amener': 'À amener au service biomédical', 'au-biomed': 'Au service biomédical', recupere: 'Récupéré du service biomédical' };
+  const LIBELLES_SUIVI = {
+    'a-amener': 'À amener au service biomédical', 'au-biomed': 'Au service biomédical', recupere: 'Récupéré du service biomédical',
+    'mois-a-commander': 'À commander', 'mois-commandee': 'Commande effectuée', 'mois-recu': 'Détecteur reçu',
+  };
+  // Consigne « Commander un détecteur de CO » (article à 2 mois ou moins, SuiviMois.gs côté serveur) : à commander → commandé → reçu (clos).
+  const ORDRE_MOIS = ['mois-a-commander', 'mois-commandee', 'mois-recu'];
+  const TITRE_MOIS_COMMANDEE = 'Commande effectuée, en attente de réception du détecteur de CO';
 
   function statut(info, aujourdhui) {
     if (info.terminee || (info.fin && info.fin < aujourdhui)) return 'terminee';
@@ -637,7 +654,17 @@ const Infos = (() => {
 
   /** Bouton d'étape du suivi biomédical : « Envoyé au biomédical » puis « Récupéré » (pas sur une publication en attente d'envoi). */
   function boutonSuivi(info) {
-    if (info.enAttente || info.terminee || !info.materiel) return null;
+    if (info.enAttente || info.terminee) return null;
+    if (info.suivi === 'mois-a-commander') {
+      // Case « Commande effectuée » : la consigne devient « en attente de réception ».
+      return el('label', { classe: 'info-bouton info-bouton-suivi info-case-commande' },
+        el('input', { type: 'checkbox', 'aria-label': 'Commande effectuée', surchange: (e) => { if (e.target.checked) avancerMois(info, 'commandee'); } }), ' Commande effectuée');
+    }
+    if (info.suivi === 'mois-commandee') {
+      return el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => avancerMois(info, 'recu') },
+        el('span', { 'aria-hidden': 'true', texte: '✅ ' }), 'Détecteur CO reçu');
+    }
+    if (!info.materiel) return null;
     if (info.suivi === 'a-amener') {
       return el('button', {
         type: 'button', classe: 'info-bouton info-bouton-suivi',
@@ -651,6 +678,15 @@ const Infos = (() => {
       }, el('span', { 'aria-hidden': 'true', texte: '✅ ' }), 'Récupéré');
     }
     return null;
+  }
+
+  /** Étape de la consigne de commande d'un détecteur de CO (file d'attente : fonctionne hors ligne). */
+  function avancerMois(info, etape) {
+    const ok = App.mettreEnFile({ action: 'avancerConsigneMois', donnees: { id: info.id, etape }, agent: agent() });
+    avis = ok
+      ? { texte: etape === 'commandee' ? 'Commande enregistrée : en attente de réception du détecteur.' : 'Détecteur de CO reçu : la consigne est close.', classe: 'succes' }
+      : { texte: 'Impossible d\'enregistrer sur cet appareil.', classe: 'erreur' };
+    rendre();
   }
 
   /** Enregistre l'étape (file d'attente : fonctionne hors ligne) ; la main courante et le statut de l'appareil suivent. */
