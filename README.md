@@ -22,7 +22,7 @@ Menu (tiroir à droite, `<dialog id="menu">` dans `index.html`) : les titres de 
 
 - **Accueil** : mur d'informations et rappels (page d'arrivée après la connexion). La check-list du jour reste accessible par Véhicules > Check-list ambulancier, Inventaires > Check-list, ou les liens en bas du mur.
 - **Véhicules** (ambulanciers, encadrement, admins) : Check-list ambulancier (tableau de bord du parc sur ordinateur), Commande d'oxygène *(à venir)*, Carburant, Carrosserie, Suivi mécanique. Carburant, Carrosserie et Suivi mécanique affichent les cases des véhicules ; toucher un véhicule ouvre directement l'écran du plein, de la vérification extérieure ou du passage au garage (`Ambulancier.choisirMode()`, `Actions.ouvrirAction()`).
-- **Inventaires** (IADE, encadrement, admins) : Check-list (inventaires emboîtés), Suivi matériel, Stupéfiants, Stérilisation *(à venir)*.
+- **Inventaires** (IADE, encadrement, admins) : Check-list (inventaires emboîtés), Suivi matériel, Stupéfiants (pas pour les étudiants), Stérilisation *(à venir)*.
 - **Administration** (admins) : Configuration (véhicules et questions des check-lists), Base des articles, Types d'informations (mur d'accueil).
 - **Mode simulation** et **Se déconnecter**, en bas du menu.
 
@@ -44,6 +44,12 @@ Liens connexes à prévoir (fonctionnalités non encore développées) :
 | Stupéfiants | Matériel ; Inventaires > Stupéfiants (accès restreint et journalisé) |
 | Maintenance | Fiche véhicule ; Matériel ; Aujourd'hui (échéances) |
 | Pilotage (cadre, chef d'unité) | Menu (rubrique à créer) ; historiques par véhicule et par agent |
+
+## Stupéfiants (`stupefiants.js`)
+
+Menu > Inventaires > Stupéfiants, pour les IADE, médecins, internes, encadrement et administrateurs (jamais les ambulanciers ni les étudiants, contrôlé aussi par le serveur). Reprend la fiche papier « Traçabilité des produits stupéfiants » : pour chaque produit, l'agent saisit les unités **pleines** du coffre et les **identifiées** (consommées, tracées sur papier) ; les **manquantes** se calculent (dotation du coffre − pleines − identifiées) et tout écart est signalé (symbole et texte, pas seulement la couleur). Puis les contrôles (plein fait, stock conforme à la dotation, relevé nominatif conforme, tampon du service, clé IADE, clé du PSM) et la **signature au doigt** (toile, image PNG envoyée avec la vérification). Tout est obligatoire ; les éléments manquants sont entourés en rouge.
+
+Hors ligne : produits et historique gardés sur l'appareil, saisie en brouillon (par agent et par jour, jamais pré-remplie), envoi par la file d'attente. La signature n'est jamais gardée en brouillon, et la saisie est oubliée à la déconnexion. Produits et dotations : `Stupefiants.gs` du backend.
 
 ## Mode simulation (`simulation.js`)
 

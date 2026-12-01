@@ -136,7 +136,7 @@ const Audience = (() => {
     accueil: 'Accueil (mur d\'informations)', aujourdhui: 'Check-list du jour', 'checklist-ambulancier': 'Check-list ambulancier',
     carburant: 'Carburant', carrosserie: 'Carrosserie', mecanique: 'Suivi mécanique', inventaires: 'Inventaires',
     'tableau-inventaires': 'Tableau de bord des contenants', 'suivi-materiel': 'Suivi du matériel', 'materiel-prets': 'Matériel de prêt',
-    'materiel-monnal': 'Maintenance Monnal', 'materiel-glycemie': 'Contrôle glycémie', fluides: 'Fluides médicaux',
+    'materiel-monnal': 'Maintenance Monnal', 'materiel-glycemie': 'Contrôle glycémie', fluides: 'Fluides médicaux', stupefiants: 'Stupéfiants',
     'fiche-regulation': 'Fiche régulation', profil: 'Mon profil', annuaire: 'Annuaire', utilisateurs: 'Gestion des utilisateurs',
     configuration: 'Gestion des véhicules', 'gestion-inventaires': 'Gestion des inventaires', 'base-articles': 'Base des articles',
     'types-infos': 'Types d\'informations', audience: 'Audience',

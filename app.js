@@ -235,6 +235,7 @@ function afficherApplication(infos) {
   // l'administration est réservée aux administrateurs.
   $('rubrique-vehicules').hidden = !accesVehicules();
   $('rubrique-inventaires').hidden = !accesInventaires();
+  $('lien-stupefiants').hidden = estEtudiant(); // jamais pour les étudiants IADE
   majMenuAdmin();
   // Arrivée par un QR code ou une puce NFC (« …/#inv=<id> ») : on ouvre directement l'inventaire.
   // Arrivée par une notification (« …/#info=<id> ») : le mur, sur l'information concernée.
@@ -632,6 +633,7 @@ $('deconnexion').addEventListener('click', async () => {
   Infos.oublier();
   Materiel.oublier();
   Profil.oublier();
+  Stupefiants.oublier(); // saisie en cours et signature de l'agent
   afficherPhotoMenu('');
   Annuaire.oublier();
   session.effacer();
@@ -746,7 +748,7 @@ const VUES_VEHICULES = {
 };
 
 // Profils « comme un IADE » : inventaires et suivi du matériel, pas de check-list véhicules.
-// L'étudiant IADE n'aura pas accès aux stupéfiants (estEtudiant), quand ils seront en place.
+// L'étudiant IADE n'a pas accès aux stupéfiants (estEtudiant), pas plus que l'ambulancier (accesInventaires).
 const PROFILS_IADE = ['iade', 'etudiant-iade', 'medecin', 'interne'];
 const profilIade = () => PROFILS_IADE.includes(roleCourant);
 const estEtudiant = () => roleCourant === 'etudiant-iade';
@@ -797,6 +799,7 @@ function vueAutorisee(vue) {
   if (vue === 'inventaires' && !accesInventaires()) return 'aujourdhui';
   if (vue === 'fiche-regulation' && !accesVehicules()) return 'aujourdhui';
   if (vue === 'fluides' && estEtudiant()) return 'accueil';
+  if (vue === 'stupefiants' && (!accesInventaires() || estEtudiant())) return 'accueil'; // ni ambulanciers, ni étudiants
   if (DROITS_VUES[vue] && !aUnDroit(...DROITS_VUES[vue])) return 'accueil';
   return vue;
 }
@@ -870,6 +873,10 @@ function ouvrirVue(demandee) {
   if (fluides) Fluides.ouvrir();
   else Fluides.masquer();
 
+  const stupefiants = vue === 'stupefiants';
+  if (stupefiants) Stupefiants.ouvrir();
+  else Stupefiants.masquer();
+
   const regulation = vue === 'fiche-regulation';
   if (regulation) { try { Regulation.ouvrir(ficheExigee); } catch (err) { console.error(err); } }
   else Regulation.masquer();
@@ -880,7 +887,7 @@ function ouvrirVue(demandee) {
   else Infos.masquer();
   cibleInfo = '';
 
-  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides && !audience;
+  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides && !stupefiants && !audience;
   $('zone-ambulancier').hidden = !vehicules;
   if (vehicules) {
     const def = VUES_VEHICULES[vue] || VUES_VEHICULES['checklist-ambulancier'];
@@ -1042,6 +1049,7 @@ Desarmement.initialiser({
 });
 Regulation.initialiser({ appeler, mettreEnFile, ouvrirVue: (v) => ouvrirVue(v), vignette: (id, classe) => (Ambulancier.vignette ? Ambulancier.vignette(id, classe) : null), fileAttente: () => fileAttente.lire() });
 Fluides.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire(), vignette: (id, classe) => (Ambulancier.vignette ? Ambulancier.vignette(id, classe) : null) });
+Stupefiants.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire() });
 ConfigAdmin.initialiser({ appeler, surEnregistrement: majConfig });
 Utilisateurs.initialiser({ appeler, aDroit, estPrincipal: () => roleCourant === 'admin' });
 Audience.demarrer({ appeler, identifiant: () => (session.lire() || {}).identifiant || '', simulation: () => Simulation.actif() });
@@ -1267,6 +1275,7 @@ Synchro.demarrer({
     materiel: { zones: ['zone-materiel'], rafraichir: () => (accesInventaires() || aDroit('MATERIEL') ? Materiel.actualiser() : null) },
     regulation: { zones: ['zone-regulation'], rafraichir: () => (accesVehicules() ? Regulation.actualiser() : null) },
     fluides: { zones: ['zone-fluides'], seulementAffiche: true, rafraichir: () => Fluides.actualiser() },
+    stupefiants: { zones: ['zone-stupefiants'], seulementAffiche: true, rafraichir: () => Stupefiants.actualiser() },
     utilisateurs: { zones: ['zone-utilisateurs'], seulementAffiche: true, rafraichir: () => Utilisateurs.actualiser() },
     annuaire: { zones: ['zone-annuaire'], seulementAffiche: true, rafraichir: () => Annuaire.actualiser() },
   },
