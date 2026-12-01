@@ -3010,33 +3010,62 @@ const Inventaires = (() => {
     // un type destiné à d'autres véhicules seulement l'indique dans son libellé (rien n'est interdit).
     const ici = primaireDe(c.id);
     const prevusIci = (t) => Boolean(ici && (t.destinataires || []).includes(ici.id));
-    const optionType = (t) => {
-      const ailleurs = t.categorie === 'immobile' && !prevusIci(t) ? nomsDestinataires(t) : [];
-      return el('option', { value: t.id, texte: t.categorie === 'immobile' ? `${t.nom} (immobile${ailleurs.length ? ` — prévu pour ${ailleurs.join(', ')}` : ''})` : t.nom });
-    };
     const typesIci = types.filter(prevusIci);
     const autresTypes = types.filter((t) => !prevusIci(t));
-    const choixType = el('select', { id: idType }, el('option', { value: '', texte: types.length ? 'Choisir l\'inventaire type attendu…' : 'Aucun inventaire type' }),
-      typesIci.length ? el('optgroup', { label: `Prévus pour ${ici.nom}` }, ...typesIci.map(optionType)) : null,
-      typesIci.length && autresTypes.length ? el('optgroup', { label: 'Autres inventaires types' }, ...autresTypes.map(optionType)) : null,
-      typesIci.length ? null : autresTypes.map(optionType));
+    // Recherche par nom (sans tenir compte des accents ni de la casse) : la liste se réduit pendant la saisie.
+    let typeChoisi = '';
+    const champType = el('input', { id: idType, type: 'search', classe: 'inv-type-recherche', autocomplete: 'off', placeholder: types.length ? 'Rechercher l\'inventaire type attendu…' : 'Aucun inventaire type', disabled: !types.length });
+    const listeType = el('ul', { classe: 'inv-type-liste', role: 'listbox', 'aria-label': 'Inventaires types' });
+    const boutonAjout = el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Ajouter', disabled: true, surclick: () => {
+      const type = contenant(typeChoisi);
+      if (!type) return;
+      const fratrie = enfants(c.id);
+      const rang = fratrie.length ? fratrie[fratrie.length - 1].ordre + 1 : 0;
+      // Inventaire type immobile (tiroir, placard) : il ne change jamais de place, donc rien à identifier en check-list.
+      // Il est rattaché directement (copie liée au type) ; seuls les types mobiles donnent un emplacement à identifier.
+      const emp = type.categorie === 'immobile'
+        ? copierDepuisModele(type, c.id, rang)
+        : normaliser({ id: nouvelId(), parent: c.id, nom: type.nom, categorie: 'mobile', emplacement: { modele: type.id }, ordre: rang });
+      structure.contenants[emp.id] = emp;
+      marquer(emp.id);
+      if (vueCourante(c).photo) { placement = emp.id; rendre({ garderPosition: true }); zone.querySelector('.inv-photo').scrollIntoView({ block: 'center', behavior: 'smooth' }); } else rendre({ garderPosition: true });
+    } });
+    const afficherTypes = () => {
+      const q = cle(champType.value);
+      const correspond = (t) => !q || cle(t.nom).includes(q);
+      const ligneType = (t) => {
+        const ailleurs = t.categorie === 'immobile' && !prevusIci(t) ? nomsDestinataires(t) : [];
+        const detail = t.categorie === 'immobile' ? `immobile${ailleurs.length ? ` — prévu pour ${ailleurs.join(', ')}` : ''}` : '';
+        return el('li', { role: 'option', 'aria-selected': String(typeChoisi === t.id) },
+          el('button', { type: 'button', classe: `inv-type-choix${typeChoisi === t.id ? ' choisi' : ''}`, surclick: () => {
+            typeChoisi = t.id; champType.value = t.nom; boutonAjout.disabled = false; afficherTypes();
+          } }, el('strong', { texte: t.nom }), detail ? el('small', { texte: ` (${detail})` }) : null));
+      };
+      const groupe = (titre, liste) => (liste.length ? [titre ? el('li', { classe: 'inv-type-groupe', role: 'presentation', texte: titre }) : null, ...liste.map(ligneType)].filter(Boolean) : []);
+      const ici_ = typesIci.filter(correspond);
+      const autres_ = autresTypes.filter(correspond);
+      // Le nom d'un type choisi reste affiché dans le champ : seul le type choisi est alors montré, sans filtrer les autres.
+      listeType.replaceChildren(...groupe(typesIci.length ? `Prévus pour ${ici.nom}` : '', ici_),
+        ...groupe(typesIci.length ? 'Autres inventaires types' : '', autres_));
+      if (!ici_.length && !autres_.length && types.length) listeType.append(el('li', { classe: 'aide-question', texte: 'Aucun inventaire type à ce nom.' }));
+    };
+    champType.addEventListener('input', () => {
+      // Toute nouvelle saisie annule le choix précédent.
+      typeChoisi = ''; boutonAjout.disabled = true; afficherTypes();
+    });
+    champType.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      // Entrée : choisit l'unique résultat, puis ajoute.
+      const boutons = listeType.querySelectorAll('.inv-type-choix');
+      if (!typeChoisi && boutons.length === 1) boutons[0].click();
+      else if (typeChoisi) boutonAjout.click();
+    });
+    afficherTypes();
     const ajoutEmplacement = el('div', { classe: 'inv-ajout inv-ajout-emplacement', hidden: !ajoutSousOuvert },
       el('label', { for: idType, texte: 'Ou ajouter un inventaire type (emplacement pour un contenant mobile)' }),
       el('p', { classe: 'aide-question', texte: 'Type mobile : en check-list, l\'agent identifiera l\'exemplaire présent (QR, NFC ou liste) ; seuls les exemplaires de ce type seront acceptés. Type immobile : ajouté directement, sans rien à identifier.' }),
-      el('div', { classe: 'cfg-ligne' }, choixType, el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Ajouter', disabled: !types.length, surclick: () => {
-        const type = contenant(choixType.value);
-        if (!type) return;
-        const fratrie = enfants(c.id);
-        const rang = fratrie.length ? fratrie[fratrie.length - 1].ordre + 1 : 0;
-        // Inventaire type immobile (tiroir, placard) : il ne change jamais de place, donc rien à identifier en check-list.
-        // Il est rattaché directement (copie liée au type) ; seuls les types mobiles donnent un emplacement à identifier.
-        const emp = type.categorie === 'immobile'
-          ? copierDepuisModele(type, c.id, rang)
-          : normaliser({ id: nouvelId(), parent: c.id, nom: type.nom, categorie: 'mobile', emplacement: { modele: type.id }, ordre: rang });
-        structure.contenants[emp.id] = emp;
-        marquer(emp.id);
-        if (vueCourante(c).photo) { placement = emp.id; rendre({ garderPosition: true }); zone.querySelector('.inv-photo').scrollIntoView({ block: 'center', behavior: 'smooth' }); } else rendre({ garderPosition: true });
-      } })));
+      el('div', { classe: 'cfg-ligne' }, champType, boutonAjout), listeType);
     plus.addEventListener('click', () => { ajoutEmplacement.hidden = !ajoutSousOuvert; });
     return el('section', { classe: 'inv-section' },
       el('h2', { classe: 'inv-titre-plus' }, el('span', { texte: 'Sous-inventaires' }), plus),
