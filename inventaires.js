@@ -3060,7 +3060,15 @@ const Inventaires = (() => {
         } catch (err) { messageVue('Photo illisible ou trop lourde : réessayez.', 'erreur'); }
       } });
       const boutonPhoto = el('label', { for: champ, classe: 'bouton-photo', texte: val() ? '📷 Reprendre la photo' : '📷 Prendre la photo' });
-      saisie = el('span', { classe: 'inv-valeur-zone inv-photo-zone' }, boutonPhoto, entreePhoto, apercu);
+      // Photo de la dernière vérification : consultable en grand (comparaison, ou preuve de l'autotest passé).
+      const derniere = precedent ? el('button', { type: 'button', classe: 'cfg-mini', texte: `🖼 Dernière photo${datePrecedent ? ` (${datePrecedent})` : ''}`, surclick: () => {
+        obtenirPhoto(precedent).then((d) => {
+          if (!d) { messageVue('Photo précédente introuvable sur cet appareil.', 'erreur'); return; }
+          const fond = el('div', { classe: 'fenetre-fond', surclick: () => fond.remove() }, el('img', { src: d, alt: 'Dernière photo', style: 'max-width:95vw;max-height:90vh;margin:auto;border-radius:.5rem' }));
+          document.body.append(fond);
+        });
+      } }) : null;
+      saisie = el('span', { classe: 'inv-valeur-zone inv-photo-zone' }, boutonPhoto, entreePhoto, apercu, derniere);
       montrerApercu();
     } else if (a.controle === 'oui') {
       saisie = el('span', { classe: 'inv-oui-non', role: 'group', 'aria-label': nomArticle(a) },
@@ -3327,7 +3335,7 @@ const Inventaires = (() => {
       if (estControle(a)) {
         // N° de matériel relevé à la dernière check-list validée : proposé en grisé (jamais repris d'office).
         const der = etat.verifs[c.id];
-        const precedent = reprendPrecedent(a) && der && der.valeurs && der.valeurs[a.id] !== undefined ? String(der.valeurs[a.id]).trim() : '';
+        const precedent = (reprendPrecedent(a) || a.controle === 'photo') && der && der.valeurs && der.valeurs[a.id] !== undefined ? String(der.valeurs[a.id]).trim() : '';
         const dateDer = precedent && der.date ? new Date(der.date).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '';
         liste.append(ligneControle(a, b, modifie, precedent, dateDer));
         return;
