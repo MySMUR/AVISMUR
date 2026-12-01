@@ -4022,3 +4022,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-photo-controle[hidden] { display: none; }
 
 .inv-en-charge { display: inline-flex; align-items: center; gap: .3rem; margin-left: .6rem; white-space: nowrap; }
+
+/* Barre de progression de l'enregistrement des inventaires */
+.inv-progres { display: block; height: 0.6rem; margin-top: 0.4rem; border-radius: 0.3rem; background: rgba(0, 0, 0, 0.12); overflow: hidden; }
+.inv-progres-remplie { display: block; height: 100%; background: var(--rhone, #1d5fa8); border-radius: 0.3rem; transition: width 0.25s ease; }

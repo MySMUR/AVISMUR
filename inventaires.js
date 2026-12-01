@@ -96,7 +96,7 @@ const Inventaires = (() => {
   let dernierAffiche = null;
   let pile = [];
   const positionsDefilement = new Map(); // inventaire → défilement de la page quand on l'a quitté // inventaires ouverts à la suite : remonter d'un niveau revient en arrière dans l'historique du téléphone
-  const synchro = { enCours: false, encore: false, texte: '', classe: '', serveurInconnu: false, photos: '' };
+  const synchro = { enCours: false, encore: false, texte: '', classe: '', serveurInconnu: false, photos: '', progres: null };
 
   // ---------- Outils ----------
   const SVG = 'http://www.w3.org/2000/svg';
@@ -1148,8 +1148,26 @@ const Inventaires = (() => {
     const attente = App.fileAttente().filter((e) => e.action === 'verifierInventaire').length;
     const morceaux = [synchro.texte, attente ? `${pluriel(attente, 'vérification')} en attente d'envoi.` : '', synchro.photos].filter(Boolean);
     ligne.textContent = morceaux.join(' ');
+    // Barre de progression de l'envoi (le pourcentage est aussi écrit : la couleur ne porte pas seule l'information).
+    const p = synchro.progres;
+    if (p) {
+      const pct = Math.min(100, Math.round((p.fait / p.total) * 100));
+      ligne.append(` ${pct} %`);
+      const barre = el('span', { classe: 'inv-progres', role: 'progressbar' }, el('span', { classe: 'inv-progres-remplie' }));
+      barre.setAttribute('aria-valuemin', '0');
+      barre.setAttribute('aria-valuemax', '100');
+      barre.setAttribute('aria-valuenow', String(pct));
+      barre.firstChild.style.width = `${pct}%`;
+      ligne.append(barre);
+    }
     ligne.className = `message inv-synchro ${synchro.classe}`.trim();
     ligne.hidden = !morceaux.length;
+  }
+  /** Fait avancer la barre d'une étape (texte facultatif). */
+  function progresser(texte) {
+    if (!synchro.progres) return;
+    synchro.progres.fait = Math.min(synchro.progres.total, synchro.progres.fait + 1);
+    etatSynchro(texte || synchro.texte);
   }
 
   let minuterieEnvoi = null;
@@ -1163,6 +1181,10 @@ const Inventaires = (() => {
 
   /** Envoie les modifications de l'administrateur : d'abord les fiches de la base, puis les photos, puis les contenants. */
   async function pousser() {
+    // Étapes : photos des fiches, base des articles, photos des contenants, contenants, relecture du serveur.
+    const photosFiches = Object.keys(modifs.fiches).filter((id) => structure.catalogue[id] && structure.catalogue[id].photo.startsWith('local-')).length;
+    const photosContenants = Object.keys(modifs.ids).reduce((n, id) => n + (structure.contenants[id] ? photosDe(structure.contenants[id]).filter((ph) => ph.startsWith('local-')).length : 0), 0);
+    synchro.progres = { fait: 0, total: photosFiches + (Object.keys(modifs.fiches).length ? 1 : 0) + photosContenants + 2 };
     etatSynchro('Envoi des modifications…');
     // Photos des fiches de la base prises sur cet appareil : envoyées avant les fiches.
     for (const id of Object.keys(modifs.fiches)) {
@@ -1182,6 +1204,7 @@ const Inventaires = (() => {
       await Photos.supprimer(locale);
       sauverStructure();
       sauverModifs();
+      progresser();
     }
     const fichesEnvoyees = { ...modifs.fiches };
     if (Object.keys(fichesEnvoyees).length) {
@@ -1189,6 +1212,7 @@ const Inventaires = (() => {
       if (!repFiches.ok) throw new RefusServeur(repFiches.erreur || 'base des articles refusée');
       Object.keys(fichesEnvoyees).forEach((id) => { if (modifs.fiches[id] === fichesEnvoyees[id]) delete modifs.fiches[id]; });
       sauverModifs();
+      progresser();
     }
     for (const id of Object.keys(modifs.ids)) {
       const c = structure.contenants[id];
@@ -1218,6 +1242,7 @@ const Inventaires = (() => {
         await Photos.supprimer(locale);
         sauverStructure();
         sauverModifs();
+        progresser();
       }
     }
     const envoyes = { ...modifs.ids };
@@ -1231,6 +1256,7 @@ const Inventaires = (() => {
     Object.keys(envoyes).forEach((id) => { if (modifs.ids[id] === envoyes[id]) delete modifs.ids[id]; });
     if (reglages) modifs.reglages = false;
     sauverModifs();
+    progresser('Relecture des inventaires…');
   }
 
   /** Relit les inventaires et leur état sur le serveur. */
@@ -1340,6 +1366,7 @@ const Inventaires = (() => {
       const aEnvoyer = enAttente();
       if (aEnvoyer && estAdmin()) await pousser();
       await tirer();
+      progresser();
       recu = true;
       etatSynchro(aEnvoyer ? 'Modifications enregistrées.' : '', 'succes');
     } catch (e) {
@@ -1353,6 +1380,8 @@ const Inventaires = (() => {
       }
     } finally {
       synchro.enCours = false;
+      synchro.progres = null;
+      etatSynchro(synchro.texte, synchro.classe);
     }
     // On ne redessine pas sous les doigts de quelqu'un qui est en train de saisir.
     const saisie = zone.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
