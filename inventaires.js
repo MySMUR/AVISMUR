@@ -210,6 +210,7 @@ const Inventaires = (() => {
       ...(c.vehicule ? { vehicule: String(c.vehicule) } : {}),
       fleches: flechesPropres(c.fleches), // flèches de la vue principale vers les autres vues
       scellable: c.scellable === true, // contenant fermé par un scellé (plomb) une fois vérifié
+      ...(c.validable === true ? { validable: true } : {}), // se valide par un bouton même sans liste
       // Inventaire libre : pas de liste attendue, le matériel présent est scanné « en vrac » puis compté par type.
       ...(c.vrac === true ? { vrac: true } : {}),
       // Zone à scanner : polygone et gommettes des éléments attendus, posés sur la photo de l'inventaire libre.
@@ -509,6 +510,8 @@ const Inventaires = (() => {
     if (!ici || ici.vehicule) return false;
     return chemin(c.id).some((x) => x.presenceSeule === true || (contenant(x.source) || {}).presenceSeule === true);
   };
+  /** Contenant sans liste propre (ex. un tiroir qui ne contient que des sous-inventaires) qui se valide quand même par un bouton « Valider ». */
+  const validableSeul = (c) => Boolean(c) && c.validable === true && !c.emplacement && !c.vrac && !c.articles.some((a) => !a.separateur);
   const aCocher = (c) => {
     const tous = c.articles.filter((a) => !a.separateur);
     return presenceSeule(c) ? tous.filter((a) => a.controle === 'materiel' || (!a.controle && suiviPeremption(a))) : tous;
@@ -1015,7 +1018,7 @@ const Inventaires = (() => {
           if (manque) b.ambManquants = (b.ambManquants || 0) + manque;
         }
       }
-      if (aCocher(c).length || estVrac(c)) {
+      if (aCocher(c).length || estVrac(c) || validableSeul(c)) {
         b.total += 1;
         const v = verifDuJour(c.id);
         if (v) {
@@ -3260,6 +3263,16 @@ const Inventaires = (() => {
       };
       boucle();
     } catch (e) { lecture.textContent = `Caméra inaccessible${nfc ? ' : approchez la puce NFC' : ''}, ou annulez et saisissez la valeur.`; }
+  }
+  /** Contenant sans liste propre : bouton « Valider » (qui valide, quand tous ses sous-inventaires le sont), ou la mention de validation du jour. */
+  function blocValiderSeul(c) {
+    const v = verifDuJour(c.id);
+    const reste = descendants(c.id).filter((d) => d.id !== c.id && !dansUnModele(d.id) && (aCocher(d).length || estVrac(d)) && !verifDuJour(d.id)).length;
+    return el('section', { classe: 'inv-section inv-valider-seul' },
+      v ? el('p', { classe: 'note-parc' }, `✓ Validé à ${heure(v.date)}${v.agent ? ` par ${v.agent}` : ''}`) : null,
+      !v && reste ? el('p', { classe: 'aide-question', texte: `${pluriel(reste, 'sous-inventaire')} encore à vérifier.` }) : null,
+      v ? null : el('div', { classe: 'inv-barre-bas' },
+        el('button', { type: 'button', classe: 'principal inv-valider', texte: 'Valider cet inventaire', surclick: () => valider(c) })));
   }
   function blocVerification(c) {
     const articles = aCocher(c);
@@ -7770,6 +7783,8 @@ const Inventaires = (() => {
       c.emplacement ? null : groupeReglages('Vérification',
         caseReglage('Contenant scellable', 'fermé par un scellé (plomb) une fois vérifié : en check-list, « Est-il scellé ? » évite de refaire l\'inventaire', c.scellable,
           (v) => { c.scellable = v; marquer(c.id); rendre({ garderPosition: true }); }),
+        !modele ? caseReglage('Bouton « Valider » même sans liste', 'pour un contenant qui ne contient que des sous-inventaires (ex. un tiroir) : un bouton le valide une fois les sous-inventaires vérifiés', c.validable === true,
+          (v) => { if (v) c.validable = true; else delete c.validable; marquer(c.id); rendre({ garderPosition: true }); }) : null,
         caseReglage('Hors véhicule : présence et péremptions seulement', 'dans un contenant primaire sans véhicule (la réserve), seuls le matériel attendu et les péremptions sont demandés : pas de contrôle (autotest, batterie, photo…). Ex. LP15 et autres scopes.', c.presenceSeule === true,
           (v) => { if (v) c.presenceSeule = true; else delete c.presenceSeule; marquer(c.id); rendre({ garderPosition: true }); }),
         !modele ? caseReglage('Inventaire libre (scan en vrac)', 'pas de liste attendue : l\'agent scanne à la volée le matériel présent, compté ensuite par type', c.vrac === true,
@@ -7834,7 +7849,7 @@ const Inventaires = (() => {
     const questionScelle = !consultation && !dansUnModele(c.id) && c.scellable && !b.complet && !reponsesScelle.has(c.id);
     const modele = dansUnModele(c.id);
     const verification = c.emplacement || questionScelle || modele || (c.clAmbulancier && !aCocher(c).length) ? null
-      : (consultation ? (estVrac(c) ? blocVrac(c, true) : blocConsultation(c)) : (estVrac(c) ? blocVrac(c) : blocVerification(c)));
+      : (consultation ? (estVrac(c) ? blocVrac(c, true) : (validableSeul(c) ? null : blocConsultation(c))) : (estVrac(c) ? blocVrac(c) : (validableSeul(c) ? blocValiderSeul(c) : blocVerification(c))));
     const avecPhoto = vuesDe(c).some((x) => x.photo);
     // Repère « Photo » posé dans la liste (gestion des inventaires) : c'est lui qui décide de la place de la photo,
     // avant comme après validation. En tête de liste : la photo passe avant la liste.
@@ -7879,8 +7894,8 @@ const Inventaires = (() => {
       ...(questionScelle || photoDansListe ? [] : [].concat(blocEnfants(c, fils))),
       c.emplacement || questionScelle || !modele ? null : blocContenuModele(c),
       ...(verification && !listeAvant ? [].concat(verification) : []),
-      !aCocher(c).length && !fils.length && !estVrac(c) ? el('p', { classe: 'consigne', texte: estAdmin() ? 'Inventaire vide : menu > Administration > Gestion des inventaires pour ajouter une photo, des sous-inventaires ou des articles.' : 'Cet inventaire est vide pour l\'instant.' }) : null,
-      (!aCocher(c).length && !(estVrac(c) && verification)) || consultation ? el('p', { classe: 'message inv-message', role: 'alert', hidden: true }) : null,
+      !aCocher(c).length && !fils.length && !estVrac(c) && !validableSeul(c) ? el('p', { classe: 'consigne', texte: estAdmin() ? 'Inventaire vide : menu > Administration > Gestion des inventaires pour ajouter une photo, des sous-inventaires ou des articles.' : 'Cet inventaire est vide pour l\'instant.' }) : null,
+      (!aCocher(c).length && !(estVrac(c) && verification) && !validableSeul(c)) || consultation ? el('p', { classe: 'message inv-message', role: 'alert', hidden: true }) : null,
     ];
   }
 
