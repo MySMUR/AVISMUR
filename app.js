@@ -393,6 +393,8 @@ async function envoyerFileAttente() {
   let erreurServeur = '';
   let avertissement = '';
   const refusees = new Map();
+  let armementEnvoye = false;
+  const messagesArmement = [];
   let reconnecter = false;
   let horsLigne = false;
   try {
@@ -445,6 +447,11 @@ async function envoyerFileAttente() {
         fileAttente.ecrire(fileAttente.lire().filter((e) => e.id !== suivante.id));
         envoyees += 1;
         if (rep.avertissement) avertissement = rep.avertissement;
+        // Désarmement / réarmement : péremptions déplacées sur le serveur → inventaires rechargés, bilan affiché.
+        if (['changerArmement', 'contenuDesarme'].includes(suivante.action)) {
+          armementEnvoye = true;
+          if (rep.message) messagesArmement.push(rep.message);
+        }
       } else {
         erreurServeur = rep.erreur || 'refus du serveur';
         refusees.set(suivante.id, erreurServeur);
@@ -456,6 +463,8 @@ async function envoyerFileAttente() {
   }
   if (envoyees) chargerReleves();
   bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
+  if (messagesArmement.length) { $('statut').textContent = messagesArmement.join(' '); $('statut').className = 'message succes'; }
+  if (armementEnvoye && Inventaires.synchroniser) Inventaires.synchroniser();
   Regulation.surFile({ refusees, horsLigne });
   Inventaires.surEnvoi();
   if (infosEnvoyees) Infos.surEnvoi();
