@@ -823,13 +823,23 @@ const Inventaires = (() => {
     const e = contenant(idEmplacement);
     if (!e) return;
     // Emplacement : son occupant du jour. Autre contenant : « m:<mobile> » → contenant où il a été pointé.
-    if (e.emplacement) brouillonsDuJour().pointes[idEmplacement] = idMobile;
-    else brouillonsDuJour().pointes[`m:${idMobile}`] = idEmplacement;
+    const cle = e.emplacement ? idEmplacement : `m:${idMobile}`;
+    const valeur = e.emplacement ? idMobile : idEmplacement;
+    brouillonsDuJour().pointes[cle] = valeur;
     sauverBrouillons();
+    partagerPointage(cle, valeur);
   }
+  /** Pointage du jour partagé : le contenant identifié par un agent l'est pour tous les agents de la journée (envoyé au serveur, repris à la synchro). */
+  function partagerPointage(cle, valeur) {
+    if (!etat.pointages) etat.pointages = {};
+    etat.pointages[cle] = valeur;
+    sauverEtat();
+    App.mettreEnFile({ action: 'pointerContenant', donnees: { cle, valeur }, agent: App.agent() });
+  }
+  const pointeAujourdhui = (cle, valeur) => brouillonsDuJour().pointes[cle] === valeur || (Boolean(valeur) && (etat.pointages || {})[cle] === valeur);
   /** Contenant mobile (hors emplacement) déjà pointé aujourd'hui là où il se trouve. */
   function mobilePointe(m) {
-    return brouillonsDuJour().pointes[`m:${m.id}`] === m.parent || Boolean(verifDuJour(m.id));
+    return pointeAujourdhui(`m:${m.id}`, m.parent) || Boolean(verifDuJour(m.id));
   }
   /** Contenant mobile à ne pas nommer en check-list : pas encore pointé aujourd'hui (ni en consultation). */
   const masquerMobile = (m) => m.categorie === 'mobile' && !m.emplacement && Boolean(m.parent) && !enConsultation(m) && !mobilePointe(m);
@@ -841,7 +851,7 @@ const Inventaires = (() => {
     const dessus = etagesAuDessus(c)[0];
     if (!e || !dessus) return;
     const pointes = brouillonsDuJour().pointes;
-    if (e.emplacement) { delete pointes[e.id]; aIdentifier = `emp:${e.id}`; } else { delete pointes[`m:${c.id}`]; aIdentifier = c.id; }
+    if (e.emplacement) { delete pointes[e.id]; aIdentifier = `emp:${e.id}`; partagerPointage(e.id, ''); } else { delete pointes[`m:${c.id}`]; aIdentifier = c.id; partagerPointage(`m:${c.id}`, ''); }
     sauverBrouillons();
     aller(dessus.id);
   }
@@ -849,7 +859,7 @@ const Inventaires = (() => {
   function occupantDuJour(e) {
     const occ = enfants(e.id)[0];
     if (!occ) return null;
-    return brouillonsDuJour().pointes[e.id] === occ.id || verifDuJour(occ.id) ? occ : null;
+    return pointeAujourdhui(e.id, occ.id) || verifDuJour(occ.id) ? occ : null;
   }
   const verifDuJour = (id) => {
     const v = etat.verifs[id];
@@ -1284,7 +1294,10 @@ const Inventaires = (() => {
     // Dernier « Oui » coché par contrôle : le plus récent entre l'appareil et le serveur (s'il le fournit).
     const dernierOui = { ...((rep.etat && rep.etat.dernierOui) || {}) };
     Object.entries(etat.dernierOui || {}).forEach(([cle, d]) => { if (!dernierOui[cle] || d > dernierOui[cle]) dernierOui[cle] = d; });
-    etat = { verifs, peremptions, dernierOui };
+    // Pointages du jour (contenants identifiés par n'importe quel agent) : le serveur fait foi, sauf ce qui attend d'être envoyé.
+    const pointages = { ...((rep.etat && rep.etat.pointages) || {}) };
+    App.fileAttente().filter((x) => x.action === 'pointerContenant').forEach((x) => { pointages[x.donnees.cle] = x.donnees.valeur; });
+    etat = { verifs, peremptions, dernierOui, pointages };
     reappliquerDeplacements();
     sauverStructure();
     sauverEtat();
