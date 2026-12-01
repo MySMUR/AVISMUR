@@ -499,7 +499,20 @@ const Inventaires = (() => {
   const enAttente = () => Object.keys(modifs.ids).length || Object.keys(modifs.fiches).length || modifs.reglages;
 
   /** Articles à cocher (sans les séparations, qui ne servent qu'à regrouper la liste). */
-  const aCocher = (c) => c.articles.filter((a) => !a.separateur);
+  /**
+   * Contenant (ou l'un de ses parents) réglé « présence et péremptions seulement hors véhicule » (ex. LP15 et autres scopes à la
+   * réserve) : tant qu'on est dans un contenant primaire sans véhicule, seuls le matériel attendu et les péremptions sont demandés.
+   */
+  const presenceSeule = (c) => {
+    if (!c || gestion) return false;
+    const ici = contenant(contexte.primaire);
+    if (!ici || ici.vehicule) return false;
+    return chemin(c.id).some((x) => x.presenceSeule === true || (contenant(x.source) || {}).presenceSeule === true);
+  };
+  const aCocher = (c) => {
+    const tous = c.articles.filter((a) => !a.separateur);
+    return presenceSeule(c) ? tous.filter((a) => a.controle === 'materiel' || (!a.controle && suiviPeremption(a))) : tous;
+  };
   // Repère « Photo » dans la liste des articles : la photo de navigation s'affiche à cet endroit de la check-list.
   // C'est une séparation particulière (rien à cocher) ; sans repère, la photo vient avant la liste
   // tant que l'inventaire n'est pas validé, puis passe dessous.
@@ -513,6 +526,7 @@ const Inventaires = (() => {
     temperature: { nom: 'Température', aide: '°C, avec plage', defaut: 'Température', unite: '°C' },
     batterie: { nom: 'Niveau de batterie', aide: '% ou 0 à 4', defaut: 'Batterie' },
     oui: { nom: 'Oui / Non', aide: 'branchement secteur, appairage, test', defaut: 'Test effectué' },
+    photo: { nom: 'Photo', aide: 'photo prise à la vérification et jointe à l\'inventaire (ex. ticket d\'autotest imprimé)', defaut: 'Photo' },
     valeur: { nom: 'Mesure', aide: 'nombre avec unité (bar, L…)', defaut: 'Pression' },
   };
   const estControle = (a) => Boolean(a && CONTROLES[a.controle]);
@@ -615,6 +629,7 @@ const Inventaires = (() => {
       // « plage » : valeur chiffrée comparée aux bornes, comme une mesure (suite ci-dessous).
     }
     if (a.controle === 'oui') return { ok: t === 'Oui', rempli: true };
+    if (a.controle === 'photo') return { ok: true, rempli: true };
     const n = Number(t.replace(',', '.'));
     if (!Number.isFinite(n)) return { ok: false, rempli: true };
     if (a.controle === 'batterie') return { ok: n >= seuilBatterie(a), rempli: true };
@@ -623,6 +638,7 @@ const Inventaires = (() => {
   /** Valeur affichée (avec unité). */
   function texteValeur(a, v) {
     if (v === '' || v === undefined) return 'non renseigné';
+    if (a.controle === 'photo') return 'photo jointe';
     if (a.controle === 'materiel') { const x = appareilDe(a, v); return x ? libelleAppareil(x, x.numInterne || v) : `n° ${v}`; }
     if (a.controle === 'scan' && modeScan(a) === 'duree') return texteDuree(v) || String(v);
     if (a.controle === 'scan' && modeScan(a) === 'plage' && a.unite) return `${v} ${a.unite}`;
@@ -1274,6 +1290,13 @@ const Inventaires = (() => {
     // Photos des articles : seulement ceux présents dans un inventaire (inutile de tout télécharger).
     vivants.forEach((c) => c.articles.forEach((a) => { const f = fiche(a); if (f && f.photo) utiles.add(f.photo); }));
     Object.values(structure.catalogue).forEach((f) => { if (f.photo && f.photo.startsWith('local-')) utiles.add(f.photo); });
+    // Photos des contrôles « Photo » : brouillons en cours et dernière vérification de chaque contenant.
+    vivants.forEach((c) => c.articles.filter((a) => a.controle === 'photo').forEach((a) => {
+      const v = etat.verifs[c.id];
+      if (v && v.valeurs && v.valeurs[a.id]) utiles.add(String(v.valeurs[a.id]));
+      const br = brouillons.liste[c.id];
+      if (br && br.valeurs && br.valeurs[a.id]) utiles.add(String(br.valeurs[a.id]));
+    }));
     const presentes = new Set(await Photos.cles());
     const manquantes = [...utiles].filter((id) => !presentes.has(id) && !id.startsWith('local-'));
     let recues = 0;
@@ -1432,7 +1455,7 @@ const Inventaires = (() => {
     });
   }
 
-  function valider(c) {
+  async function valider(c) {
     if (enConsultation(c)) { messageVue('Consultation seule : indiquez d\'abord le contenant primaire où vous êtes.', 'erreur'); return; }
     const b = brouillon(c);
     if (aCocher(c).some((a) => b.invalides[a.id])) {
@@ -1446,6 +1469,8 @@ const Inventaires = (() => {
       if (champMois) { champMois.classList.add('champ-manquant'); champMois.scrollIntoView({ block: 'center', behavior: 'smooth' }); champMois.focus(); }
       return;
     }
+    // Photos des contrôles « Photo » : relues depuis la mémoire de l'appareil si besoin (jointes à l'envoi).
+    for (const a of aCocher(c).filter((x) => x.controle === 'photo')) { const id = b.valeurs[a.id]; if (id) await Photos.lire(id); }
     const articles = aCocher(c).map((a) => articleDuJour(c, a, b));
     const manquants = articles.filter(articleIncomplet);
     if (manquants.length && confirmer !== `valider-${c.id}`) {
@@ -1458,7 +1483,7 @@ const Inventaires = (() => {
     }
     const ok = App.mettreEnFile({
       action: 'verifierInventaire', contenant: c.id,
-      detail: { chemin: cheminNoms(c.id, ' > '), articles: articles.map(({ libelle, ...x }) => x), remarque: b.remarque.trim() },
+      detail: { chemin: cheminNoms(c.id, ' > '), articles: articles.map(({ libelle, ...x }) => (x.controle === 'photo' && x.valeur ? { ...x, photo: Photos.enMemoire(x.valeur) } : x)), remarque: b.remarque.trim() },
     });
     if (!ok) {
       messageVue('Non enregistré : la mémoire de l\'appareil est pleine.', 'erreur');
@@ -3008,7 +3033,36 @@ const Inventaires = (() => {
       return { coche, maj };
     };
     let saisie;
-    if (a.controle === 'oui') {
+    if (a.controle === 'photo') {
+      // Photo jointe à la vérification : gardée sur l'appareil (id local) puis envoyée avec l'inventaire.
+      const apercu = el('img', { classe: 'inv-photo-controle', alt: `Photo : ${nomArticle(a)}`, hidden: true });
+      const montrerApercu = () => {
+        const id = val();
+        apercu.hidden = !id;
+        if (!id) return;
+        const poserImg = (d) => { if (d) apercu.src = d; else apercu.hidden = true; };
+        if (Photos.enMemoire(id)) poserImg(Photos.enMemoire(id)); else obtenirPhoto(id).then(poserImg);
+      };
+      const entreePhoto = el('input', { type: 'file', id: champ, accept: 'image/*', capture: 'environment', classe: 'invisible', surchange: async (e) => {
+        const fichier = e.target.files[0];
+        if (!fichier) return;
+        e.target.value = '';
+        try {
+          const res = await recadrerImage(fichier, 1024);
+          if (!res) return;
+          const ancien = val();
+          const id = `local-${nouvelId()}`;
+          await Photos.ecrire(id, res.donnees);
+          if (ancien.startsWith('local-')) await Photos.supprimer(ancien);
+          poser(id);
+          montrerApercu();
+          boutonPhoto.textContent = '📷 Reprendre la photo';
+        } catch (err) { messageVue('Photo illisible ou trop lourde : réessayez.', 'erreur'); }
+      } });
+      const boutonPhoto = el('label', { for: champ, classe: 'bouton-photo', texte: val() ? '📷 Reprendre la photo' : '📷 Prendre la photo' });
+      saisie = el('span', { classe: 'inv-valeur-zone inv-photo-zone' }, boutonPhoto, entreePhoto, apercu);
+      montrerApercu();
+    } else if (a.controle === 'oui') {
       saisie = el('span', { classe: 'inv-oui-non', role: 'group', 'aria-label': nomArticle(a) },
         ...['Oui', 'Non'].map((x) => el('button', { type: 'button', id: x === 'Oui' ? champ : undefined, classe: 'cfg-mini', 'aria-pressed': String(val() === x), texte: x, surclick: (e) => {
           const nv = val() === x ? '' : x;
@@ -7673,6 +7727,8 @@ const Inventaires = (() => {
       c.emplacement ? null : groupeReglages('Vérification',
         caseReglage('Contenant scellable', 'fermé par un scellé (plomb) une fois vérifié : en check-list, « Est-il scellé ? » évite de refaire l\'inventaire', c.scellable,
           (v) => { c.scellable = v; marquer(c.id); rendre({ garderPosition: true }); }),
+        caseReglage('Hors véhicule : présence et péremptions seulement', 'dans un contenant primaire sans véhicule (la réserve), seuls le matériel attendu et les péremptions sont demandés : pas de contrôle (autotest, batterie, photo…). Ex. LP15 et autres scopes.', c.presenceSeule === true,
+          (v) => { if (v) c.presenceSeule = true; else delete c.presenceSeule; marquer(c.id); rendre({ garderPosition: true }); }),
         !modele ? caseReglage('Inventaire libre (scan en vrac)', 'pas de liste attendue : l\'agent scanne à la volée le matériel présent, compté ensuite par type', c.vrac === true,
           (v) => { if (v) c.vrac = true; else delete c.vrac; marquer(c.id); rendre({ garderPosition: true }); }) : null,
         c.parent ? blocChoixAmbulancier(c) : null,
