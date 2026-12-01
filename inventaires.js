@@ -647,7 +647,7 @@ const Inventaires = (() => {
     if (a.controle === 'scan' && modeScan(a) === 'duree') return texteDuree(v) || String(v);
     if (a.controle === 'scan' && modeScan(a) === 'plage' && a.unite) return `${v} ${a.unite}`;
     if (a.controle === 'temperature') return `${v} °C`;
-    if (a.controle === 'batterie') return `${a.echelle === '4' ? `${sansCharge(v)}/4` : `${sansCharge(v)} %`}${enCharge(v) ? ' (en charge)' : ''}`;
+    if (a.controle === 'batterie') return `${a.echelle === '4' ? `${sansCharge(v)}/4` : `${sansCharge(v)} %`}${enCharge(v) ? (a.batterieChangee ? ' (batteries changées)' : ' (en charge)') : ''}`;
     if (a.controle === 'valeur' && a.unite) return `${v} ${a.unite}`;
     return String(v);
   }
@@ -3139,14 +3139,14 @@ const Inventaires = (() => {
       saisie = el('span', { classe: 'inv-valeur-zone' }, entree, unite ? el('span', { classe: 'inv-qte-attendue', texte: unite }) : null);
     }
     ligne.append(saisie);
-    if (a.controle === 'batterie' && a.miseEnCharge) {
+    if (a.controle === 'batterie' && (a.miseEnCharge || a.batterieChangee)) {
       // Appareil branché : sa batterie est en charge, le niveau bas n'est plus une anomalie.
       const caseCharge = el('input', { type: 'checkbox', id: `${champ}-charge`, checked: chargeOn, surchange: (e) => {
         chargeOn = e.target.checked;
         if (val()) poser(val()); else etat_();
         modifie();
       } });
-      ligne.append(el('label', { classe: 'inv-en-charge', for: `${champ}-charge` }, caseCharge, ' En charge'));
+      ligne.append(el('label', { classe: 'inv-en-charge', for: `${champ}-charge` }, caseCharge, a.batterieChangee ? ' Batteries changées' : ' En charge'));
     }
     li.append(ligne);
     const note = noteCommentaire(a);
@@ -4690,7 +4690,14 @@ const Inventaires = (() => {
       reglages.push(el('label', { classe: 'inv-qte-libelle' }, 'Échelle ', el('select', { 'aria-label': `Échelle (${a.nom})`, surchange: (e) => { if (e.target.value === '4') a.echelle = '4'; else delete a.echelle; delete a.seuil; marquer(c.id); rendre({ garderPosition: true }); } },
         el('option', { value: 'pct', selected: a.echelle !== '4', texte: '%' }), el('option', { value: '4', selected: a.echelle === '4', texte: '0 à 4' }))),
       nombre('seuil', 'Seuil'),
-      el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', checked: a.miseEnCharge === true, surchange: (e) => { if (e.target.checked) a.miseEnCharge = true; else delete a.miseEnCharge; marquer(c.id); } }), ` Case « En charge » (vert si branché) : ${a.nom}`));
+      el('label', { classe: 'inv-qte-libelle' }, 'Case verte ', el('select', { 'aria-label': `Case qui passe la batterie au vert (${a.nom})`, surchange: (e) => {
+        delete a.miseEnCharge; delete a.batterieChangee;
+        if (e.target.value === 'charge') a.miseEnCharge = true; else if (e.target.value === 'changee') a.batterieChangee = true;
+        marquer(c.id);
+      } },
+      el('option', { value: '', selected: !a.miseEnCharge && !a.batterieChangee, texte: 'Aucune' }),
+      el('option', { value: 'charge', selected: a.miseEnCharge === true, texte: 'En charge' }),
+      el('option', { value: 'changee', selected: a.batterieChangee === true, texte: 'Batteries changées' }))));
     }
     if (a.controle === 'materiel') {
       // Filtre du matériel attendu : un type du suivi du matériel (PSE, Respirateur, Scope…), ou tout appareil.
@@ -5679,7 +5686,7 @@ const Inventaires = (() => {
   const copieProfonde = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
   const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || undefined }
-    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
+    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, batterieChangee: a.batterieChangee === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
       : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
   const sigPoint = (p) => ({ cible: p.cible, x: p.x, y: p.y, ...(typeof p.texte === 'string' ? { texte: p.texte } : {}), ...(iconeValide(p.icone) ? { icone: p.icone } : {}), ...(Number(p.taille) > 0 && Number(p.taille) !== 1 ? { taille: Number(p.taille) } : {}) });
