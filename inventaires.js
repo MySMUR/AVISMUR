@@ -9042,7 +9042,8 @@ const Inventaires = (() => {
   function bilanArmement(texte, erreur = false) {
     const p = el('p', { classe: `barre-scan-avis dsm-bilan${erreur ? ' erreur' : ''}`, role: 'status', texte: `${texte} (toucher pour fermer)`, surclick: () => p.remove() });
     document.body.append(p);
-    setTimeout(() => p.remove(), 15000);
+    // Liste d'articles sans équivalent : reste affichée jusqu'au toucher, le temps de la lire.
+    if (!texte.includes('\n')) setTimeout(() => p.remove(), 15000);
   }
 
   /** Pour la check-list ambulancier : photo d'un véhicule (vignette de son contenant primaire) gardée sur l'appareil. */

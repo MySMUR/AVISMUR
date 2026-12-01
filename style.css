@@ -4088,3 +4088,4 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 /* Bilan d'un désarmement / réarmement : reste lisible jusqu'au toucher */
 .dsm-bilan { max-width: min(92vw, 30rem); white-space: normal; line-height: 1.35; cursor: pointer; z-index: 2100; }
 .dsm-bilan.erreur { background: #c0392b; color: #fff; }
+.dsm-bilan { white-space: pre-line; text-align: left; max-height: 60vh; overflow-y: auto; }
