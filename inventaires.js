@@ -8550,7 +8550,8 @@ const Inventaires = (() => {
       const attente = attenteListing(a);
       return { texte: `${nom}${attente ? ` (${attente})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` };
     }
-    return { texte: `${nomArticle(a)}${a.quantite ? ` × ${estMinimum(a) ? '≥ ' : ''}${a.quantite}` : ''}${estFacultatif(a) ? ' (facultatif)' : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
+    // Quantité en début de ligne : « 3 × Seringue », « ≥ 2 × Compresses ».
+    return { texte: `${a.quantite ? `${estMinimum(a) ? '≥ ' : ''}${a.quantite} × ` : ''}${nomArticle(a)}${estFacultatif(a) ? ' (facultatif)' : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
   }
   /** Articles imprimés : ni repères « Photo » ni ligne nommée « Photo ». */
   const articlesListing = (x) => x.articles.filter((a) => !estReperePhoto(a) && !(a.separateur && /^\s*photos?\s*$/i.test(a.nom || '')) && !/^\s*photos?\s*$/i.test(nomArticle(a) || ''));
