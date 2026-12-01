@@ -4165,3 +4165,30 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .stup-histo-controles { margin: 0.4rem 0; padding-left: 1.1rem; font-size: 0.9rem; }
 .stup-histo-controles .stup-non { font-weight: 700; color: var(--erreur); }
 .stup-histo-signature { display: block; max-width: 14rem; height: auto; margin-top: 0.4rem; border: 1px solid var(--trait); background: #fff; }
+.stup-onglets { display: flex; gap: 0.5rem; margin: 0.4rem 0 0.8rem; }
+.stup-onglet { flex: 1 1 0; }
+.stup-onglet[aria-pressed="true"] { color: #fff; background: var(--bleu); }
+.stup-sem-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.8rem; margin: 0.4rem 0; }
+.stup-sem-actions { display: flex; gap: 0.5rem; margin: 0.4rem 0 0.8rem; }
+.stup-sem { overflow-x: auto; }
+.stup-sem-feuille { min-width: 46rem; background: #fff; border: 2px solid var(--encre); padding: 0.6rem; }
+.stup-sem-titre { margin: 0 0 0.5rem; font-size: 1rem; text-align: center; }
+.stup-sem-table { width: 100%; margin: 0 0 0.6rem; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
+.stup-sem-table th, .stup-sem-table td { padding: 0.25rem 0.3rem; border: 1px solid var(--encre); text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+.stup-sem-table th:first-child { width: 14rem; text-align: left; }
+.stup-sem-table thead th { background: #E1E8F2; }
+.stup-sem-table td.stup-ecart { font-weight: 700; color: var(--erreur); background: #fff; outline: 2px solid var(--erreur); outline-offset: -3px; }
+.stup-sem-jour.non-conforme { border: 3px solid var(--erreur); }
+.stup-sem-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.2rem; text-align: left !important; }
+.stup-sem-champ.stup-ecart { font-weight: 700; color: var(--erreur); }
+.stup-sem-note { flex-basis: 100%; color: var(--gris); font-style: italic; }
+.stup-sem-signature { height: 2.4rem; width: auto; vertical-align: middle; background: #fff; }
+#stup-impression { display: none; }
+@media print {
+  body.impression-stup { display: block; background: #fff; }
+  body.impression-stup > *:not(#stup-impression) { display: none !important; }
+  body.impression-stup #stup-impression { display: block; color: #000; }
+  #stup-impression .stup-sem-feuille { min-width: 0; border: 0; padding: 0; }
+  #stup-impression .stup-sem-table { font-size: 7.5pt; break-inside: avoid; }
+  #stup-impression .stup-sem-table th, #stup-impression .stup-sem-table td { border-color: #000; }
+}

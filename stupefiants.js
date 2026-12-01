@@ -19,8 +19,14 @@ const Stupefiants = (() => {
   let formulaire = null; // éléments du formulaire (mis à jour sur place, sans tout reconstruire)
   let historique = null; // conteneur de l'historique, reconstruit seul à la synchronisation
   let manquants = false; // « Enregistrer » a été touché avec des éléments manquants
+  let onglet = 'verif'; // 'verif' : vérification du jour ; 'semaine' : fiche de la semaine (mise en page du papier)
+  let jourSemaine = ''; // un jour de la semaine affichée (aaaa-mm-jj)
+  let donneesSemaine = null; // réponse de lireStupefiants { semaine }
+  let conteneurSemaine = null;
+  let erreurSemaine = '';
   const CLE = 'avismur_stup';
   const CLE_BROUILLON = 'avismur_stup_brouillon';
+  const CLE_SEMAINE = 'avismur_stup_semaine';
   const LARGEUR_SIGNATURE = 600;
   const HAUTEUR_SIGNATURE = 200;
   const LIMITE_SIGNATURE = 40000; // caractères de l'image ; le serveur en accepte 45 000
@@ -322,6 +328,125 @@ const Stupefiants = (() => {
     });
   }
 
+  // ---------- Fiche de la semaine : mise en page de la fiche papier ----------
+  const JOURS = ['LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI', 'DIMANCHE'];
+  const decaler = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const lundiDe = (iso) => decaler(iso, 1 - (new Date(`${iso}T12:00:00Z`).getUTCDay() || 7));
+  const REPONSE_PAPIER = { oui: '✓ OUI', non: '✗ NON', 'sans-objet': 'Sans objet' };
+
+  /** Produits dans l'ordre de la fiche : voie orale, injectable, autres. */
+  const ordreProduits = (produits) => ['orale', 'injectable'].flatMap((v) => produits.filter((p) => p.voie === v))
+    .concat(produits.filter((p) => p.voie !== 'orale' && p.voie !== 'injectable'));
+
+  function enteteSemaine(produits) {
+    const orales = produits.filter((p) => p.voie === 'orale').length;
+    const injectables = produits.filter((p) => p.voie === 'injectable').length;
+    return el('table', { classe: 'stup-sem-table' },
+      el('thead', {},
+        el('tr', {}, el('th'), orales ? el('th', { colspan: String(orales), texte: 'ORALE' }) : null, injectables ? el('th', { colspan: String(injectables), texte: 'INJECTABLE' }) : null),
+        el('tr', {}, el('th', { texte: 'ADMINISTRATION' }), produits.map((p) => el('th', { scope: 'col', texte: p.libelle })))),
+      el('tbody', {},
+        el('tr', {}, el('th', { scope: 'row', texte: 'STOCK SERVICE' }), produits.map((p) => el('td', { texte: String(p.dotationService) }))),
+        el('tr', {}, el('th', { scope: 'row', texte: 'STOCK COFFRE' }), produits.map((p) => el('td', { texte: String(p.dotationCoffre) })))));
+  }
+
+  /** Bloc d'un jour : PLEINES, Nom et IDENTIFIÉES, MANQUANTES, puis relevé, signature, plein, clés et tampon. */
+  function blocJour(produits, jour, v, nbCeJour) {
+    const valeur = (p, cle) => (v && v.comptes[p.id] ? v.comptes[p.id][cle] : null);
+    const cellules = (cle, ecartMarque) => produits.map((p) => {
+      const x = valeur(p, cle);
+      if (x === null) return el('td');
+      return el('td', { classe: ecartMarque && x !== 0 ? 'stup-ecart' : '', texte: ecartMarque && x !== 0 ? `⚠ ${x}` : String(x) });
+    });
+    const rep = (id) => (v && v.controles[id] ? REPONSE_PAPIER[v.controles[id]] : '');
+    const champ = (libelle, valeurTexte, classe) => el('span', { classe: `stup-sem-champ${classe ? ` ${classe}` : ''}` }, el('b', { texte: `${libelle} : ` }), valeurTexte);
+    const non = (id) => (v && v.controles[id] === 'non' ? 'stup-ecart' : '');
+    const numero = (new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7;
+    return el('table', { classe: `stup-sem-table stup-sem-jour${v && !v.conforme ? ' non-conforme' : ''}` },
+      el('tbody', {},
+        el('tr', {}, el('th', { scope: 'row', texte: `${JOURS[numero]} ${dateFr(jour)}${v && !v.conforme ? ' ⚠' : ''} PLEINES :` }), cellules('pleines', false)),
+        el('tr', {}, el('th', { scope: 'row', texte: `Nom : ${v ? (v.signataire || v.par) : ''} IDENTIFIÉES :` }), cellules('identifiees', false)),
+        el('tr', {}, el('th', { scope: 'row', texte: 'MANQUANTES :' }), cellules('manquantes', true)),
+        el('tr', {}, el('td', { colspan: String(produits.length + 1), classe: 'stup-sem-pied' },
+          champ('Relevé nominatifs conformes aux quantités consommées', rep('releve'), non('releve')),
+          el('span', { classe: 'stup-sem-champ' }, el('b', { texte: 'Signature : ' }), v && v.signature ? el('img', { src: v.signature, alt: `Signature de ${v.signataire || v.par}`, classe: 'stup-sem-signature' }) : ''),
+          champ('Plein fait', rep('plein'), non('plein')),
+          champ('Plein stock conforme à la dotation stock du coffre', rep('stock'), non('stock')),
+          champ('Clé IADE', rep('cle-iade'), non('cle-iade')),
+          champ('Clé PSM', rep('cle-psm'), non('cle-psm')),
+          champ('Tampon service', rep('tampon'), non('tampon')),
+          nbCeJour > 1 ? el('span', { classe: 'stup-sem-champ stup-sem-note', texte: `${nbCeJour} vérifications ce jour : la dernière est affichée.` }) : null,
+          v && v.commentaire ? el('span', { classe: 'stup-sem-champ stup-sem-note', texte: `Commentaire : ${v.commentaire}` }) : null))));
+  }
+
+  function remplirSemaine() {
+    if (!conteneurSemaine) return;
+    conteneurSemaine.innerHTML = '';
+    if (erreurSemaine) conteneurSemaine.append(el('p', { classe: 'message info', role: 'status', texte: erreurSemaine }));
+    const rep = donneesSemaine;
+    if (!rep || !rep.semaine) { if (!erreurSemaine) conteneurSemaine.append(el('p', { classe: 'message', texte: 'Chargement…' })); return; }
+    const produits = ordreProduits(rep.produits);
+    const feuille = el('div', { classe: 'stup-sem-feuille' }, el('h2', { classe: 'stup-sem-titre', texte: 'TRAÇABILITÉ DES PRODUITS STUPÉFIANTS' }), enteteSemaine(produits));
+    for (let i = 0; i < 7; i += 1) {
+      const jour = decaler(rep.semaine.lundi, i);
+      const duJour = rep.semaine.verifications.filter((x) => x.jour === jour);
+      feuille.append(blocJour(produits, jour, duJour[duJour.length - 1] || null, duJour.length));
+    }
+    conteneurSemaine.append(feuille);
+  }
+
+  async function chargerSemaine() {
+    erreurSemaine = '';
+    try {
+      const rep = await App.appeler('lireStupefiants', { semaine: jourSemaine });
+      if (!rep.ok) erreurSemaine = rep.erreur || 'Lecture impossible';
+      else { donneesSemaine = rep; ecrire(CLE_SEMAINE, rep); }
+    } catch (e) {
+      const gardee = lire(CLE_SEMAINE);
+      if (gardee && gardee.semaine && lundiDe(jourSemaine) === gardee.semaine.lundi) { donneesSemaine = gardee; erreurSemaine = 'Hors ligne : dernière fiche connue de cette semaine.'; }
+      else { donneesSemaine = null; erreurSemaine = 'Hors ligne : cette semaine n\'est pas gardée sur l\'appareil.'; }
+    }
+    remplirSemaine();
+  }
+
+  /** Impression de la fiche (PDF possible) : seule la fiche est imprimée, comme le papier. */
+  function imprimerSemaine() {
+    const feuille = conteneurSemaine && conteneurSemaine.querySelector('.stup-sem-feuille');
+    if (!feuille) return;
+    const page = el('div', { id: 'stup-impression' }, feuille.cloneNode(true));
+    document.body.append(page);
+    document.body.classList.add('impression-stup');
+    const fin = () => { document.body.classList.remove('impression-stup'); page.remove(); window.removeEventListener('afterprint', fin); };
+    window.addEventListener('afterprint', fin);
+    window.print();
+    setTimeout(() => { if (document.body.contains(page) && !matchMedia('print').matches) fin(); }, 60000);
+  }
+
+  function rendreSemaine() {
+    if (!jourSemaine) jourSemaine = jourIso();
+    const lundi = lundiDe(jourSemaine);
+    const aller = (n) => { jourSemaine = decaler(lundi, n); donneesSemaine = null; erreurSemaine = ''; rendre(); };
+    zone.append(el('div', { classe: 'stup-sem-nav' },
+      el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Semaine précédente', texte: '‹ Précédente', surclick: () => aller(-7) }),
+      el('strong', { texte: `Semaine du ${dateFr(lundi)} au ${dateFr(decaler(lundi, 6))}` }),
+      el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Semaine suivante', texte: 'Suivante ›', surclick: () => aller(7) })),
+      el('div', { classe: 'stup-sem-actions' },
+        el('button', { type: 'button', classe: 'cfg-mini', texte: 'Cette semaine', surclick: () => { jourSemaine = jourIso(); donneesSemaine = null; erreurSemaine = ''; rendre(); } }),
+        el('button', { type: 'button', classe: 'cfg-mini', texte: 'Imprimer / PDF', surclick: imprimerSemaine })));
+    conteneurSemaine = el('div', { classe: 'stup-sem' });
+    zone.append(conteneurSemaine);
+    const gardee = lire(CLE_SEMAINE);
+    if (!donneesSemaine && gardee && gardee.semaine && gardee.semaine.lundi === lundi) donneesSemaine = gardee;
+    remplirSemaine();
+    chargerSemaine();
+  }
+
+  function barreOnglets() {
+    const bouton = (id, texte) => el('button', { type: 'button', classe: 'cfg-bouton stup-onglet', 'aria-pressed': String(onglet === id), texte,
+      surclick: () => { if (onglet !== id) { onglet = id; rendre(); } } });
+    return el('div', { classe: 'stup-onglets', role: 'group', 'aria-label': 'Affichage' }, bouton('verif', 'Vérification'), bouton('semaine', 'Fiche de la semaine'));
+  }
+
   /** Produits regroupés par voie, comme la fiche papier (orale, injectable). */
   function groupes(lignes) {
     const sortie = [];
@@ -341,6 +466,8 @@ const Stupefiants = (() => {
     zone.append(el('h1', { texte: 'Stupéfiants' }),
       el('p', { classe: 'consigne', texte: 'Comptez les unités pleines du coffre, indiquez celles identifiées sur papier, répondez aux contrôles puis signez.' }),
       el('p', { classe: `message stup-message ${message.classe}`, role: 'status', hidden: !message.texte, texte: message.texte }));
+    zone.append(barreOnglets());
+    if (onglet === 'semaine') { rendreSemaine(); return; }
     if (erreur) zone.append(el('p', { classe: `message ${donnees ? 'info' : 'erreur'}`, role: 'status', texte: erreur }));
     if (!donnees) { if (!erreur) zone.append(el('p', { classe: 'message', texte: 'Chargement…' })); return; }
     if (!saisie) initialiserSaisie();
@@ -398,6 +525,9 @@ const Stupefiants = (() => {
       zone.hidden = false;
       message = { texte: '', classe: '' };
       manquants = false;
+      onglet = 'verif';
+      jourSemaine = '';
+      donneesSemaine = null;
       if (!donnees) donnees = lire(CLE);
       if (saisie && (saisie.jour !== jourIso() || saisie.agent !== App.agent())) { saisie = null; if (toile) toile.effacer(); }
       rendre();
@@ -407,11 +537,13 @@ const Stupefiants = (() => {
     /** Déconnexion : plus rien de l'agent sur l'appareil (saisie en cours et signature). */
     oublier() {
       saisie = null;
+      donneesSemaine = null;
+      try { localStorage.removeItem(CLE_SEMAINE); } catch (e) { /* stockage indisponible */ }
       manquants = false;
       if (toile) toile.effacer();
       try { localStorage.removeItem(CLE_BROUILLON); } catch (e) { /* stockage indisponible */ }
     },
     /** Synchronisation entre appareils (synchro.js) : relit l'historique ; la saisie en cours est gardée. */
-    actualiser() { return zone && !zone.hidden ? charger() : null; },
+    actualiser() { return zone && !zone.hidden ? (onglet === 'semaine' ? chargerSemaine() : charger()) : null; },
   };
 })();

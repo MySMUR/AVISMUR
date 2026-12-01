@@ -240,7 +240,7 @@ function afficherApplication(infos) {
   // Arrivée par un QR code ou une puce NFC (« …/#inv=<id> ») : on ouvre directement l'inventaire.
   // Arrivée par une notification (« …/#info=<id> ») : le mur, sur l'information concernée.
   // Sinon : la page d'accueil, le mur d'informations.
-  if (/^#info=/.test(location.hash)) ouvrirInfoDuLien(location.hash);
+  if (/^#(info=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
   else if (/^#mat=/.test(location.hash)) ouvrirAppareilDuLien(location.hash);
   else if (/^#pret=/.test(location.hash)) ouvrirPretDuLien(location.hash);
   else {
@@ -982,6 +982,11 @@ menu.addEventListener('click', (e) => {
 $('zone-ambulancier').addEventListener('reponse', () => { annulerConfirmation(); majBarreEnvoi(); });
 /** Lien « #info=<id> » (notification touchée) : ouvre le mur sur cette information, puis nettoie l'adresse. */
 function ouvrirInfoDuLien(lien) {
+  if (/#stupefiants/.test(lien)) { // notification « coffre non conforme »
+    history.replaceState(null, '', location.pathname + location.search);
+    ouvrirVue('stupefiants');
+    return;
+  }
   const m = String(lien).match(/#info=([A-Za-z0-9-]+)/);
   cibleInfo = m ? m[1] : '';
   history.replaceState(null, '', location.pathname + location.search);
@@ -1018,7 +1023,7 @@ Inventaires.initialiser({
 // (le bouton Retour du téléphone remonte ainsi d'un niveau).
 window.addEventListener('hashchange', () => {
   if ($('ecran-checklist').hidden) return;
-  if (/^#info=/.test(location.hash)) ouvrirInfoDuLien(location.hash);
+  if (/^#(info=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
   else if (/^#mat=/.test(location.hash)) ouvrirAppareilDuLien(location.hash);
   else if (/^#pret=/.test(location.hash)) ouvrirPretDuLien(location.hash);
   else if (/^#inv\b/.test(location.hash)) ouvrirVue(vueDuLien());
