@@ -1540,7 +1540,9 @@ const Inventaires = (() => {
    * B complet → retour à F21), ou au contenant primaire si tout est fait.
    */
   function remonterApresValidation(c) {
-    const aFinir = (x) => { const bx = bilan(x.id); return bx.total > 0 && !bx.complet; };
+    // Reste-t-il du travail pour l'IADE ? La check-list ambulancier (bouteilles d'oxygène…) n'est pas la sienne : elle ne le retient pas.
+    const aFinir = (x) => descendants(x.id).some((d) => !dansUnModele(d.id)
+      && ((d.emplacement && !occupantDuJour(d)) || ((aCocher(d).length || estVrac(d) || validableSeul(d)) && !verifDuJour(d.id))));
     if (enfants(c.id).some(aFinir)) { rendre(); return; }
     const etages = etagesAuDessus(c);
     const cible = etages.find(aFinir) || etages[etages.length - 1];
