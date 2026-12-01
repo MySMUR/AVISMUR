@@ -440,6 +440,20 @@ const Inventaires = (() => {
     });
     return liste.join(', ');
   }
+  /** Mots-clés de départ de la banque ; s'y ajoutent tous ceux déjà saisis sur les fiches (les plus utilisés d'abord). */
+  const BANQUE_MOTS_CLES = ['antalgique', 'antibiotique', 'anesthésie', 'intubation', 'ventilation', 'oxygène', 'perfusion', 'voie veineuse',
+    'pansement', 'immobilisation', 'brûlure', 'hémorragie', 'arrêt cardiaque', 'pédiatrie', 'nouveau-né', 'obstétrique', 'stérile',
+    'seringue', 'aiguille', 'gants', 'sonde', 'désinfectant', 'protection', 'glycémie', 'urgence vitale', 'stupéfiant', 'réfrigéré', 'à usage unique'];
+  function banqueMotsCles() {
+    const n = new Map();
+    Object.values(structure.catalogue).forEach((f) => nettoyerMotsCles(f.motsCles).split(', ').filter(Boolean).forEach((m) => {
+      const e = n.get(cle(m)) || { mot: m, n: 0 };
+      e.n += 1;
+      n.set(cle(m), e);
+    }));
+    BANQUE_MOTS_CLES.forEach((m) => { if (!n.has(cle(m))) n.set(cle(m), { mot: m, n: 0 }); });
+    return [...n.values()].sort((a, b) => b.n - a.n || a.mot.localeCompare(b.mot, 'fr')).map((x) => x.mot);
+  }
   function normaliserFiche(f) {
     return {
       id: f.id, denomination: String(f.denomination || ''), categorie: CATEGORIES.includes(f.categorie) ? f.categorie : '',
@@ -4856,6 +4870,28 @@ const Inventaires = (() => {
         if (!perissableTouche.valeur) { f.perissable = cat === 'Médicament'; casePerissable.querySelector('input').checked = f.perissable; }
       } }), el('label', { for: i, texte: cat }));
     });
+    // Banque de mots-clés : touches à toucher pour compléter le mot en cours de saisie (ou en proposer quand le champ est vide).
+    const banque = banqueMotsCles();
+    const suggestionsMots = el('div', { classe: 'inv-mots-suggestions', role: 'group', 'aria-label': 'Mots-clés proposés' });
+    const champMots = el('input', { id: ids.mots, valeur: f.motsCles || '', autocomplete: 'off', maxlength: '400', placeholder: 'ex. doliprane, fièvre, antalgique',
+      'aria-describedby': `${ids.mots}-aide`, surinput: (e) => { f.motsCles = e.target.value; majSuggestions(); } });
+    function majSuggestions() {
+      const parts = champMots.value.split(/[,;\n]/);
+      const debut = parts.slice(0, -1).map((m) => m.trim()).filter(Boolean);
+      const frag = cle(parts[parts.length - 1]);
+      const pris = new Set(debut.map(cle));
+      const liste = banque.filter((m) => !pris.has(cle(m)) && cle(m) !== frag && (!frag || cle(m).includes(frag))).slice(0, 14);
+      suggestionsMots.replaceChildren(...liste.map((m) => el('button', {
+        type: 'button', classe: 'cfg-mini inv-mot-cle', texte: m, surmousedown: (e) => e.preventDefault(),
+        surclick: () => {
+          champMots.value = [...debut, m].join(', ') + ', ';
+          f.motsCles = champMots.value;
+          majSuggestions();
+          champMots.focus();
+        },
+      })));
+    }
+    majSuggestions();
     const valider = () => {
       f.denomination = f.denomination.trim().replace(/\s+/g, ' ');
       f.refInterne = f.refInterne.trim();
@@ -4885,8 +4921,7 @@ const Inventaires = (() => {
         texte('refInterne', ids.interne, 'Réf. interne', { maxlength: '60', inputmode: 'text' }),
         texte('refFournisseur', ids.fourn, 'Réf. fournisseur', { maxlength: '120' })),
       el('div', { classe: 'champ' }, el('label', { for: ids.mots, texte: 'Mots-clés' }),
-        el('input', { id: ids.mots, valeur: f.motsCles || '', autocomplete: 'off', maxlength: '400', placeholder: 'ex. doliprane, fièvre, antalgique',
-          'aria-describedby': `${ids.mots}-aide`, surinput: (e) => { f.motsCles = e.target.value; } }),
+        champMots, suggestionsMots,
         el('small', { id: `${ids.mots}-aide`, classe: 'aide-question', texte: 'Séparés par des virgules : synonymes, noms d\'usage, abréviations… La recherche les retrouve.' })),
       el('div', { classe: 'inv-cases-fiche' },
         caseFiche('consommable', 'Consommable', 'usage unique, à remplacer après utilisation'),
