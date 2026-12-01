@@ -9038,9 +9038,16 @@ const Inventaires = (() => {
     setTimeout(() => p.remove(), 3500);
   }
 
+  /** Bilan d'un désarmement / réarmement renvoyé par le serveur : visible sur tout écran, se ferme au toucher (ou après 15 s). */
+  function bilanArmement(texte, erreur = false) {
+    const p = el('p', { classe: `barre-scan-avis dsm-bilan${erreur ? ' erreur' : ''}`, role: 'status', texte: `${texte} (toucher pour fermer)`, surclick: () => p.remove() });
+    document.body.append(p);
+    setTimeout(() => p.remove(), 15000);
+  }
+
   /** Pour la check-list ambulancier : photo d'un véhicule (vignette de son contenant primaire) gardée sur l'appareil. */
   const photoVehicule = (id) => { const p = primaireDuVehicule(id); return p ? p.vignette || '' : ''; };
-  return { initialiser, afficher, masquer, synchroniser, surEnvoi, analyserDate, scanRapide, ouvrirScanne, obtenirPhoto, enMemoire: (id) => Photos.enMemoire(id), ecrirePhoto: (id, donnees) => Photos.ecrire(id, donnees), photoVehicule,
+  return { initialiser, afficher, masquer, synchroniser, surEnvoi, bilanArmement, analyserDate, scanRapide, ouvrirScanne, obtenirPhoto, enMemoire: (id) => Photos.enMemoire(id), ecrirePhoto: (id, donnees) => Photos.ecrire(id, donnees), photoVehicule,
     stocks: () => stocks(), vehiculesArmables: () => vehiculesArmables(), peremptionsVehicule: (id) => peremptionsVehicule(id),
     // Étiquettes QR personnalisables hors inventaires (références de prêt…).
     etiquette: {

@@ -483,7 +483,13 @@ async function envoyerFileAttente() {
   }
   if (envoyees) chargerReleves();
   bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
-  if (messagesArmement.length) { $('statut').textContent = messagesArmement.join(' '); $('statut').className = 'message succes'; }
+  if (messagesArmement.length) {
+    $('statut').textContent = messagesArmement.join(' ');
+    $('statut').className = 'message succes';
+    if (Inventaires.bilanArmement) Inventaires.bilanArmement(messagesArmement.join(' '));
+  }
+  const refusArmement = fileAttente.lire().filter((e) => ['changerArmement', 'contenuDesarme'].includes(e.action) && refusees.has(e.id));
+  if (refusArmement.length && Inventaires.bilanArmement) Inventaires.bilanArmement(`Désarmement / réarmement refusé par le serveur : ${refusees.get(refusArmement[0].id)}`, true);
   if (armementEnvoye && Inventaires.synchroniser) Inventaires.synchroniser();
   Regulation.surFile({ refusees, horsLigne });
   Inventaires.surEnvoi();

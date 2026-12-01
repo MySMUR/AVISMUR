@@ -4084,3 +4084,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 @keyframes dsm-recoit { 0%, 55% { transform: scale(1); } 70% { transform: scale(1.12); } 85%, 100% { transform: scale(1); } }
 @keyframes dsm-apparait { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dsm-anim-article { animation: none; opacity: 1; left: 45%; } .dsm-anim-arrivee .dsm-anim-dessin { animation: none; } }
+
+/* Bilan d'un désarmement / réarmement : reste lisible jusqu'au toucher */
+.dsm-bilan { max-width: min(92vw, 30rem); white-space: normal; line-height: 1.35; cursor: pointer; z-index: 2100; }
+.dsm-bilan.erreur { background: #c0392b; color: #fff; }
