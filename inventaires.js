@@ -4234,7 +4234,8 @@ const Inventaires = (() => {
   function resumeTableau(c) {
     const b = bilan(c.id);
     const detail = { manquants: [], peremptions: [], controles: [], appareils: [] };
-    let batterie = null; // la plus faible relevée
+    let batterie = null; // la plus faible relevée (matériel non biomédical)
+    const batteriesAppareils = []; // une par appareil biomédical : aucune n'est masquée par celle d'un autre
     let branchement = null; // { ok }
     let controleKo = false;
     descendants(c.id).forEach((d) => {
@@ -4264,7 +4265,12 @@ const Inventaires = (() => {
         if (e.rempli && !e.ok && !estFacultatif(a)) controleKo = true;
         if (a.controle === 'batterie' && e.rempli) {
           const niveau = Number(sansCharge(val).replace(',', '.')) / (a.echelle === '4' ? 4 : 100);
-          if (!batterie || niveau < batterie.niveau) batterie = { niveau, ok: e.ok, texte: texteValeur(a, val) };
+          const lue = { niveau, ok: e.ok, texte: texteValeur(a, val) };
+          if (contenantBiomed(d)) {
+            const deja = batteriesAppareils.find((x) => x.id === d.id);
+            if (!deja) batteriesAppareils.push({ id: d.id, nom: d.nom, ...lue });
+            else if (niveau < deja.niveau) Object.assign(deja, lue);
+          } else if (!batterie || niveau < batterie.niveau) batterie = lue;
         }
         if (estBranchement(a) && e.rempli) branchement = { ok: e.ok && (!branchement || branchement.ok) };
       });
@@ -4283,6 +4289,12 @@ const Inventaires = (() => {
     if (b.perimes) pictos.push(picto('perime', pluriel(b.perimes, 'périmé'), 'rouge'));
     else if (b.proches) pictos.push(picto('proche', `${b.proches} bientôt périmé${b.proches > 1 ? 's' : ''}`, 'orange'));
     if (b.sansDate) pictos.push(picto('date', `${pluriel(b.sansDate, 'date')} à saisir`, 'gris'));
+    // Plusieurs appareils dans la tuile (ex. Tempus Pro + son LS) : une batterie par appareil, avec son nom.
+    const plusieurs = batteriesAppareils.length + (batterie ? 1 : 0) > 1;
+    batteriesAppareils.forEach((x) => {
+      pictos.push(pictoBatterie(x.niveau, `Batterie ${x.nom} : ${x.texte}`, x.ok ? 'vert' : 'rouge'));
+      if (plusieurs && x.id !== c.id) pictos.push(el('span', { classe: 'inv-tb-compte', title: x.nom, texte: x.nom.length > 10 ? `${x.nom.slice(0, 9)}…` : x.nom }));
+    });
     if (batterie) pictos.push(pictoBatterie(batterie.niveau, `Batterie : ${batterie.texte}`, batterie.ok ? 'vert' : 'rouge'));
     if (branchement) pictos.push(picto(branchement.ok ? 'branchement' : 'debranche', branchement.ok ? 'Branché sur secteur' : 'Non branché', branchement.ok ? 'vert' : 'rouge'));
     if (b.vides) pictos.push(picto('identifier', `${pluriel(b.vides, 'emplacement')} à identifier`, 'orange'));
