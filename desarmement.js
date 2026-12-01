@@ -227,6 +227,41 @@ const Desarmement = (() => {
     });
   }
 
+  /**
+   * Petite animation du transfert : des articles sortent de `de` pour entrer dans `vers`.
+   * de / vers : { type: 'vehicule' | 'caisse' | 'pharmacie', nom }. Se ferme seule (ou au toucher).
+   */
+  function animerTransfert(de, vers) {
+    if (!de || !vers) return;
+    const dessin = (x, miroir) => (x.type === 'caisse' ? caisseSvg() : x.type === 'pharmacie' ? pharmacieSvg() : vehiculeSvg(true, miroir));
+    const couleurs = ['#e74c3c', '#3498db', '#f1c40f', '#2ecc71', '#9b59b6', '#e67e22'];
+    const voie = el('div', { classe: 'dsm-anim-voie' },
+      ...couleurs.map((c, i) => el('span', { classe: `dsm-anim-article${i % 2 ? ' flacon' : ''}`, style: `background:${c};animation-delay:${i * 0.22}s` })));
+    const fond = el('div', { classe: 'dsm-anim-fond', role: 'status', 'aria-label': `Contenu de ${de.nom} vers ${vers.nom}` },
+      el('div', { classe: 'dsm-anim' },
+        el('div', { classe: 'dsm-anim-pole' }, el('span', { classe: 'dsm-anim-dessin' }, dessin(de, false)), el('span', { classe: 'dsm-anim-nom', texte: de.nom })),
+        voie,
+        el('div', { classe: 'dsm-anim-pole dsm-anim-arrivee' }, el('span', { classe: 'dsm-anim-dessin' }, dessin(vers, true)), el('span', { classe: 'dsm-anim-nom', texte: vers.nom })),
+        el('p', { classe: 'dsm-anim-texte', texte: 'Les péremptions suivent le contenu' })));
+    const fermer = () => { fond.classList.add('fin'); setTimeout(() => fond.remove(), 300); };
+    fond.addEventListener('click', fermer);
+    document.body.append(fond);
+    setTimeout(fermer, 3200);
+  }
+  /** Animation qui correspond à un désarmement ou un réarmement enregistré. */
+  function animerSelon(vehicule, versArme, d) {
+    const v = { type: 'vehicule', nom: vehicule };
+    if (versArme) {
+      if (d.source === 'vehicule' && d.depuisVehicule) animerTransfert({ type: 'vehicule', nom: d.depuisVehicule }, v);
+      else if (d.source === 'caisse') animerTransfert({ type: 'caisse', nom: 'Caisses' }, v);
+      else if (d.source === 'pharmacie') animerTransfert({ type: 'pharmacie', nom: 'Pharmacie' }, v);
+      return;
+    }
+    if (d.destination === 'autre' && d.cible) animerTransfert(v, { type: 'vehicule', nom: d.cible });
+    else if (d.destination === 'stock') animerTransfert(v, { type: 'caisse', nom: 'Caisses' });
+    else if (d.destination === 'pharmacie') animerTransfert(v, { type: 'pharmacie', nom: 'Pharmacie' });
+  }
+
   /** Note tout de suite sur l'appareil (hors ligne compris) ce qui part au serveur. */
   function noterLocal(vehicule, arme, contenu) {
     const a = lire(CLE_ARMEMENT);
@@ -270,6 +305,7 @@ const Desarmement = (() => {
     }
     if (!App.mettreEnFile({ action: 'changerArmement', donnees })) return false;
     noterLocal(vehicule, versArme, donnees);
+    animerSelon(vehicule, versArme, donnees);
     if (App.surChangement) App.surChangement();
     return true;
   }
@@ -301,6 +337,7 @@ const Desarmement = (() => {
     if (!r) return false;
     if (!App.mettreEnFile({ action: 'contenuDesarme', donnees: { vehicule, ...r } })) return false;
     noterLocal(vehicule, false, r);
+    animerSelon(vehicule, false, r);
     if (App.surChangement) App.surChangement();
     return true;
   }

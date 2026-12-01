@@ -4026,3 +4026,25 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 /* Barre de progression de l'enregistrement des inventaires */
 .inv-progres { display: block; height: 0.6rem; margin-top: 0.4rem; border-radius: 0.3rem; background: rgba(0, 0, 0, 0.12); overflow: hidden; }
 .inv-progres-remplie { display: block; height: 100%; background: var(--rhone, #1d5fa8); border-radius: 0.3rem; transition: width 0.25s ease; }
+/* Animation du transfert de contenu (désarmement / réarmement) */
+.dsm-anim-fond { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); animation: dsm-apparait .25s ease-out; transition: opacity .3s; }
+.dsm-anim-fond.fin { opacity: 0; }
+.dsm-anim { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem; width: min(92vw, 26rem); padding: 1.4rem 1rem 1rem; background: var(--fond, #fff); border-radius: 1rem; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.dsm-anim-pole { display: flex; flex-direction: column; align-items: center; gap: .3rem; color: var(--primaire, #1e4fa0); }
+.dsm-anim-dessin svg { width: 4.2rem; height: auto; }
+.dsm-anim-arrivee .dsm-anim-dessin { animation: dsm-recoit 2.6s ease-in-out; }
+.dsm-anim-nom { font-weight: 700; font-size: .95rem; }
+.dsm-anim-voie { position: relative; height: 3rem; }
+.dsm-anim-article { position: absolute; left: 0; top: 55%; width: .75rem; height: .75rem; border-radius: .2rem; opacity: 0; animation: dsm-vole 1.5s cubic-bezier(.45,.05,.55,.95) forwards; }
+.dsm-anim-article.flacon { width: .55rem; height: 1rem; border-radius: .25rem .25rem .15rem .15rem; }
+.dsm-anim-texte { grid-column: 1 / -1; margin: .6rem 0 0; text-align: center; font-size: .9rem; color: var(--texte-doux, #555); }
+@keyframes dsm-vole {
+  0% { left: 0; transform: translateY(0) rotate(0); opacity: 0; }
+  12% { opacity: 1; }
+  50% { transform: translateY(-1.6rem) rotate(180deg); }
+  88% { opacity: 1; }
+  100% { left: calc(100% - .75rem); transform: translateY(0) rotate(360deg); opacity: 0; }
+}
+@keyframes dsm-recoit { 0%, 55% { transform: scale(1); } 70% { transform: scale(1.12); } 85%, 100% { transform: scale(1); } }
+@keyframes dsm-apparait { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dsm-anim-article { animation: none; opacity: 1; left: 45%; } .dsm-anim-arrivee .dsm-anim-dessin { animation: none; } }

@@ -922,7 +922,11 @@ const Inventaires = (() => {
   function peremptionsVehicule(id) {
     const p = primaireDuVehicule(id);
     if (!p) return 0;
-    return descendants(p.id).filter((c) => !c.supprime && c.categorie === 'immobile')
+    // Même règle que le serveur (Desarmement.gs) : tout ce qui est rangé en propre dans le véhicule, sans entrer dans les emplacements.
+    const fixes = [];
+    const file = [p.id];
+    while (file.length) enfants(file.shift()).forEach((c) => { if (c.supprime || c.emplacement || c.modele || c.traceur) return; fixes.push(c); file.push(c.id); });
+    return fixes
       .reduce((n, c) => n + (c.articles || []).filter((a) => datePeremption(c.id, a.id)).length, 0);
   }
   /**
