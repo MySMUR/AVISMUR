@@ -425,12 +425,26 @@ const Inventaires = (() => {
   const CATEGORIES = ['Médicament', 'DM', 'Magasin', 'Kit', 'Matériel', 'Biomed', 'Documents', 'Autre'];
   /** Texte comparable : minuscules, sans accents, espaces simples. */
   const cle = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  /** Mots-clés : « a, b, c » (séparés par virgule, point-virgule ou retour à la ligne), sans doublon, 20 au plus. */
+  function nettoyerMotsCles(v) {
+    const vus = new Set();
+    const liste = [];
+    String(v || '').split(/[,;\n]+/).forEach((m) => {
+      const mot = m.trim().replace(/\s+/g, ' ').slice(0, 40);
+      const k = cle(mot);
+      if (!mot || vus.has(k) || liste.length >= 20) return;
+      vus.add(k);
+      liste.push(mot);
+    });
+    return liste.join(', ');
+  }
   function normaliserFiche(f) {
     return {
       id: f.id, denomination: String(f.denomination || ''), categorie: CATEGORIES.includes(f.categorie) ? f.categorie : '',
       horsStock: f.horsStock === true, refInterne: String(f.refInterne || ''), refFournisseur: String(f.refFournisseur || ''),
       consommable: f.consommable === true, perissable: f.perissable === true, archive: f.archive === true,
       photo: String(f.photo || ''),
+      motsCles: nettoyerMotsCles(f.motsCles),
       // Case « Secrétariat » : propre à la catégorie « Documents ».
       secretariat: f.categorie === 'Documents' && f.secretariat === true,
     };
@@ -442,13 +456,14 @@ const Inventaires = (() => {
   const suiviPeremption = (a) => (fiche(a) ? fiche(a).perissable : a.peremption === true);
   function resumeFiche(f) {
     return [f.categorie || 'Sans catégorie', f.refInterne ? `réf. ${f.refInterne}` : '', f.horsStock ? 'dotation hors stock' : '', f.secretariat ? 'secrétariat' : '',
-      f.consommable ? '' : 'non consommable', f.perissable ? 'périssable' : '', f.archive ? 'archivé' : ''].filter(Boolean).join(' · ');
+      f.consommable ? '' : 'non consommable', f.perissable ? 'périssable' : '', f.archive ? 'archivé' : '', f.motsCles ? `mots-clés : ${f.motsCles}` : ''].filter(Boolean).join(' · ');
   }
   /**
    * Fiches correspondant à tous les mots cherchés, les plus pertinentes d'abord.
-   * Un mot doit se trouver dans la dénomination ; il peut aussi se trouver dans une référence,
-   * mais seulement à partir de 3 caractères (sinon « 8 » trouverait toutes les réf. contenant un 8).
-   * Classement : dénomination identique, puis mots entiers, puis débuts de mots, puis le reste.
+   * Un mot doit se trouver dans la dénomination ; il peut aussi se trouver dans les mots-clés de la fiche (à partir de
+   * 2 caractères) ou dans une référence, mais seulement à partir de 3 caractères (sinon « 8 » trouverait toutes les
+   * réf. contenant un 8).
+   * Classement : dénomination identique, puis mots entiers, puis débuts de mots, puis le reste (mots-clés, références).
    */
   function chercherFiches(texte, { archives = false, categorie = '' } = {}) {
     const recherche = cle(texte);
@@ -457,10 +472,11 @@ const Inventaires = (() => {
     const score = (f) => {
       const nom = cle(f.denomination);
       const refs = cle(`${f.refInterne} ${f.refFournisseur}`);
+      const cles = cle(f.motsCles || '');
       const motsNom = decouper(nom);
       // Les virgules décimales (« 3,5 ») restent aussi cherchables telles quelles.
       const motsNomBruts = nom.split(' ');
-      const trouve = mots.every((m) => nom.includes(m) || (m.length >= 3 && refs.includes(m)));
+      const trouve = mots.every((m) => nom.includes(m) || (m.length >= 2 && cles.includes(m)) || (m.length >= 3 && refs.includes(m)));
       if (!trouve) return -1;
       if (nom === recherche) return 0;
       const entier = (m) => motsNom.includes(m) || motsNomBruts.includes(m);
@@ -468,7 +484,8 @@ const Inventaires = (() => {
       const debut = (m) => motsNom.some((w) => w.startsWith(m)) || motsNomBruts.some((w) => w.startsWith(m));
       if (mots.every(debut)) return 2;
       if (mots.every((m) => nom.includes(m))) return 3;
-      return 4; // trouvé grâce à une référence
+      if (mots.every((m) => nom.includes(m) || (m.length >= 2 && cles.includes(m)))) return 4; // trouvé grâce aux mots-clés
+      return 5; // trouvé grâce à une référence
     };
     return Object.values(structure.catalogue)
       .filter((f) => (archives || !f.archive) && (!categorie || f.categorie === categorie))
@@ -3613,7 +3630,7 @@ const Inventaires = (() => {
     const fermer = () => { fond.remove(); document.body.classList.remove('fenetre-ouverte'); if (retour) retour.focus(); };
     const img = el('img', { classe: 'inv-fiche-grande', alt: f.denomination });
     obtenirPhoto(f.photo).then((d) => { if (d) img.src = d; });
-    const lignes = [['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur],
+    const lignes = [['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur], ['Mots-clés', f.motsCles],
       ['Consommable', f.consommable ? 'Oui' : 'Non'], ['Périssable', f.perissable ? 'Oui' : 'Non'], ['Dotation hors stock', f.horsStock ? 'Oui' : 'Non'],
       ...(f.categorie === 'Documents' ? [['Secrétariat', f.secretariat ? 'Oui' : 'Non']] : [])];
     const titre = idChamp();
@@ -4622,7 +4639,7 @@ const Inventaires = (() => {
   function formulaireFiche(depart, { titre, surEnregistrer, surAnnuler, utiliser, actions = [] }) {
     const f = { ...depart };
     const perissableTouche = { valeur: Boolean(depart.id && structure.catalogue[depart.id]) };
-    const ids = { nom: idChamp(), interne: idChamp(), fourn: idChamp(), cat: idChamp() };
+    const ids = { nom: idChamp(), interne: idChamp(), fourn: idChamp(), cat: idChamp(), mots: idChamp() };
     const erreur = el('p', { classe: 'message erreur', role: 'alert', hidden: true });
     const caseFiche = (champ, texte, aide) => {
       const i = idChamp();
@@ -4683,6 +4700,7 @@ const Inventaires = (() => {
       f.denomination = f.denomination.trim().replace(/\s+/g, ' ');
       f.refInterne = f.refInterne.trim();
       f.refFournisseur = f.refFournisseur.trim();
+      f.motsCles = nettoyerMotsCles(f.motsCles);
       const probleme = !f.denomination ? 'Indiquez la dénomination.' : (!f.categorie ? 'Choisissez la catégorie (Médicament, DM, Magasin, Kit, Matériel, Biomed, Documents ou Autre).' : '');
       erreur.innerHTML = '';
       if (probleme) { erreur.textContent = probleme; erreur.hidden = false; return; }
@@ -4706,6 +4724,10 @@ const Inventaires = (() => {
       el('div', { classe: 'inv-refs' },
         texte('refInterne', ids.interne, 'Réf. interne', { maxlength: '60', inputmode: 'text' }),
         texte('refFournisseur', ids.fourn, 'Réf. fournisseur', { maxlength: '120' })),
+      el('div', { classe: 'champ' }, el('label', { for: ids.mots, texte: 'Mots-clés' }),
+        el('input', { id: ids.mots, valeur: f.motsCles || '', autocomplete: 'off', maxlength: '400', placeholder: 'ex. doliprane, fièvre, antalgique',
+          'aria-describedby': `${ids.mots}-aide`, surinput: (e) => { f.motsCles = e.target.value; } }),
+        el('small', { id: `${ids.mots}-aide`, classe: 'aide-question', texte: 'Séparés par des virgules : synonymes, noms d\'usage, abréviations… La recherche les retrouve.' })),
       el('div', { classe: 'inv-cases-fiche' },
         caseFiche('consommable', 'Consommable', 'usage unique, à remplacer après utilisation'),
         casePerissable,
@@ -4906,7 +4928,7 @@ const Inventaires = (() => {
       rendre({ garderPosition: true, focus: '.inv-recherche-article input' });
     };
     const ouvrirCreation = () => {
-      creation = creation || { id: nouvelId(), denomination: rechercheAjout.trim(), categorie: '', horsStock: false, refInterne: '', refFournisseur: '', consommable: true, perissable: false, archive: false, secretariat: false };
+      creation = creation || { id: nouvelId(), denomination: rechercheAjout.trim(), categorie: '', horsStock: false, refInterne: '', refFournisseur: '', motsCles: '', consommable: true, perissable: false, archive: false, secretariat: false };
       zoneCreation.innerHTML = '';
       zoneCreation.append(formulaireFiche(creation, {
         titre: 'Nouvel article dans la base',
@@ -4942,7 +4964,7 @@ const Inventaires = (() => {
       }
     };
     const recherche = el('input', {
-      id: champ, type: 'search', autocomplete: 'off', valeur: rechercheAjout, placeholder: 'Nom ou référence (ex. KT 18, 404448)',
+      id: champ, type: 'search', autocomplete: 'off', valeur: rechercheAjout, placeholder: 'Nom, mot-clé ou référence (ex. KT 18, 404448)',
       surinput: (e) => {
         // Android renvoie le texte quand le clavier se ferme : sans changement, on ne reconstruit pas la liste
         // (sinon la proposition touchée disparaît avant que le clic n'arrive).
@@ -5019,6 +5041,7 @@ const Inventaires = (() => {
     enregistrerFicheEtInventaires(normaliserFiche({
       ...cib, categorie: cib.categorie || src.categorie, refInterne: cib.refInterne || src.refInterne,
       refFournisseur: cib.refFournisseur || src.refFournisseur, photo: cib.photo || src.photo,
+      motsCles: nettoyerMotsCles([cib.motsCles, src.motsCles, src.denomination].filter(Boolean).join(', ')),
     }));
     touches.forEach(marquer);
     enregistrerFiche({ ...src, archive: true, photo: photoReprise ? '' : src.photo });
@@ -5053,7 +5076,7 @@ const Inventaires = (() => {
     const modifier = (f, champ, v) => {
       const d = { ...valeur(f), [champ]: v };
       const origine = structure.catalogue[f.id];
-      const pareil = ['denomination', 'categorie', 'refInterne', 'refFournisseur', 'consommable', 'perissable', 'horsStock', 'archive', 'photo', 'secretariat']
+      const pareil = ['denomination', 'categorie', 'refInterne', 'refFournisseur', 'motsCles', 'consommable', 'perissable', 'horsStock', 'archive', 'photo', 'secretariat']
         .every((k) => String(d[k]) === String(origine[k]));
       if (pareil) brouillonsBase.delete(f.id); else brouillonsBase.set(f.id, d);
       majCompte();
@@ -5176,6 +5199,7 @@ const Inventaires = (() => {
         el('td', {}, cat),
         texte('refInterne', 'Réf. interne', '60'),
         texte('refFournisseur', 'Réf. fournisseur', '120'),
+        texte('motsCles', 'Mots-clés', '400'),
         caseC('consommable', 'Consommable'),
         caseC('perissable', 'Périssable'),
         caseC('horsStock', 'Hors stock'),
@@ -5190,7 +5214,7 @@ const Inventaires = (() => {
           archive));
       corps.append(tr);
     });
-    const tete = el('thead', {}, el('tr', {}, ...['Photo', 'Dénomination', 'Catégorie', 'Réf. interne', 'Réf. fournisseur', 'Consommable', 'Périssable', 'Hors stock', 'Secrétariat', '']
+    const tete = el('thead', {}, el('tr', {}, ...['Photo', 'Dénomination', 'Catégorie', 'Réf. interne', 'Réf. fournisseur', 'Mots-clés', 'Consommable', 'Périssable', 'Hors stock', 'Secrétariat', '']
       .map((t) => el('th', { scope: 'col', texte: t }))));
     const bloc = el('div', { classe: 'inv-tb-base' }, barre(), compteur, erreur,
       el('div', { classe: 'inv-tb-base-defile' }, el('table', { classe: 'inv-tb-base-table' }, tete, corps)), barre());
@@ -5444,6 +5468,7 @@ const Inventaires = (() => {
       return el('section', { classe: 'inv-fusion' }, entete,
         el('p', { texte: `« ${src.denomination} » sera remplacé par « ${cib.denomination} » dans ${nb ? pluriel(nb, 'inventaire') : 'aucun inventaire'}, puis archivé.` }),
         reprises.length ? el('p', { classe: 'aide-question', texte: `Repris de la fiche fusionnée, car vide sur celle conservée : ${reprises.join(', ')}.` }) : null,
+        el('p', { classe: 'aide-question', texte: `Le nom « ${src.denomination} » et les mots-clés de cette fiche sont ajoutés à ceux de « ${cib.denomination} » : l'ancien nom reste cherchable.` }),
         communs ? el('p', { classe: 'message erreur', texte: `${pluriel(communs, 'inventaire contient', 'inventaires contiennent')} déjà les deux articles : les deux lignes seront conservées, à regrouper à la main.` }) : null,
         el('p', { classe: 'aide-question', texte: 'Les dates de péremption déjà saisies et l\'historique des vérifications sont conservés.' }),
         el('div', { classe: 'cfg-actions' },
@@ -5495,7 +5520,7 @@ const Inventaires = (() => {
         : el('p', { classe: 'inv-usages', texte: 'Utilisé dans aucun inventaire.' });
       if (!admin) {
         return el('div', { classe: 'inv-fiche-detail' },
-          el('dl', { classe: 'reponses' }, ...[['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur],
+          el('dl', { classe: 'reponses' }, ...[['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur], ['Mots-clés', f.motsCles],
             ['Dotation hors stock', f.horsStock ? 'Oui' : 'Non'], ['Consommable', f.consommable ? 'Oui' : 'Non'], ['Périssable', f.perissable ? 'Oui' : 'Non'],
             ...(f.categorie === 'Documents' ? [['Secrétariat', f.secretariat ? 'Oui' : 'Non']] : [])]
             .map(([k, v]) => el('div', { classe: 'reponse' }, el('dt', { texte: k }), el('dd', { texte: v || '—' })))), lieux);
@@ -5564,7 +5589,7 @@ const Inventaires = (() => {
     const caseSansPhoto = idChamp();
     remplir();
     if (baseOuverte === 'nouvelle') {
-      nouvelle.append(formulaireFiche({ id: nouvelId(), denomination: baseFiltre.texte.trim(), categorie: baseFiltre.categorie, horsStock: false, refInterne: '', refFournisseur: '', consommable: true, perissable: baseFiltre.categorie === 'Médicament', archive: false, secretariat: false }, {
+      nouvelle.append(formulaireFiche({ id: nouvelId(), denomination: baseFiltre.texte.trim(), categorie: baseFiltre.categorie, horsStock: false, refInterne: '', refFournisseur: '', motsCles: '', consommable: true, perissable: baseFiltre.categorie === 'Médicament', archive: false, secretariat: false }, {
         titre: 'Nouvel article',
         surEnregistrer: (f) => { enregistrerFiche(f); baseOuverte = ''; avis = `« ${f.denomination} » ajouté à la base.`; rendre({ garderPosition: true }); },
         surAnnuler: () => { baseOuverte = ''; rendre({ garderPosition: true }); },
@@ -5589,8 +5614,8 @@ const Inventaires = (() => {
       nouvelle,
       fusion && admin ? blocFusion(usages) : null,
       el('div', { classe: 'inv-base-recherche' },
-        el('label', { for: champ, classe: 'invisible', texte: 'Rechercher (nom ou référence)' }),
-        el('input', { id: champ, type: 'search', autocomplete: 'off', placeholder: 'Nom ou référence', valeur: baseFiltre.texte, surinput: (e) => { baseFiltre.texte = e.target.value; remplir(); } }),
+        el('label', { for: champ, classe: 'invisible', texte: 'Rechercher (nom, mot-clé ou référence)' }),
+        el('input', { id: champ, type: 'search', autocomplete: 'off', placeholder: 'Nom, mot-clé ou référence', valeur: baseFiltre.texte, surinput: (e) => { baseFiltre.texte = e.target.value; remplir(); } }),
         el('button', { type: 'button', classe: `cfg-bouton${baseFiltresOuverts || nbFiltres ? ' inv-actif' : ''}`, 'aria-expanded': String(baseFiltresOuverts), 'aria-controls': 'inv-base-filtres',
           texte: nbFiltres ? `Filtres (${nbFiltres})` : 'Filtres', surclick: () => { baseFiltresOuverts = !baseFiltresOuverts; rendre({ garderPosition: true }); } })),
       panneauFiltres,
