@@ -173,16 +173,37 @@ const Stupefiants = (() => {
   }
 
   // ---------- Éléments d'interface ----------
-  function champNombre(valeur, libelle, surChange) {
+  /** Passe au champ suivant (pleines, identifiées, produit suivant…) et sélectionne son contenu ; après le dernier, au premier contrôle. */
+  function champSuivant(champ) {
+    if (!formulaire) return;
+    const champs = formulaire.produits.flatMap((l) => [l.coffre, l.papier]);
+    const suivant = champs[champs.indexOf(champ) + 1];
+    if (suivant) { suivant.focus(); suivant.select(); return; }
+    const bouton = formulaire.controles[0] && formulaire.controles[0].boutons[0];
+    if (bouton) bouton.focus();
+  }
+
+  /**
+   * On passe tout seul au champ suivant dès que la valeur ne peut plus s'allonger vers un nombre plausible :
+   * 0, ou un nombre dont le double chiffre dépasserait la dotation (dotation 2 : « 2 » suffit ; dotation 10 : « 1 » attend, « 2 » suffit).
+   * Pour « 1 » avec une dotation de 10, Entrée (ou le bouton Suivant du clavier) passe au champ suivant.
+   */
+  function champNombre(valeur, libelle, surChange, dotation) {
     return el('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', classe: 'stup-champ',
-      valeur: valeur === null ? '' : String(valeur), placeholder: '–', 'aria-label': libelle,
-      surinput: (e) => { surChange(entier(e.target.value)); } });
+      enterkeyhint: 'next', valeur: valeur === null ? '' : String(valeur), placeholder: '–', 'aria-label': libelle,
+      surfocus: (e) => e.target.select(),
+      surkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); champSuivant(e.target); } },
+      surinput: (e) => {
+        surChange(entier(e.target.value));
+        const frappe = String(e.inputType || '').startsWith('insert');
+        if (frappe && /^\d+$/.test(e.target.value) && (Number(e.target.value) === 0 || e.target.value.length >= 4 || Number(e.target.value) * 10 > dotation)) champSuivant(e.target);
+      } });
   }
 
   function ligneProduit(p) {
     const statut = el('p', { classe: 'stup-statut', role: 'status' });
-    const coffre = champNombre(compte(p).pleines, `${p.libelle}, unités pleines dans le coffre`, (n) => { compte(p).pleines = n; garder(); majEtat(); });
-    const papier = champNombre(compte(p).identifiees, `${p.libelle}, unités identifiées (tracées sur papier)`, (n) => { compte(p).identifiees = n; garder(); majEtat(); });
+    const coffre = champNombre(compte(p).pleines, `${p.libelle}, unités pleines dans le coffre`, (n) => { compte(p).pleines = n; garder(); majEtat(); }, p.dotationCoffre);
+    const papier = champNombre(compte(p).identifiees, `${p.libelle}, unités identifiées (tracées sur papier)`, (n) => { compte(p).identifiees = n; garder(); majEtat(); }, p.dotationCoffre);
     const ligne = el('div', { classe: 'stup-produit' },
       el('div', { classe: 'stup-nom' }, el('strong', { texte: p.libelle }), el('small', { texte: `dotation du coffre : ${p.dotationCoffre}` })),
       el('div', { classe: 'stup-comptes' },
