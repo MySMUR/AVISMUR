@@ -370,6 +370,11 @@ const Regulation = (() => {
 
     // Personnel : ambulanciers, IADE, puis interne et étudiants ; dans chacun, jour puis nuit.
     const blocPersonnel = el('section', { classe: 'reg-bloc' }, el('h2', { texte: 'Personnel et bips' }));
+    // Garde-fou : une fiche sans ambulancier ni IADE est une fiche mal lue (Sheet en cours de modification…).
+    if (!donnees.bips.some((b) => /^(ade|iade)$/.test(b.categorie))) {
+      blocPersonnel.append(el('p', { classe: 'message erreur', role: 'alert', texte: 'Les bips des ambulanciers et des IADE n\'ont pas été reçus. Rechargez la fiche ; si rien ne change, prévenez l\'administrateur et utilisez le Sheet en attendant.' }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Recharger la fiche', surclick: () => { message = { texte: 'Rechargement…', classe: '' }; rendre(); charger().then(() => { message = { texte: '', classe: '' }; rendre(); }); } }));
+    }
     const famille = (b) => (b.categorie === 'ade' ? 'Ambulanciers' : b.categorie === 'iade' ? 'IADE' : 'Interne et étudiants');
     ['Ambulanciers', 'IADE', 'Interne et étudiants'].forEach((f) => {
       const bs = donnees.bips.filter((b) => famille(b) === f);
