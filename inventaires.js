@@ -854,11 +854,11 @@ const Inventaires = (() => {
     return j ? new Date(a, m - 1, j).getTime() : new Date(a, m, 0).getTime();
   }
   /** Lots valides (date reconnue), du plus proche au plus lointain. */
-  const trierLots = (lots) => lots.filter((l) => l && l.date && !l.invalide).map((l) => ({ date: l.date, qte: Math.max(0, Math.round(Number(l.qte)) || 0) }))
+  // La quantité n'est pas gérée : un lot = une date de péremption présente (qte vaut toujours 1, champ gardé pour le serveur).
+  const trierLots = (lots) => lots.filter((l) => l && l.date && !l.invalide).map((l) => ({ date: l.date, qte: 1 }))
     .sort((x, y) => finDate(x.date) - finDate(y.date));
-  const stockDesLots = (lots) => lots.reduce((n, l) => n + (l.invalide ? 0 : Math.max(0, Math.round(Number(l.qte)) || 0)), 0);
-  /** Date la plus proche parmi les lots en stock (quantité > 0), '' s'il n'y en a pas. */
-  const dateProcheDesLots = (lots) => { const en = trierLots(lots).filter((l) => l.qte > 0); return en.length ? en[0].date : ''; };
+  /** Date la plus proche parmi les lots, '' s'il n'y en a pas. */
+  const dateProcheDesLots = (lots) => { const en = trierLots(lots); return en.length ? en[0].date : ''; };
   const lotsEnregistres = (idContenant, idArticle) => ((etat.lots || {})[`${idContenant}/${idArticle}`] || {}).lots || [];
   /** Lots affichés : ceux de la vérification en cours (brouillon) s'ils ont été touchés, sinon les derniers enregistrés. */
   const lotsCourants = (c, a, b) => (b && b.lots && b.lots[a.id] !== undefined ? b.lots[a.id] : lotsEnregistres(c.id, a.id));
@@ -1545,8 +1545,6 @@ const Inventaires = (() => {
   const texteQuantite = (qte, att, min) => `${qte}/${min ? '≥' : ''}${att}`;
   const trouvee = (a, b, c) => {
     if (b.quantites[a.id] !== undefined) return b.quantites[a.id];
-    // Pharmacie : la quantité trouvée est la somme des lots dès qu'il y en a.
-    if (c && parLots(c, a) && aDesLots(c, a, b)) return stockDesLots(lotsCourants(c, a, b));
     return attendue(a);
   };
   const dateCourante = (c, a, b) => {
@@ -3456,8 +3454,7 @@ const Inventaires = (() => {
    */
   function editeurLots(a, theorique, magasin) {
     const lots = magasin.lire().map((l) => ({ ...l }));
-    const total = el('strong', { classe: 'inv-lots-total' });
-    const ecart = el('span', { classe: 'inv-lots-ecart' });
+    const info = el('span', { classe: 'inv-lots-info' });
     const liste = el('ul', { classe: 'inv-lots-liste' });
     const alerte = el('p', { classe: 'inv-lots-alerte', role: 'status' });
     const resume = () => {
@@ -3465,12 +3462,8 @@ const Inventaires = (() => {
       const proche = dateProcheDesLots(lots);
       alerte.textContent = marcheEnArriere(proche, inv) ? `⚠ Marche en avant : la pharmacie a une date plus proche (${afficherDate(proche)}) que les inventaires (${afficherDate(inv)}). Ces produits doivent sortir en premier.` : '';
       alerte.hidden = !alerte.textContent;
-      const reel = stockDesLots(lots);
-      total.textContent = `Stock réel : ${reel}`;
-      if (theorique === null) { ecart.textContent = ''; ecart.className = 'inv-lots-ecart'; return; }
-      const d = reel - theorique;
-      ecart.textContent = ` / théorique ${theorique}${d === 0 ? ' ✓' : ` (${d > 0 ? '+' : ''}${d})`}`;
-      ecart.className = `inv-lots-ecart${d < 0 ? ' insuffisant' : ''}`;
+      const presentes = lots.filter((l) => !l.invalide).length;
+      info.textContent = `${presentes ? `${presentes} date${presentes > 1 ? 's' : ''} présente${presentes > 1 ? 's' : ''}` : 'Aucune date notée'}${theorique !== null ? ` · stock théorique : ${theorique}` : ''}`;
     };
     const enregistrer = () => {
       magasin.invalide(lots.some((l) => l.invalide));
@@ -3482,7 +3475,7 @@ const Inventaires = (() => {
       const li = el('li', { classe: 'inv-lot' });
       const champDate = el('input', {
         inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date',
-        'aria-label': `Péremption d'un lot de ${nomArticle(a)}`, valeur: l.invalide ? (l.brut || '') : afficherDate(l.date),
+        'aria-label': `Péremption (une date présente) de ${nomArticle(a)}`, valeur: l.invalide ? (l.brut || '') : afficherDate(l.date),
         surchange: (e) => {
           const iso = analyserDate(e.target.value);
           if (iso === null) { l.invalide = true; l.brut = e.target.value; l.date = ''; }
@@ -3492,17 +3485,10 @@ const Inventaires = (() => {
           enregistrer();
         },
       });
-      const champQte = el('input', {
-        type: 'number', inputmode: 'numeric', min: '0', max: '9999', step: '1', classe: 'inv-qte',
-        'aria-label': `Quantité du lot de ${nomArticle(a)}`, valeur: String(l.qte === undefined ? 1 : l.qte),
-        surfocus: (e) => e.target.select(),
-        surinput: (e) => { l.qte = e.target.value === '' ? 0 : Math.max(0, Math.min(9999, Math.round(Number(e.target.value)))); resume(); },
-        surchange: () => enregistrer(),
-      });
       const echeance = el('small', { classe: 'inv-echeance', texte: l.invalide ? (l.brut ? 'Date non reconnue' : 'Date à saisir') : (l.date ? etatPeremption(l.date).texte : '') });
       li.classList.toggle('perime', Boolean(l.invalide) || (Boolean(l.date) && etatPeremption(l.date).niveau === 'perime'));
-      li.append(champDate, el('span', { classe: 'inv-lot-fois', 'aria-hidden': 'true', texte: '×' }), champQte, echeance,
-        el('button', { type: 'button', classe: 'lien inv-lot-retirer', 'aria-label': 'Retirer ce lot', title: 'Retirer ce lot', texte: '✕', surclick: () => {
+      li.append(champDate, echeance,
+        el('button', { type: 'button', classe: 'lien inv-lot-retirer', 'aria-label': 'Retirer cette date', title: 'Retirer cette date', texte: '✕', surclick: () => {
           lots.splice(lots.indexOf(l), 1);
           li.remove();
           enregistrer();
@@ -3510,7 +3496,7 @@ const Inventaires = (() => {
       return li;
     };
     lots.forEach((l) => liste.append(ligneLot(l)));
-    const ajouter = el('button', { type: 'button', classe: 'lien inv-lot-ajouter', texte: '＋ Ajouter un lot', surclick: () => {
+    const ajouter = el('button', { type: 'button', classe: 'lien inv-lot-ajouter', texte: '＋ Ajouter une date', surclick: () => {
       const l = { date: '', qte: 1, invalide: true, brut: '' }; // en attente de sa date
       lots.push(l);
       const ligneNouvelle = ligneLot(l);
@@ -3518,7 +3504,7 @@ const Inventaires = (() => {
       enregistrer();
       ligneNouvelle.querySelector('.inv-date').focus();
     } });
-    const boite = el('div', { classe: 'inv-peremption inv-lots' }, el('div', { classe: 'inv-lots-resume' }, total, ecart), alerte, liste, ajouter);
+    const boite = el('div', { classe: 'inv-peremption inv-lots' }, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste, ajouter);
     resume();
     return boite;
   }
@@ -3631,7 +3617,6 @@ const Inventaires = (() => {
         ligne.insertBefore(vignette, ligne.children[1]);
       }
       const att = attendue(a);
-      let majQuantite = () => {}; // pharmacie : la quantité suit la somme des lots
       if (att !== null) {
         const champQte = el('input', {
           type: 'number', inputmode: 'numeric', min: '0', max: '999', step: '1', classe: 'inv-qte',
@@ -3645,11 +3630,6 @@ const Inventaires = (() => {
           },
         });
         champQte.classList.toggle('insuffisant', ecartQuantite(att, Number(trouvee(a, b, c)), estMinimum(a)));
-        majQuantite = () => {
-          if (b.quantites[a.id] !== undefined) return;
-          champQte.value = String(trouvee(a, b, c));
-          champQte.classList.toggle('insuffisant', ecartQuantite(att, Number(trouvee(a, b, c)), estMinimum(a)));
-        };
         ligne.append(el('span', { classe: 'inv-qte-zone' }, champQte, el('span', { classe: 'inv-qte-attendue', 'aria-hidden': 'true', title: estMinimum(a) ? 'Quantité minimale' : 'Quantité exacte', texte: `/${estMinimum(a) ? '≥' : ''}${att}` })));
       } else if (a.quantite) {
         ligne.append(el('span', { classe: 'inv-qte-attendue', texte: a.quantite }));
@@ -3711,7 +3691,7 @@ const Inventaires = (() => {
           // Pharmacie : plusieurs lots (date + quantité) ; la date la plus proche et la quantité totale se déduisent des lots.
           li.append(editeurLots(a, att, {
             lire: () => lotsCourants(c, a, b),
-            ecrire: (lots) => { b.lots[a.id] = lots; delete b.quantites[a.id]; majQuantite(); },
+            ecrire: (lots) => { b.lots[a.id] = lots; },
             inventaire: () => datesInventairesParArticle().get(cleArticle(a)) || '',
             invalide: (oui) => { if (oui) b.invalides[a.id] = true; else delete b.invalides[a.id]; },
             apres: () => { montrer(); modifie(); },
@@ -8137,7 +8117,7 @@ const Inventaires = (() => {
     ];
   }
 
-  /** Stock de la pharmacie sous un contenant : par article, stock théorique (quantités fixes) et stock réel (lots saisis). */
+  /** Pharmacie sous un contenant : par référence, stock théorique (quantité fixe) et dates de péremption présentes. */
   function stockPharmacie(racine) {
     const lignes = new Map();
     const vus = new Set();
@@ -8145,14 +8125,12 @@ const Inventaires = (() => {
     const visiter = (x) => {
       if (!x || x.supprime || vus.has(x.id)) return;
       vus.add(x.id);
-      x.articles.filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && (suiviPeremption(a) || attendue(a) !== null)).forEach((a) => {
+      x.articles.filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && suiviPeremption(a)).forEach((a) => {
         const cle = cleArticle(a);
-        const l = lignes.get(cle) || { cle, nom: nomArticle(a), theorique: 0, aTheorique: false, reel: 0, lots: [], emplacements: 0, ou: '' };
+        const l = lignes.get(cle) || { cle, nom: nomArticle(a), theorique: 0, aTheorique: false, lots: [], emplacements: 0, ou: '' };
         const th = attendue(a);
         if (th !== null) { l.theorique += th; l.aTheorique = true; }
-        const lots = lotsEnregistres(x.id, a.id);
-        l.reel += stockDesLots(lots);
-        lots.forEach((lot) => l.lots.push({ date: lot.date, qte: lot.qte }));
+        lotsEnregistres(x.id, a.id).forEach((lot) => l.lots.push({ date: lot.date, qte: 1 }));
         if (!l.emplacements) l.ou = cheminNoms(x.id, ' › ');
         l.emplacements += 1;
         lignes.set(cle, l);
@@ -8162,38 +8140,35 @@ const Inventaires = (() => {
     visiter(racine);
     return [...lignes.values()].map((l) => {
       const prochaine = dateProcheDesLots(l.lots);
-      const pe = prochaine ? etatPeremption(prochaine) : { niveau: 'ok', texte: '' };
-      const ecart = l.aTheorique ? l.reel - l.theorique : null;
+      const pe = prochaine ? etatPeremption(prochaine) : { niveau: 'sans-date', texte: '' };
       const inv = datesInv.get(l.cle) || '';
       const enArriere = marcheEnArriere(prochaine, inv);
-      const gravite = pe.niveau === 'perime' ? 0 : enArriere ? 1 : pe.niveau === 'proche' ? 2 : ecart !== null && ecart < 0 ? 3 : 4;
-      return { ...l, prochaine, pe, ecart, inv, enArriere, gravite };
+      const gravite = pe.niveau === 'perime' ? 0 : enArriere ? 1 : pe.niveau === 'proche' ? 2 : pe.niveau === 'sans-date' ? 3 : 4;
+      return { ...l, prochaine, pe, inv, enArriere, gravite };
     }).sort((x, y) => x.gravite - y.gravite || x.nom.localeCompare(y.nom, 'fr'));
   }
-  /** Bloc « Stock » d'un contenant de la pharmacie : théorique, réel, écart et prochaine péremption de chaque article. */
+  /** Bloc « Péremptions de la pharmacie » d'un contenant : théorique et dates présentes de chaque référence. */
   function blocStockPharmacie(c) {
     const lignes = stockPharmacie(c);
     if (!lignes.length) return null;
-    const enEcart = lignes.filter((l) => l.ecart !== null && l.ecart < 0).length;
     const aSortir = lignes.filter((l) => l.enArriere).length;
     const aSurveiller = lignes.filter((l) => l.pe.niveau === 'perime' || l.pe.niveau === 'proche').length;
-    const resume = [pluriel(lignes.length, 'article'), enEcart ? `${enEcart} sous le stock théorique` : '', aSortir ? `${aSortir} à sortir en premier (marche en avant)` : '', aSurveiller ? `${aSurveiller} à surveiller (péremption)` : ''].filter(Boolean).join(' · ');
-    const texteLots = (l) => {
-      const liste = trierLots(l.lots).filter((x) => x.qte > 0);
+    const sansDate = lignes.filter((l) => l.pe.niveau === 'sans-date').length;
+    const resume = [pluriel(lignes.length, 'référence'), aSortir ? `${aSortir} à sortir en premier (marche en avant)` : '', aSurveiller ? `${aSurveiller} à surveiller` : '', sansDate ? `${sansDate} sans date` : ''].filter(Boolean).join(' · ');
+    const texteDates = (l) => {
+      const liste = trierLots(l.lots);
       if (!liste.length) return '—';
-      return liste.slice(0, 4).map((x) => `${afficherDate(x.date)} × ${x.qte}`).join(' · ') + (liste.length > 4 ? ` · +${liste.length - 4}` : '');
+      return liste.slice(0, 6).map((x) => afficherDate(x.date)).join(' · ') + (liste.length > 6 ? ` · +${liste.length - 6}` : '');
     };
     return el('details', { classe: 'inv-stock-pharmacie' },
-      el('summary', {}, el('strong', { texte: 'Stock de la pharmacie' }), ` : ${resume}`),
+      el('summary', {}, el('strong', { texte: 'Péremptions de la pharmacie' }), ` : ${resume}`),
       el('div', { classe: 'inv-stock-defilement' },
         el('table', { classe: 'inv-stock-table' },
-          el('thead', {}, el('tr', {}, ...['Article', 'Théorique', 'Réel', 'Écart', 'Lots (péremption × quantité)'].map((t) => el('th', { scope: 'col', texte: t })))),
+          el('thead', {}, el('tr', {}, ...['Référence', 'Stock théorique', 'Dates de péremption présentes'].map((t) => el('th', { scope: 'col', texte: t })))),
           el('tbody', {}, ...lignes.map((l) => el('tr', { classe: l.pe.niveau === 'perime' ? 'perime' : (l.pe.niveau === 'proche' || l.enArriere ? 'proche' : '') },
             el('th', { scope: 'row' }, l.nom, el('small', { classe: 'inv-trace', texte: l.emplacements === 1 ? l.ou : `${l.emplacements} emplacements` })),
             el('td', { texte: l.aTheorique ? String(l.theorique) : '—' }),
-            el('td', { texte: String(l.reel) }),
-            el('td', { classe: l.ecart !== null && l.ecart < 0 ? 'insuffisant' : '', texte: l.ecart === null ? '—' : (l.ecart > 0 ? `+${l.ecart}` : String(l.ecart)) }),
-            el('td', {}, texteLots(l), l.pe.texte ? el('small', { classe: 'inv-echeance', texte: ` ${l.pe.texte}` }) : null,
+            el('td', {}, texteDates(l), l.pe.texte ? el('small', { classe: 'inv-echeance', texte: ` ${l.pe.texte}` }) : null,
               l.enArriere ? el('small', { classe: 'inv-lots-alerte', texte: `⚠ Plus proche que dans les inventaires (${afficherDate(l.inv)}) : à sortir en premier` }) : null)))))));
   }
 
@@ -8234,7 +8209,7 @@ const Inventaires = (() => {
       liste.innerHTML = '';
       const q = recherchePerem.trim().toLowerCase();
       const vues = lignes.filter((l) => correspond(l, filtrePerem) && (!q || l.texte.includes(q)));
-      if (!vues.length) liste.append(el('li', { classe: 'consigne', texte: lignes.length ? 'Aucun produit ne correspond.' : (pharmacie ? 'Aucun contenant « pharmacie » pour l\'instant : cochez « Pharmacie » dans la gestion d\'un contenant.' : 'Aucun produit à péremption dans les inventaires.') }));
+      if (!vues.length) liste.append(el('li', { classe: 'consigne', texte: lignes.length ? 'Aucun produit ne correspond.' : (pharmacie ? 'Rien à afficher : aucun contenant n\'est encore réglé « Pharmacie ». Dans Administration › Gestion des inventaires, créez le contenant (ex. Pharmacie), ses armoires, tiroirs et cases, ajoutez-y les références, puis cochez « Pharmacie » dans les réglages du contenant du haut.' : 'Aucun produit à péremption dans les inventaires.') }));
       vues.slice(0, limitePerem).forEach((l) => liste.append(lignePeremption(l, pharmacie)));
       if (vues.length > limitePerem) liste.append(el('li', {}, el('button', { type: 'button', classe: 'lien', texte: `Afficher les ${Math.min(120, vues.length - limitePerem)} suivants (${vues.length - limitePerem} restants)`,
         surclick: () => { limitePerem += 120; dessiner(); } })));
@@ -8245,7 +8220,7 @@ const Inventaires = (() => {
       el('div', { classe: 'inv-entete' }, el('h1', { tabindex: '-1', texte: pharmacie ? 'Péremptions : pharmacie / réserve' : 'Péremptions : sur le terrain' })),
       ligneSynchro(), ligneAvis(),
       el('p', { classe: 'consigne', texte: pharmacie
-        ? 'Toutes les dates de péremption de chaque référence, avec leur quantité. La date la plus proche est la plus à surveiller.'
+        ? 'Toutes les dates de péremption présentes pour chaque référence. La plus proche est la plus à surveiller.'
         : 'Date de péremption de chaque produit placé dans les sacs, véhicules et tiroirs, de la plus proche à la plus lointaine.' }),
       el('input', { type: 'search', classe: 'inv-perem-recherche', placeholder: 'Rechercher un produit ou un emplacement', 'aria-label': 'Rechercher',
         valeur: recherchePerem, surinput: (e) => { recherchePerem = e.target.value; limitePerem = 120; dessiner(); } }),
@@ -8268,7 +8243,7 @@ const Inventaires = (() => {
         invalide: () => {},
         apres: () => { const d = dateProcheDesLots(lotsEnregistres(c.id, a.id)); const n = etatPeremption(d); maj(n.niveau, n.texte); },
       }));
-      if (!lotsEnregistres(c.id, a.id).length && l.date) li.append(el('small', { classe: 'inv-trace', texte: `Ancienne date notée : ${afficherDate(l.date)} (à remplacer par les lots)` }));
+      if (!lotsEnregistres(c.id, a.id).length && l.date) li.append(el('small', { classe: 'inv-trace', texte: `Ancienne date notée : ${afficherDate(l.date)} (à remplacer par les dates ci-dessus)` }));
     } else {
       const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date',
         'aria-label': `Péremption de ${nomArticle(a)}`, valeur: afficherDate(l.date),
