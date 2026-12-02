@@ -3468,25 +3468,29 @@ const Inventaires = (() => {
     const trouvees = [];
     const libre = (d, f) => !pris.some(([a, b]) => d < b && f > a);
     const MARQUE_PEREMPTION = /(exp|per[ei]?m|péremp|use by|utiliser|jusqu|best before|bbe|bb |valable|date limite|dlu|dluo)[a-z .:/]{0,14}$/;
+    const MARQUE_CODE = /(ref|lot|sn|cat|gtin|ean)[a-z .:/#-]{0,6}$/;
     const MARQUE_FABRICATION = /(fab|mfg|mfd|manuf|prod|dom\b|date of manuf|fabr)[a-z .:/]{0,14}$/;
     const ajouter = (m, chiffres, slash) => {
       if (!libre(m.index, m.index + m[0].length)) return;
       const iso = analyserDate(chiffres);
       if (!iso) return;
+      // Année invraisemblable (« 02-50 » d'une référence lu comme 02/2050) : ignorée.
+      if (Number(iso.slice(0, 4)) > new Date().getFullYear() + 15 || Number(iso.slice(0, 4)) < 2000) return;
       pris.push([m.index, m.index + m[0].length]);
       const avant = t.slice(Math.max(0, m.index - 24), m.index);
       const apres = t.slice(m.index + m[0].length, m.index + m[0].length + 6);
       // La mention précède la date ; une mention placée après ne compte que si rien ne la précède (« 03/2027 EXP »).
+      if (MARQUE_CODE.test(avant)) return;
       let exp = MARQUE_PEREMPTION.test(avant);
       let fab = MARQUE_FABRICATION.test(avant);
       if (!exp && !fab) { exp = /^\s*(exp|per)/.test(apres); fab = /^\s*(fab|mfg|mfd)/.test(apres); }
       trouvees.push({ iso, slash, exp, fab });
     };
     const d2 = (n) => String(n).padStart(2, '0');
-    for (const m of t.matchAll(/(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?!\d)/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`, /\//.test(m[0]));
-    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`, /\//.test(m[0]));
-    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`, false);
-    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${m[2]}`, /\//.test(m[0]));
+    for (const m of t.matchAll(/(?<![a-z\d,])(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?![a-z\d])/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`, /\//.test(m[0]));
+    for (const m of t.matchAll(/(?<![a-z\d,])(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`, /\//.test(m[0]));
+    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`, false);
+    for (const m of t.matchAll(/(?<![a-z\d,])(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(m[1])}${m[2]}`, /\//.test(m[0]));
     if (!trouvees.length) return '';
     // « fabrication » écartée dès qu'il existe une autre date ; la mention « péremption » prime ; puis MM/AAAA avec barre oblique ; puis la plus tardive.
     const sansFab = trouvees.filter((x) => !x.fab);
@@ -3497,29 +3501,100 @@ const Inventaires = (() => {
     const avecBarre = lot.filter((x) => x.slash);
     return (avecBarre.length ? avecBarre : lot).sort((x, y) => finDate(y.iso) - finDate(x.iso))[0].iso;
   }
-  /** Reconnaissance de texte sur une photo (moteur chargé à la demande, libéré après usage : le téléphone reste léger). */
-  async function lireTexteImage(fichier) {
+  /** Moteur de reconnaissance de texte (chargé à la demande depuis lib/ocr, utilisable hors ligne une fois en cache). */
+  async function moteurOcr() {
     if (!window.Tesseract) {
       await new Promise((ok, ko) => {
-        const s = document.createElement('script');
-        s.src = 'lib/ocr/tesseract.min.js?v=1';
-        s.onload = ok;
-        s.onerror = () => ko(new Error('moteur de lecture indisponible'));
-        document.head.append(s);
+        const sc = document.createElement('script');
+        sc.src = 'lib/ocr/tesseract.min.js?v=1';
+        sc.onload = ok;
+        sc.onerror = () => ko(new Error('moteur de lecture indisponible'));
+        document.head.append(sc);
       });
     }
     const base = new URL('lib/ocr/', location.href).href;
     const moteur = await window.Tesseract.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: base, langPath: base, gzip: true });
+    await moteur.setParameters({ tessedit_pageseg_mode: '11' });
+    return moteur;
+  }
+  const versToile = (source, largeur, hauteur, max) => {
+    const k = Math.min(1, max / Math.max(largeur, hauteur));
+    const toile = document.createElement('canvas');
+    toile.width = Math.round(largeur * k);
+    toile.height = Math.round(hauteur * k);
+    toile.getContext('2d').drawImage(source, 0, 0, toile.width, toile.height);
+    return toile;
+  };
+  /** Reconnaissance de texte sur une photo (moteur libéré après usage : le téléphone reste léger). */
+  async function lireTexteImage(fichier) {
+    const moteur = await moteurOcr();
     try {
-      await moteur.setParameters({ tessedit_pageseg_mode: '11' });
       const image = await createImageBitmap(fichier);
-      const k = Math.min(1, 1800 / Math.max(image.width, image.height));
-      const toile = document.createElement('canvas');
-      toile.width = Math.round(image.width * k);
-      toile.height = Math.round(image.height * k);
-      toile.getContext('2d').drawImage(image, 0, 0, toile.width, toile.height);
-      return (await moteur.recognize(toile)).data.text;
+      return (await moteur.recognize(versToile(image, image.width, image.height, 1800))).data.text;
     } finally { moteur.terminate(); }
+  }
+  /**
+   * Lecture EN DIRECT : la caméra reste ouverte et la date de péremption est reconnue dès qu'elle apparaît à l'écran
+   * (deux lectures concordantes, pour ne pas se fier à un flou). Résout la date (ISO), '' si l'utilisateur ferme,
+   * ou null si la caméra / le moteur est indisponible (l'appelant bascule alors sur la photo).
+   */
+  function lireDateEnDirect() {
+    return new Promise((ok) => {
+      let flux = null;
+      let moteur = null;
+      let fini = false;
+      const vues = {};
+      const video = el('video', { playsinline: '', muted: '', autoplay: '' });
+      video.muted = true;
+      const etat = el('p', { classe: 'inv-scan-aide', role: 'status', texte: 'Ouverture de la caméra…' });
+      const touche = (e) => { if (e.key === 'Escape') fin(''); };
+      const fin = (valeur) => {
+        if (fini) return;
+        fini = true;
+        document.removeEventListener('keydown', touche);
+        if (flux) flux.getTracks().forEach((t) => t.stop());
+        if (moteur) moteur.terminate();
+        voile.remove();
+        ok(valeur);
+      };
+      const voile = el('div', { classe: 'inv-scan-voile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Lecture de la date de péremption' },
+        el('div', { classe: 'inv-scan-cadre-video' }, video, el('div', { classe: 'inv-scan-cadre', 'aria-hidden': 'true' })), etat,
+        el('button', { type: 'button', classe: 'cfg-bouton inv-scan-fermer', texte: 'Fermer', surclick: () => fin('') }));
+      document.body.append(voile);
+      document.addEventListener('keydown', touche);
+      (async () => {
+        try { flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false }); } catch (e) { fin(null); return; }
+        if (fini) { flux.getTracks().forEach((t) => t.stop()); return; }
+        video.srcObject = flux;
+        etat.textContent = 'Préparation de la lecture…';
+        try { moteur = await moteurOcr(); } catch (e) { fin(null); return; }
+        if (fini) { moteur.terminate(); return; }
+        etat.textContent = 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+        while (!fini) {
+          if (video.readyState < 2 || !video.videoWidth) { await new Promise((r) => setTimeout(r, 200)); continue; }
+          try {
+            // Seule la bande du cadre est lue, agrandie : plus rapide et plus fiable que l'image entière.
+            const lv = video.videoWidth, hv = video.videoHeight;
+            const lc = Math.round(lv * 0.9), hc = Math.round(hv * 0.4);
+            const k = Math.max(1, Math.min(2.5, 1400 / lc));
+            const toile = document.createElement('canvas');
+            toile.width = Math.round(lc * k);
+            toile.height = Math.round(hc * k);
+            const g = toile.getContext('2d');
+            g.filter = 'grayscale(1) contrast(1.4)';
+            g.drawImage(video, (lv - lc) / 2, (hv - hc) / 2, lc, hc, 0, 0, toile.width, toile.height);
+            const texte = (await moteur.recognize(toile)).data.text;
+            window.derniereLectureOcr = texte;
+            const iso = dateDansTexte(texte);
+            if (iso && !fini) {
+              vues[iso] = (vues[iso] || 0) + 1;
+              if (vues[iso] >= 2) { fin(iso); return; }
+              etat.textContent = `Date détectée : ${afficherDate(iso)}… vérification`;
+            } else if (!fini) etat.textContent = 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+          } catch (e) { /* image pas encore exploitable */ }
+        }
+      })();
+    });
   }
   const iconePoubelle = () => icone('M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v6', 'M14 11v6');
 
@@ -3571,6 +3646,13 @@ const Inventaires = (() => {
       enregistrer();
       return true;
     };
+    /** Ouvre la caméra en direct ; repli sur l'appareil photo classique si le direct est impossible. */
+    const lancerLecture = async () => {
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photo.click(); return; }
+      const iso = await lireDateEnDirect();
+      if (iso === null) { message.textContent = 'Lecture en direct indisponible : prenez la date en photo.'; photo.click(); return; }
+      if (iso) proposer(iso);
+    };
     /**
      * Fenêtre « date lue » : la date trouvée par l'appareil photo est proposée dans un champ modifiable.
      * Annuler : rien n'est pris. Valider : la date est enregistrée. Valider et continuer : enregistrée, puis l'appareil photo se rouvre.
@@ -3599,7 +3681,7 @@ const Inventaires = (() => {
           el('div', { classe: 'inv-lot-proposition-actions' },
             el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Annuler', surclick: fermer }),
             el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: enregistrerLue }),
-            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider et continuer', surclick: () => { if (enregistrerLue()) photo.click(); } }))));
+            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider et continuer', surclick: () => { if (enregistrerLue()) lancerLecture(); } }))));
       document.body.append(voile);
       document.addEventListener('keydown', touche);
       maj();
@@ -3620,7 +3702,7 @@ const Inventaires = (() => {
       } });
     const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
       champ,
-      el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: () => photo.click() }, iconeAppareil()),
+      el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: lancerLecture }, iconeAppareil()),
       el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), photo);
     const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
     dessiner();
