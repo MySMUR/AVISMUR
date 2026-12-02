@@ -4220,3 +4220,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-scan-voile { position: fixed; inset: 0; z-index: 9999; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; }
 .inv-scan-voile video { width: 100%; max-height: 65vh; object-fit: cover; border-radius: 0.75rem; }
 .inv-scan-aide { color: #fff; margin: 0; text-align: center; }
+.inv-lot-proposition { padding: 0.6rem 0.8rem; border: 2px solid var(--bleu); border-radius: var(--rayon); background: var(--ciel); }
+.inv-lot-proposition[hidden] { display: none; }
+.inv-lot-proposition p { margin: 0 0 0.5rem; }
+.inv-lot-proposition-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }

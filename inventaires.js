@@ -3457,27 +3457,45 @@ const Inventaires = (() => {
    */
   // ---------- Lecture d'une date de péremption par l'appareil photo (reconnaissance de texte embarquée, lib/ocr) ----------
   const MOIS_TEXTE = { jan: 1, fev: 2, feb: 2, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, juin: 6, jun: 6, juil: 7, jul: 7, aou: 8, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  /** Date de péremption la plus vraisemblable dans un texte lu sur un emballage (« EXP 03/2027 », « 2027-09 », « 15.03.27 »…), '' si aucune. */
+  /**
+   * Date de PÉREMPTION la plus vraisemblable dans un texte lu sur un emballage, '' si aucune.
+   * Plusieurs dates peuvent figurer (fabrication, péremption) : on lit les mentions qui les précèdent
+   * (EXP, PER, utiliser avant… / FAB, MFG, prod…), puis on préfère la forme « MM/AAAA » et la date la plus tardive.
+   */
   function dateDansTexte(texte) {
-    const t = cle(texte).replace(/[|]/g, '1');
+    const t = cle(texte).replace(/[|]/g, '1').replace(/(?<=\d)o|o(?=\d)/g, '0');
     const pris = [];
     const trouvees = [];
     const libre = (d, f) => !pris.some(([a, b]) => d < b && f > a);
-    const ajouter = (m, chiffres) => {
+    const MARQUE_PEREMPTION = /(exp|per[ei]?m|péremp|use by|utiliser|jusqu|best before|bbe|bb |valable|date limite|dlu|dluo)[a-z .:/]{0,14}$/;
+    const MARQUE_FABRICATION = /(fab|mfg|mfd|manuf|prod|dom\b|date of manuf|fabr)[a-z .:/]{0,14}$/;
+    const ajouter = (m, chiffres, slash) => {
       if (!libre(m.index, m.index + m[0].length)) return;
       const iso = analyserDate(chiffres);
       if (!iso) return;
       pris.push([m.index, m.index + m[0].length]);
-      trouvees.push({ iso, apres: /(exp|per|use by|utiliser|jusqu)[a-z .:]{0,12}$/.test(t.slice(Math.max(0, m.index - 14), m.index)) });
+      const avant = t.slice(Math.max(0, m.index - 24), m.index);
+      const apres = t.slice(m.index + m[0].length, m.index + m[0].length + 6);
+      // La mention précède la date ; une mention placée après ne compte que si rien ne la précède (« 03/2027 EXP »).
+      let exp = MARQUE_PEREMPTION.test(avant);
+      let fab = MARQUE_FABRICATION.test(avant);
+      if (!exp && !fab) { exp = /^\s*(exp|per)/.test(apres); fab = /^\s*(fab|mfg|mfd)/.test(apres); }
+      trouvees.push({ iso, slash, exp, fab });
     };
     const d2 = (n) => String(n).padStart(2, '0');
-    for (const m of t.matchAll(/(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?!\d)/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`);
-    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`);
-    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`);
-    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${m[2]}`);
+    for (const m of t.matchAll(/(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?!\d)/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`, /\//.test(m[0]));
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`, /\//.test(m[0]));
+    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`, false);
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${m[2]}`, /\//.test(m[0]));
     if (!trouvees.length) return '';
-    const choix = trouvees.filter((x) => x.apres);
-    return (choix.length ? choix : trouvees).sort((x, y) => finDate(y.iso) - finDate(x.iso))[0].iso;
+    // « fabrication » écartée dès qu'il existe une autre date ; la mention « péremption » prime ; puis MM/AAAA avec barre oblique ; puis la plus tardive.
+    const sansFab = trouvees.filter((x) => !x.fab);
+    const reste = sansFab.length ? sansFab : [];
+    if (!reste.length) return '';
+    const avecExp = reste.filter((x) => x.exp);
+    const lot = avecExp.length ? avecExp : reste;
+    const avecBarre = lot.filter((x) => x.slash);
+    return (avecBarre.length ? avecBarre : lot).sort((x, y) => finDate(y.iso) - finDate(x.iso))[0].iso;
   }
   /** Reconnaissance de texte sur une photo (moteur chargé à la demande, libéré après usage : le téléphone reste léger). */
   async function lireTexteImage(fichier) {
@@ -3515,6 +3533,7 @@ const Inventaires = (() => {
     const liste = el('ul', { classe: 'inv-lots-liste' });
     const alerte = el('p', { classe: 'inv-lots-alerte', role: 'status' });
     const message = el('p', { classe: 'inv-lots-message', role: 'status' });
+    const proposition = el('div', { classe: 'inv-lot-proposition', role: 'alert', hidden: true });
     const resume = () => {
       const inv = magasin.inventaire ? magasin.inventaire() : '';
       const proche = dateProcheDesLots(lots);
@@ -3553,6 +3572,19 @@ const Inventaires = (() => {
       enregistrer();
       return true;
     };
+    /** Propose la date de péremption lue : l'utilisateur la valide (ajoutée à la liste), la corrige ou la refuse. */
+    const proposer = (iso) => {
+      message.textContent = '';
+      const fermer = () => { proposition.hidden = true; proposition.replaceChildren(); };
+      const valider = el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: () => { ajouterDate(afficherDate(iso)); fermer(); champ.value = ''; } });
+      proposition.replaceChildren(
+        el('p', {}, 'Date de péremption lue : ', el('strong', { classe: 'inv-lot-date', texte: afficherDate(iso) }), el('small', { classe: 'inv-echeance', texte: ` ${etatPeremption(iso).texte}` })),
+        el('div', { classe: 'inv-lot-proposition-actions' }, valider,
+          el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Corriger', surclick: () => { champ.value = afficherDate(iso); fermer(); champ.focus(); } }),
+          el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Refuser', surclick: () => { fermer(); message.textContent = 'Lecture refusée : photographiez à nouveau ou écrivez la date.'; } })));
+      proposition.hidden = false;
+      valider.focus();
+    };
     const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}` });
     const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
       surchange: async (e) => {
@@ -3562,15 +3594,15 @@ const Inventaires = (() => {
         message.textContent = 'Lecture de la date en cours…';
         try {
           const iso = dateDansTexte(await lireTexteImage(f));
-          if (iso) { champ.value = afficherDate(iso); message.textContent = `Date lue : ${afficherDate(iso)}. Vérifiez-la puis touchez « Ajouter ».`; }
-          else message.textContent = 'Aucune date lue : rapprochez-vous de la date ou écrivez-la.';
+          if (iso) proposer(iso);
+          else message.textContent = 'Aucune date de péremption lue : rapprochez-vous de la date (après « EXP » ou « 🕓 ») ou écrivez-la.';
         } catch (err) { message.textContent = navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'; }
       } });
     const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
       champ,
       el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: () => photo.click() }, iconeAppareil()),
       el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), photo);
-    const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
+    const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, proposition, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
     dessiner();
     resume();
     return boite;
