@@ -411,6 +411,7 @@ const Parc = (() => {
     suivi('Dernier garage', (x) => (x.v.sansGarage ? { texte: '—', classe: 'na' } : { texte: x.info.dernierGarage ? jour(x.info.dernierGarage.date) : 'jamais', titre: x.info.dernierGarage ? `${date(x.info.dernierGarage.date)} · ${x.info.dernierGarage.motif || ''}` : '' }));
     suivi('Nettoyage intérieur', (x) => (x.v.sansNettoyage ? { texte: '—', classe: 'na' } : { texte: x.info.dernierNettoyageInterieur ? jour(x.info.dernierNettoyageInterieur.date) : 'jamais' }));
     suivi('Nettoyage extérieur', (x) => (x.v.sansNettoyage ? { texte: '—', classe: 'na' } : { texte: x.info.dernierNettoyageExterieur ? jour(x.info.dernierNettoyageExterieur.date) : 'jamais' }));
+    suivi('Désinfection', (x) => (x.v.sansNettoyage ? { texte: '—', classe: 'na' } : { texte: x.info.derniereDesinfection ? jour(x.info.derniereDesinfection.date) : 'jamais' }));
     suivi('Défauts de carrosserie connus', (x) => (x.v.sansExterieur ? { texte: '—', classe: 'na' } : { texte: String(x.info.defauts.length), classe: x.info.defauts.length ? 'attention' : '' }));
     }
 
@@ -565,7 +566,8 @@ const Parc = (() => {
       el('span', { classe: n ? '' : 'attenue', texte: n ? `${ilYa(n.date)} (${jour(n.date)})` : 'jamais' }));
     const tNettoyage = v.sansNettoyage ? null : tuile('nettoyage', '🧽', 'Nettoyages',
       ligneNettoyage('Intérieur', info.dernierNettoyageInterieur),
-      ligneNettoyage('Extérieur', info.dernierNettoyageExterieur));
+      ligneNettoyage('Extérieur', info.dernierNettoyageExterieur),
+      ligneNettoyage('Désinfection', info.derniereDesinfection));
 
     centre.innerHTML = '';
     centre.append(entete(v, etatV, info));
@@ -761,7 +763,7 @@ const Parc = (() => {
   function resumeEvenement(type, d) {
     if (type === 'plein') return [d.km ? km(d.km) : '', d.carburant !== undefined && d.carburant !== '' ? `carburant ${d.carburant}/8` : '', d.adblue ? 'AdBlue complété' : '', d.commentaire].filter(Boolean).join(' · ');
     if (type === 'garage') return [d.motif, d.commentaire].filter(Boolean).join(' · ');
-    if (type === 'nettoyage') return [d.interieur && d.exterieur ? 'Intérieur et extérieur' : (d.interieur ? 'Intérieur' : 'Extérieur'), d.commentaire].filter(Boolean).join(' · ');
+    if (type === 'nettoyage') { const z = [d.interieur ? 'intérieur' : '', d.exterieur ? 'extérieur' : '', d.desinfection ? 'désinfection' : ''].filter(Boolean); const t = z.length > 1 ? `${z.slice(0, -1).join(', ')} et ${z[z.length - 1]}` : (z[0] || ''); return [t.charAt(0).toUpperCase() + t.slice(1), d.commentaire].filter(Boolean).join(' · '); }
     if (type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', (d.rouverts || []).length ? `${d.rouverts.length} remis en cours` : '', (d.supprimes || []).length ? `${d.supprimes.length} supprimé(s)` : '', (d.modifies || []).length ? `${d.modifies.length} modifié(s)` : '', d.commentaire].filter(Boolean).join(' · ');
     return '';
   }
@@ -843,7 +845,7 @@ const Parc = (() => {
         champDate('Du', e.du, (x) => { e.du = x; charger(); }),
         champDate('au', e.au, (x) => { e.au = x; charger(); }),
         type === 'nettoyage' ? el('select', { 'aria-label': 'Type de nettoyage', surchange: (ev) => { e.zone = ev.target.value; charger(); } },
-          ...[['tout', 'Intérieur et extérieur'], ['interieur', 'Intérieur seulement'], ['exterieur', 'Extérieur seulement']]
+          ...[['tout', 'Tous les nettoyages'], ['interieur', 'Intérieur seulement'], ['exterieur', 'Extérieur seulement'], ['desinfection', 'Désinfection seulement']]
             .map(([val, lib]) => el('option', { value: val, selected: val === e.zone, texte: lib }))) : null)), zone);
     charger();
   }

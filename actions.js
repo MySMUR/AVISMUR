@@ -347,26 +347,34 @@ const Actions = (() => {
   }
 
   // ---------- Nettoyage ----------
+  /** « intérieur, extérieur et désinfection » selon les cases cochées. */
+  function zonesNettoyage(d) {
+    const z = [d.interieur ? 'intérieur' : '', d.exterieur ? 'extérieur' : '', d.desinfection ? 'désinfection' : ''].filter(Boolean);
+    return z.length > 1 ? `${z.slice(0, -1).join(', ')} et ${z[z.length - 1]}` : (z[0] || '');
+  }
+
   function resumeNettoyage(info) {
     const i = info.dernierNettoyageInterieur;
     const e = info.dernierNettoyageExterieur;
-    if (!i && !e) return 'Intérieur, extérieur';
-    return [i ? `intérieur ${date(i.date)}` : '', e ? `extérieur ${date(e.date)}` : ''].filter(Boolean).join(' · ');
+    const d = info.derniereDesinfection;
+    if (!i && !e && !d) return 'Intérieur, extérieur, désinfection';
+    return [i ? `intérieur ${date(i.date)}` : '', e ? `extérieur ${date(e.date)}` : '', d ? `désinfection ${date(d.date)}` : ''].filter(Boolean).join(' · ');
   }
 
   function nettoyage(v, info, etatV) {
-    const saisie = { interieur: true, exterieur: false, commentaire: '' };
+    const saisie = { interieur: true, exterieur: false, desinfection: false, commentaire: '' };
     const idCom = id();
     const panneau = fenetre(`${v.nom || v.id} · nettoyage`,
       el('p', { classe: 'aide-question', texte: `Derniers : ${resumeNettoyage(info)}` }),
       el('fieldset', { classe: 'question' }, el('legend', { texte: 'Nettoyage fait' }),
         el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', checked: true, surchange: (e) => { saisie.interieur = e.target.checked; } }), el('span', { texte: 'Intérieur (cellule, poste de conduite)' })),
-        el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', surchange: (e) => { saisie.exterieur = e.target.checked; } }), el('span', { texte: 'Extérieur (lavage)' }))),
+        el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', surchange: (e) => { saisie.exterieur = e.target.checked; } }), el('span', { texte: 'Extérieur (lavage)' })),
+        el('label', { classe: 'cfg-case' }, el('input', { type: 'checkbox', surchange: (e) => { saisie.desinfection = e.target.checked; } }), el('span', { texte: 'Désinfection' }))),
       el('div', { classe: 'champ' }, el('label', { for: idCom, texte: 'Commentaire' }),
         el('textarea', { id: idCom, rows: 2, surinput: (e) => { saisie.commentaire = e.target.value; } })),
       el('button', { type: 'button', classe: 'principal', texte: 'Enregistrer le nettoyage', surclick: () => {
-        if (!saisie.interieur && !saisie.exterieur) {
-          message(panneau, 'Cochez intérieur, extérieur ou les deux.', 'erreur');
+        if (!saisie.interieur && !saisie.exterieur && !saisie.desinfection) {
+          message(panneau, 'Cochez au moins un nettoyage : intérieur, extérieur ou désinfection.', 'erreur');
           return;
         }
         if (App.envoyerEvenement('nettoyage', v.id, saisie)) fermer();
@@ -669,7 +677,7 @@ const Actions = (() => {
     const d = e.detail || {};
     if (e.type === 'plein') return [d.km ? `${Number(d.km).toLocaleString('fr-FR')} km` : '', `carburant ${d.carburant}/8`, d.adblue ? 'AdBlue' : '', d.commentaire].filter(Boolean).join(' · ');
     if (e.type === 'garage') return [d.motif, d.commentaire].filter(Boolean).join(' · ');
-    if (e.type === 'nettoyage') return [d.interieur && d.exterieur ? 'intérieur et extérieur' : (d.interieur ? 'intérieur' : 'extérieur'), d.commentaire].filter(Boolean).join(' · ');
+    if (e.type === 'nettoyage') return [zonesNettoyage(d), d.commentaire].filter(Boolean).join(' · ');
     if (e.type === 'exterieur') return [`${(d.defauts || []).length} nouveau(x) défaut(s)`, (d.repares || []).length ? `${d.repares.length} réparé(s)` : '', (d.rouverts || []).length ? `${d.rouverts.length} remis en cours` : '', (d.supprimes || []).length ? `${d.supprimes.length} supprimé(s)` : '', (d.modifies || []).length ? `${d.modifies.length} modifié(s)` : '', d.commentaire].filter(Boolean).join(' · ');
     return '';
   }
@@ -703,7 +711,7 @@ const Actions = (() => {
   // silhouette, FACES et afficherPhotoServeur sont aussi utilisés par le tableau de bord du parc (parc.js).
   /** Ouvre directement un écran d'action (menu Véhicules > Carburant, Carrosserie, Suivi mécanique). */
   function ouvrirAction(type, v, info, etatV, options) {
-    const ecrans = { plein: pleins, exterieur, garage };
+    const ecrans = { plein: pleins, exterieur, garage, nettoyage };
     if (ecrans[type]) ecrans[type](v, info, etatV, options);
     else ouvrir(v, info, etatV);
   }

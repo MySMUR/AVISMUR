@@ -493,6 +493,7 @@ const Ambulancier = (() => {
       statut, derniereCL, dernierPlein: i.dernierPlein || null, dernierGarage: i.dernierGarage || null, prochainCT: i.prochainCT || null,
       derniereVerifExterieure: i.derniereVerifExterieure || null, defauts: i.defauts || [], releve: releves.lire(id),
       dernierNettoyageInterieur: i.dernierNettoyageInterieur || null, dernierNettoyageExterieur: i.dernierNettoyageExterieur || null,
+      derniereDesinfection: i.derniereDesinfection || null,
     };
   }
 
@@ -698,7 +699,7 @@ const Ambulancier = (() => {
    * Carrosserie et carburant : une ligne par véhicule — petite vignette, nom, puis
    * le nombre de défauts en cours (carrosserie) ou le dernier plein et le kilométrage (carburant).
    */
-  const MODES_LIGNES = ['exterieur', 'plein'];
+  const MODES_LIGNES = ['exterieur', 'plein', 'nettoyage'];
   function ligneCarrosserie(v) {
     const etatV = etatVehicule(v);
     const info = infosVehicule(v.id);
@@ -709,7 +710,13 @@ const Ambulancier = (() => {
     const inv = inventaireVehicule(v.id);
     if (inv && inv.photo) { const img = el('span', { classe: 'cl-tuile-img' }); photo.append(img); poserPhotoVehicule(img, inv.photo); }
     let detail;
-    if (modeAction === 'plein') {
+    if (modeAction === 'nettoyage') {
+      // Derniers nettoyages intérieur, extérieur et désinfection
+      const n = (lib, x) => `${lib} : ${x ? jourCourt(x.date) : 'jamais'}`;
+      detail = el('span', { classe: 'cl-ligne-defauts' },
+        el('span', { texte: n('Intérieur', info.dernierNettoyageInterieur) }),
+        el('small', { texte: [n('Extérieur', info.dernierNettoyageExterieur), n('Désinfection', info.derniereDesinfection)].join(' · ') }));
+    } else if (modeAction === 'plein') {
       const p = info.dernierPlein;
       detail = el('span', { classe: 'cl-ligne-defauts' },
         el('span', { texte: p ? `Dernier plein : ${jourCourt(p.date)}` : 'Aucun plein enregistré' }),
@@ -740,7 +747,7 @@ const Ambulancier = (() => {
     }
     // Un véhicule désactivé par un administrateur n'apparaît plus, ni ceux que l'action ne concerne pas
     // (pas de plein ni de garage pour la couveuse, par exemple).
-    const exclu = { plein: 'sansPlein', exterieur: 'sansExterieur', garage: 'sansGarage' }[modeAction];
+    const exclu = { plein: 'sansPlein', exterieur: 'sansExterieur', garage: 'sansGarage', nettoyage: 'sansNettoyage' }[modeAction];
     VEHICULES.filter((v) => !v.inactif && !(exclu && v[exclu])).forEach((v) => zoneVehicules.append(enLignes ? ligneCarrosserie(v) : tuile(v)));
     // Prévient le tableau de bord du parc (ordinateur) que les données ont changé.
     document.dispatchEvent(new CustomEvent('parc-maj'));
@@ -999,6 +1006,7 @@ const Ambulancier = (() => {
     } else if (type === 'nettoyage') {
       if (detail.interieur) i.dernierNettoyageInterieur = { ...base, commentaire: detail.commentaire };
       if (detail.exterieur) i.dernierNettoyageExterieur = { ...base, commentaire: detail.commentaire };
+      if (detail.desinfection) i.derniereDesinfection = { ...base, commentaire: detail.commentaire };
     } else if (type === 'exterieur') {
       i.derniereVerifExterieure = base;
       const repares = new Set([...(detail.repares || []), ...(detail.supprimes || [])]);

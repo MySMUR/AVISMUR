@@ -731,7 +731,7 @@ function enregistrerAmbulancier() {
 // « types-infos » (admins) : types d'informations du mur.
 // « aujourdhui » : check-list du jour selon le métier (véhicules pour l'ambulancier, inventaires pour l'IADE).
 // Véhicules : « checklist-ambulancier » (tableau de bord du parc sur ordinateur, cases sinon),
-//   « carburant », « carrosserie », « mecanique » (mêmes cases ; toucher un véhicule ouvre directement l'écran voulu).
+//   « carburant », « carrosserie », « nettoyage », « mecanique » (mêmes cases ; toucher un véhicule ouvre directement l'écran voulu).
 // « profil » : Mon compte (profil.js) ; « annuaire » : annuaire du personnel (annuaire.js). Pour tous les agents.
 // Inventaires : « inventaires » (inventaires.js), « suivi-materiel » et « materiel-prets » (materiel.js). Administration : « utilisateurs », « configuration », « base-articles ».
 let roleCourant = '';
@@ -745,6 +745,7 @@ const VUES_VEHICULES = {
   'checklist-ambulancier': { mode: null, titre: 'Vérification du véhicule', consigne: 'Touchez un véhicule pour faire sa check-list' },
   carburant: { mode: 'plein', titre: 'Carburant', consigne: 'Touchez un véhicule pour voir ses pleins ou en ajouter un' },
   carrosserie: { mode: 'exterieur', titre: 'Carrosserie', consigne: 'Touchez un véhicule pour sa vérification extérieure' },
+  nettoyage: { mode: 'nettoyage', titre: 'Nettoyage', consigne: 'Touchez un véhicule pour noter un nettoyage ou une désinfection' },
   mecanique: { mode: 'garage', titre: 'Suivi mécanique', consigne: 'Touchez un véhicule pour noter un passage au garage' },
 };
 
