@@ -3456,50 +3456,166 @@ const Inventaires = (() => {
    * consultation, l'enregistrement immédiat. Les modifications se font sur place, sans redessiner pendant la frappe.
    */
   // ---------- Lecture d'une date de péremption par l'appareil photo (reconnaissance de texte embarquée, lib/ocr) ----------
-  const MOIS_TEXTE = { jan: 1, fev: 2, feb: 2, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, juin: 6, jun: 6, juil: 7, jul: 7, aou: 8, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  // ---------- Recherche de la date de PÉREMPTION dans un texte lu sur un emballage ----------
+  // Noms de mois acceptés (français, anglais, abrégés) : liste fermée, pour ne pas prendre « octet » ou « marque » pour un mois.
+  const MOIS_MOTS = {};
+  [[1, 'jan janv janvier january'], [2, 'fev fevr fevrier feb febr february'], [3, 'mar mars march'], [4, 'avr avril apr april'],
+    [5, 'mai may'], [6, 'juin june jun'], [7, 'juil juillet july jul'], [8, 'aou aout aug august'], [9, 'sep sept septembre september'],
+    [10, 'oct octobre october'], [11, 'nov novembre november'], [12, 'dec decembre december']].forEach(([n, mots]) => mots.split(' ').forEach((m) => { MOIS_MOTS[m] = n; }));
+  // Mentions de péremption (EXP, PER, « utiliser avant »…), de fabrication (FAB, MFG…) et de codes (REF, LOT…) qui précèdent une date.
+  const MOIS_RE = Object.keys(MOIS_MOTS).sort((x, y) => y.length - x.length).join('|');
+  const MENTION_PEREMPTION = /(exp|e x p|expiry|expiration|expires?|per|peremp|perim|use by|use before|utiliser avant|a utiliser|jusqu|best before|bbe|dlc|dluo|ddm|limite|valable|val|cad|caducidad|scad|scadenza|verw|venc|ablauf)[a-z .:/]{0,14}$/;
+  const MENTION_FABRICATION = /(fab|fabr|fabrication|mfg|mfd|manuf|manufactured|manufacture|prod|production|produced|dom|elab|herst|date of manuf)[a-z .:/]{0,14}$/;
+  const MENTION_CODE = /(ref|lot|batch|sn|cat|gtin|ean|cip|ucd|n°|no)[ .:/#-]{0,4}$/;
+  const SABLIER = /[⌛⏳⧗⧖]/;
+  const d2 = (n) => String(n).padStart(2, '0');
+
+  /** Date de péremption d'un code GS1 (DataMatrix, GS1-128 : identifiant « 17 »), '' si absente. JJ = 00 : fin du mois. */
+  function dateGs1(code) {
+    let t = String(code || '').replace(/^\][a-z]\d/i, '');
+    const lisible = t.match(/\(17\)\s?(\d{6})/);
+    const aaMmJj = (x) => {
+      const iso = `20${x.slice(0, 2)}-${x.slice(2, 4)}${x.slice(4) === '00' ? '' : `-${x.slice(4)}`}`;
+      return analyserDate(iso.replace(/-/g, '')) === iso ? iso : (analyserDate(`20${x.slice(0, 4)}`) || '');
+    };
+    if (lisible) return aaMmJj(lisible[1]);
+    const FIXES = { '00': 18, '01': 14, '02': 14, '11': 6, '12': 6, '13': 6, '15': 6, '16': 6, '17': 6, '20': 2 };
+    for (let tours = 0; t && tours < 20; tours += 1) {
+      t = t.replace(/^\x1d+/, '');
+      const ai = t.slice(0, 2);
+      if (FIXES[ai]) {
+        const valeur = t.slice(2, 2 + FIXES[ai]);
+        if (!/^\d+$/.test(valeur) || valeur.length < FIXES[ai]) return '';
+        if (ai === '17') return aaMmJj(valeur);
+        t = t.slice(2 + FIXES[ai]);
+      } else if (/^\d{2}/.test(t)) {
+        const fin = t.indexOf('\x1d'); // champ de longueur variable (lot, numéro de série…) jusqu'au séparateur
+        if (fin < 0) return '';
+        t = t.slice(fin + 1);
+      } else return '';
+    }
+    return '';
+  }
+
   /**
    * Date de PÉREMPTION la plus vraisemblable dans un texte lu sur un emballage, '' si aucune.
-   * Plusieurs dates peuvent figurer (fabrication, péremption) : on lit les mentions qui les précèdent
-   * (EXP, PER, utiliser avant… / FAB, MFG, prod…), puis on préfère la forme « MM/AAAA » et la date la plus tardive.
+   * Chaque date trouvée (tous formats : 03/2027, 03-27, 2027-03, 2027.03.15, 15/03/2027, 15.03.27, MAR 2027, 15 MARS 2027,
+   * 2027 MAR 15, 202703, 032027, 20270315, (17)270315…) reçoit des points :
+   * mention EXP / PER / « utiliser avant » ou sablier juste avant (+), présentée après le LOT comme le veut la norme des
+   * symboles (+), forme claire avec barre oblique ou année sur 4 chiffres (+), date à venir (+) ou ancienne (−).
+   * Écartées : dates de fabrication (FAB, MFG…), codes (REF, LOT), années à plus de 10 ans.
    */
   function dateDansTexte(texte) {
-    const t = cle(texte).replace(/[|]/g, '1').replace(/(?<=\d)o|o(?=\d)/g, '0');
-    const pris = [];
+    const maintenant = new Date();
+    const anneeMax = maintenant.getFullYear() + 10;
+    const lignes = cle(texte).replace(/[|]/g, '1').replace(/(?<=\d)o|o(?=\d)/g, '0').split('\n').map((l) => l.trim());
     const trouvees = [];
-    const libre = (d, f) => !pris.some(([a, b]) => d < b && f > a);
-    const MARQUE_PEREMPTION = /(exp|per[ei]?m|péremp|use by|utiliser|jusqu|best before|bbe|bb |valable|date limite|dlu|dluo)[a-z .:/]{0,14}$/;
-    const MARQUE_CODE = /(ref|lot|sn|cat|gtin|ean)[a-z .:/#-]{0,6}$/;
-    const MARQUE_FABRICATION = /(fab|mfg|mfd|manuf|prod|dom\b|date of manuf|fabr)[a-z .:/]{0,14}$/;
-    const ajouter = (m, chiffres, slash) => {
-      if (!libre(m.index, m.index + m[0].length)) return;
-      const iso = analyserDate(chiffres);
-      if (!iso) return;
-      // Année invraisemblable (« 02-50 » d'une référence lu comme 02/2050) : ignorée.
-      if (Number(iso.slice(0, 4)) > new Date().getFullYear() + 15 || Number(iso.slice(0, 4)) < 2000) return;
-      pris.push([m.index, m.index + m[0].length]);
-      const avant = t.slice(Math.max(0, m.index - 24), m.index);
-      const apres = t.slice(m.index + m[0].length, m.index + m[0].length + 6);
-      // La mention précède la date ; une mention placée après ne compte que si rien ne la précède (« 03/2027 EXP »).
-      if (MARQUE_CODE.test(avant)) return;
-      let exp = MARQUE_PEREMPTION.test(avant);
-      let fab = MARQUE_FABRICATION.test(avant);
-      if (!exp && !fab) { exp = /^\s*(exp|per)/.test(apres); fab = /^\s*(fab|mfg|mfd)/.test(apres); }
-      trouvees.push({ iso, slash, exp, fab });
-    };
-    const d2 = (n) => String(n).padStart(2, '0');
-    for (const m of t.matchAll(/(?<![a-z\d,])(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?![a-z\d])/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`, /\//.test(m[0]));
-    for (const m of t.matchAll(/(?<![a-z\d,])(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`, /\//.test(m[0]));
-    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`, false);
-    for (const m of t.matchAll(/(?<![a-z\d,])(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?![a-z\d])/g)) ajouter(m, `${d2(m[1])}${m[2]}`, /\//.test(m[0]));
-    if (!trouvees.length) return '';
-    // « fabrication » écartée dès qu'il existe une autre date ; la mention « péremption » prime ; puis MM/AAAA avec barre oblique ; puis la plus tardive.
-    const sansFab = trouvees.filter((x) => !x.fab);
-    const reste = sansFab.length ? sansFab : [];
-    if (!reste.length) return '';
-    const avecExp = reste.filter((x) => x.exp);
-    const lot = avecExp.length ? avecExp : reste;
-    const avecBarre = lot.filter((x) => x.slash);
-    return (avecBarre.length ? avecBarre : lot).sort((x, y) => finDate(y.iso) - finDate(x.iso))[0].iso;
+    lignes.forEach((ligne, n) => {
+      if (!ligne) return;
+      let k = n - 1;
+      while (k >= 0 && !lignes[k]) k -= 1;
+      const precedente = k >= 0 ? lignes[k] : '';
+      const pris = [];
+      const ajouter = (m, iso, forme) => {
+        const debut = m.index, fin = m.index + m[0].length;
+        if (!iso || pris.some(([a, b]) => debut < b && fin > a)) return;
+        const annee = Number(iso.slice(0, 4));
+        if (annee > anneeMax || annee < maintenant.getFullYear() - 15) return; // « 02-50 » d'une référence, etc.
+        const prefixe = ligne.slice(0, debut);
+        const seul = prefixe.trim().length <= 2; // rien (ou un symbole) avant la date sur la ligne
+        const contexte = `${seul ? `${precedente.slice(-24)} ` : ''}${prefixe}`.slice(-30);
+        const suite = ligne.slice(fin, fin + 8);
+        if (MENTION_CODE.test(prefixe.slice(-12)) && !MENTION_PEREMPTION.test(prefixe.slice(-12))) return;
+        pris.push([debut, fin]);
+        let exp = MENTION_PEREMPTION.test(contexte);
+        let fab = MENTION_FABRICATION.test(contexte) || /\(11\)\s?$/.test(prefixe);
+        if (exp && fab) { // la mention la plus proche de la date l'emporte
+          const pe = contexte.search(/(exp|per|use|util|jusqu|dlc|dluo|ddm|best|val|cad|scad|venc|verw|ablauf)[a-z .:/]{0,14}$/);
+          const pf = contexte.search(/(fab|mfg|mfd|manuf|prod|dom|elab|herst)[a-z .:/]{0,14}$/);
+          if (pe > pf) fab = false; else exp = false;
+        }
+        if (!exp && !fab) { exp = /^\s*(exp|per|use|util)/.test(suite); fab = /^\s*(fab|mfg|mfd|prod)/.test(suite); }
+        // Sablier (symbole normalisé de la date limite d'utilisation) : rarement lu comme tel, souvent comme 1 ou 2 signes isolés en début de ligne.
+        const sablier = SABLIER.test(contexte) || (prefixe.trim().length > 0 && prefixe.trim().length <= 2 && !/[a-z]{2}/.test(prefixe));
+        const apresLot = seul && /(^|\s)(lot|batch)\b/.test(precedente);
+        let points = 0;
+        if (forme === 'gs1') points += 100;
+        if (exp) points += 50;
+        if (sablier) points += 30;
+        if (apresLot) points += 10;
+        if (forme === 'barre' || forme === 'annee' || forme === 'mot') points += 10;
+        if (forme === 'compact' || forme === 'espace') points -= 5;
+        const jours = (finDate(iso) - maintenant) / 86400000;
+        if (jours >= -31) points += 20; else if (jours < -365) points -= 25;
+        trouvees.push({ iso, points, fab, exp: exp || sablier || forme === 'gs1' });
+      };
+      const barre = (m) => (m[0].includes('/') ? 'barre' : 'autre');
+      // Identifiants GS1 écrits en clair : (17) péremption, (11) fabrication.
+      for (const m of ligne.matchAll(/\(17\)\s?(\d{6})/g)) ajouter(m, dateGs1(m[0]), 'gs1');
+      for (const m of ligne.matchAll(/\(11\)\s?(\d{6})/g)) pris.push([m.index, m.index + m[0].length]);
+      // Mois en lettres : « 2027 jan 15 », « 15 mars 2027 », « mar-27 ».
+      for (const m of ligne.matchAll(new RegExp(`(?<![a-z\\d])(20\\d{2})\\s?[-/. ]\\s?(${MOIS_RE})\\.?(?:\\s?[-/. ]\\s?(\\d{1,2}))?(?![a-z\\d])`, 'g'))) {
+        ajouter(m, analyserDate(`${m[3] ? d2(m[3]) : ''}${d2(MOIS_MOTS[m[2]])}${m[1]}`), 'mot');
+      }
+      for (const m of ligne.matchAll(new RegExp(`(?<![a-z\\d])(?:(\\d{1,2})\\s?[-/. ]?\\s?)?(${MOIS_RE})\\.?\\s?[-/. ]?\\s?(20\\d{2}|\\d{2})(?![a-z\\d])`, 'g'))) {
+        ajouter(m, analyserDate(`${m[1] ? d2(m[1]) : ''}${d2(MOIS_MOTS[m[2]])}${m[3].length === 2 ? `20${m[3]}` : m[3]}`), 'mot');
+      }
+      // Année en premier : 2027-03, 2027/03/15, 2027.03.15.
+      for (const m of ligne.matchAll(/(?<![a-z\d,.\/-])(20\d{2})\s?([-/.])\s?(\d{1,2})(?:\s?\2\s?(\d{1,2}))?(?![a-z\d]|[-/.]\d)/g)) {
+        ajouter(m, analyserDate(`${m[4] ? d2(m[4]) : ''}${d2(m[3])}${m[1]}`), 'annee');
+      }
+      // Jour, mois, année : 15/03/2027, 15.03.27, 15-03-2027 (et 03/15/2027 à l'américaine quand le « jour » dépasse 12).
+      for (const m of ligne.matchAll(/(?<![a-z\d,.\/-])(\d{1,2})\s?([-/.])\s?(\d{1,2})\s?\2\s?(20\d{2}|\d{2})(?![a-z\d]|[-/.]\d)/g)) {
+        let [j, mo] = [Number(m[1]), Number(m[3])];
+        if (mo > 12 && j <= 12) [j, mo] = [mo, j];
+        const a = m[4].length === 2 ? `20${m[4]}` : m[4];
+        ajouter(m, analyserDate(`${d2(j)}${d2(mo)}${a}`), m[4].length === 4 ? barre(m) : 'autre');
+      }
+      // Mois, année : 03/2027, 03-27, 03.2027.
+      for (const m of ligne.matchAll(/(?<![a-z\d,.\/-])(\d{1,2})\s?([-/.])\s?(20\d{2}|\d{2})(?![a-z\d]|[-/.]\d)/g)) {
+        ajouter(m, analyserDate(`${d2(m[1])}${m[3].length === 2 ? `20${m[3]}` : m[3]}`), barre(m));
+      }
+      // Sans séparateur (202703, 032027, 20270315, 270315) ou avec un simple espace (03 2027, 2027 03) :
+      // seulement après une mention de péremption ou un sablier, sinon ce sont des numéros de lot.
+      const indice = (m) => {
+        const avant = ligne.slice(0, m.index);
+        const seul = avant.trim().length <= 2;
+        const ctx = `${seul ? `${precedente.slice(-24)} ` : ''}${avant}`.slice(-30);
+        return MENTION_PEREMPTION.test(ctx) || SABLIER.test(ctx) || (avant.trim().length > 0 && avant.trim().length <= 2 && !/[a-z]{2}/.test(avant));
+      };
+      for (const m of ligne.matchAll(/(?<![a-z\d])(\d{8}|\d{6})(?![a-z\d])/g)) {
+        if (!indice(m)) continue;
+        const c = m[1];
+        let iso = null;
+        if (c.length === 8) iso = c.startsWith('20') ? analyserDate(`${c.slice(6)}${c.slice(4, 6)}${c.slice(0, 4)}`) : analyserDate(c);
+        else if (/^(0[1-9]|1[0-2])20\d{2}$/.test(c)) iso = analyserDate(c);
+        else if (c.startsWith('20')) iso = analyserDate(`${c.slice(4)}${c.slice(0, 4)}`);
+        else iso = dateGs1(`(17)${c}`) || null;
+        ajouter(m, iso, 'compact');
+      }
+      for (const m of ligne.matchAll(/(?<![a-z\d,.])(\d{1,2}) (20\d{2})(?![a-z\d])|(?<![a-z\d,.])(20\d{2}) (\d{1,2})(?![a-z\d.,])/g)) {
+        if (!indice(m)) continue;
+        ajouter(m, analyserDate(m[1] ? `${d2(m[1])}${m[2]}` : `${d2(m[4])}${m[3]}`), 'espace');
+      }
+    });
+    const candidates = trouvees.filter((x) => !x.fab);
+    if (!candidates.length) return '';
+    return candidates.sort((x, y) => y.points - x.points || finDate(y.iso) - finDate(x.iso))[0].iso;
+  }
+  /** Date de péremption lue dans un code-barres GS1 (DataMatrix des médicaments et dispositifs) visible sur l'image, '' sinon. */
+  async function dateCodeBarres(source) {
+    if (!('BarcodeDetector' in window)) return '';
+    try {
+      if (!dateCodeBarres.det) {
+        const formats = BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : [];
+        dateCodeBarres.det = formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
+      }
+      for (const code of await dateCodeBarres.det.detect(source)) {
+        const iso = dateGs1(code.rawValue);
+        if (iso) return iso;
+      }
+    } catch (e) { /* format non pris en charge */ }
+    return '';
   }
   /** Moteur de reconnaissance de texte (chargé à la demande depuis lib/ocr, utilisable hors ligne une fois en cache). */
   async function moteurOcr() {
@@ -3548,6 +3664,31 @@ const Inventaires = (() => {
       video.muted = true;
       const etat = el('p', { classe: 'inv-scan-aide', role: 'status', texte: 'Ouverture de la caméra…' });
       const touche = (e) => { if (e.key === 'Escape') fin(''); };
+      // Lumière de la caméra (lampe torche) : proposée si le téléphone le permet, conseillée quand l'image est sombre.
+      let lumiere = false;
+      const boutonLumiere = el('button', { type: 'button', classe: 'cfg-bouton inv-scan-lumiere', hidden: true, 'aria-pressed': 'false', texte: '💡 Allumer la lumière',
+        surclick: async () => {
+          const piste = flux && flux.getVideoTracks()[0];
+          if (!piste) return;
+          try {
+            await piste.applyConstraints({ advanced: [{ torch: !lumiere }] });
+            lumiere = !lumiere;
+            boutonLumiere.textContent = lumiere ? '💡 Éteindre la lumière' : '💡 Allumer la lumière';
+            boutonLumiere.setAttribute('aria-pressed', String(lumiere));
+          } catch (e) { boutonLumiere.hidden = true; }
+        } });
+      const proposerLumiere = (f) => {
+        const piste = f.getVideoTracks()[0];
+        const capacites = piste && piste.getCapabilities ? piste.getCapabilities() : {};
+        boutonLumiere.hidden = !capacites.torch;
+      };
+      const sombre = (toile) => {
+        const g = toile.getContext('2d');
+        const px = g.getImageData(0, 0, toile.width, toile.height).data;
+        let somme = 0, n = 0;
+        for (let i = 0; i < px.length; i += 4 * 97) { somme += px[i]; n += 1; }
+        return n && somme / n < 70;
+      };
       const fin = (valeur) => {
         if (fini) return;
         fini = true;
@@ -3559,13 +3700,15 @@ const Inventaires = (() => {
       };
       const voile = el('div', { classe: 'inv-scan-voile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Lecture de la date de péremption' },
         el('div', { classe: 'inv-scan-cadre-video' }, video, el('div', { classe: 'inv-scan-cadre', 'aria-hidden': 'true' })), etat,
-        el('button', { type: 'button', classe: 'cfg-bouton inv-scan-fermer', texte: 'Fermer', surclick: () => fin('') }));
+        el('div', { classe: 'inv-lot-proposition-actions' }, boutonLumiere,
+          el('button', { type: 'button', classe: 'cfg-bouton inv-scan-fermer', texte: 'Fermer', surclick: () => fin('') })));
       document.body.append(voile);
       document.addEventListener('keydown', touche);
       (async () => {
         try { flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false }); } catch (e) { fin(null); return; }
         if (fini) { flux.getTracks().forEach((t) => t.stop()); return; }
         video.srcObject = flux;
+        proposerLumiere(flux);
         etat.textContent = 'Préparation de la lecture…';
         try { moteur = await moteurOcr(); } catch (e) { fin(null); return; }
         if (fini) { moteur.terminate(); return; }
@@ -3573,6 +3716,8 @@ const Inventaires = (() => {
         while (!fini) {
           if (video.readyState < 2 || !video.videoWidth) { await new Promise((r) => setTimeout(r, 200)); continue; }
           try {
+            const parCode = await dateCodeBarres(video);
+            if (parCode && !fini) { fin(parCode); return; }
             // Seule la bande du cadre est lue, agrandie : plus rapide et plus fiable que l'image entière.
             const lv = video.videoWidth, hv = video.videoHeight;
             const lc = Math.round(lv * 0.9), hc = Math.round(hv * 0.4);
@@ -3590,7 +3735,11 @@ const Inventaires = (() => {
               vues[iso] = (vues[iso] || 0) + 1;
               if (vues[iso] >= 2) { fin(iso); return; }
               etat.textContent = `Date détectée : ${afficherDate(iso)}… vérification`;
-            } else if (!fini) etat.textContent = 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+            } else if (!fini) {
+              etat.textContent = !lumiere && !boutonLumiere.hidden && sombre(toile)
+                ? 'Image sombre : touchez « Allumer la lumière ».'
+                : 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+            }
           } catch (e) { /* image pas encore exploitable */ }
         }
       })();
@@ -3695,7 +3844,7 @@ const Inventaires = (() => {
         if (!f) return;
         message.textContent = 'Lecture de la date en cours…';
         try {
-          const iso = dateDansTexte(await lireTexteImage(f));
+          const iso = (await dateCodeBarres(await createImageBitmap(f))) || dateDansTexte(await lireTexteImage(f));
           message.textContent = '';
           proposer(iso);
         } catch (err) { message.textContent = navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'; }
