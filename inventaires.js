@@ -862,6 +862,24 @@ const Inventaires = (() => {
   const lotsEnregistres = (idContenant, idArticle) => ((etat.lots || {})[`${idContenant}/${idArticle}`] || {}).lots || [];
   /** Lots affichés : ceux de la vérification en cours (brouillon) s'ils ont été touchés, sinon les derniers enregistrés. */
   const lotsCourants = (c, a, b) => (b && b.lots && b.lots[a.id] !== undefined ? b.lots[a.id] : lotsEnregistres(c.id, a.id));
+  const cleArticle = (a) => a.ref || `n:${nomArticle(a).toLowerCase()}`;
+  /** Date de péremption la plus proche de chaque référence dans les inventaires hors pharmacie (sacs, véhicules, tiroirs…). */
+  function datesInventairesParArticle() {
+    const res = new Map();
+    Object.entries(etat.peremptions || {}).forEach(([cle, p]) => {
+      if (!p || !p.date) return;
+      const [idC, idA] = cle.split('/');
+      const x = contenant(idC);
+      if (!x || x.supprime || estPharmacie(x)) return;
+      const a = (x.articles || []).find((y) => y.id === idA);
+      if (!a || !suiviPeremption(a)) return;
+      const k = cleArticle(a);
+      if (!res.has(k) || finDate(p.date) < finDate(res.get(k))) res.set(k, p.date);
+    });
+    return res;
+  }
+  /** Marche en avant : la pharmacie détient une date plus proche que celle des inventaires → ce lot doit sortir en premier. */
+  const marcheEnArriere = (pharma, inventaires) => Boolean(pharma) && Boolean(inventaires) && finDate(pharma) < finDate(inventaires);
   /** Faut-il suivre cet article par lots ? Pharmacie, article à péremption. */
   const parLots = (c, a) => suiviPeremption(a) && estPharmacie(c);
   /** Lots déjà connus ou saisis pour cet article (sinon on garde la date unique d'avant). */
@@ -3436,7 +3454,12 @@ const Inventaires = (() => {
     const total = el('strong', { classe: 'inv-lots-total' });
     const ecart = el('span', { classe: 'inv-lots-ecart' });
     const liste = el('ul', { classe: 'inv-lots-liste' });
+    const alerte = el('p', { classe: 'inv-lots-alerte', role: 'status' });
     const resume = () => {
+      const inv = magasin.inventaire ? magasin.inventaire() : '';
+      const proche = dateProcheDesLots(lots);
+      alerte.textContent = marcheEnArriere(proche, inv) ? `⚠ Marche en avant : la pharmacie a une date plus proche (${afficherDate(proche)}) que les inventaires (${afficherDate(inv)}). Ces produits doivent sortir en premier.` : '';
+      alerte.hidden = !alerte.textContent;
       const reel = stockDesLots(lots);
       total.textContent = `Stock réel : ${reel}`;
       if (theorique === null) { ecart.textContent = ''; ecart.className = 'inv-lots-ecart'; return; }
@@ -3490,7 +3513,7 @@ const Inventaires = (() => {
       enregistrer();
       ligneNouvelle.querySelector('.inv-date').focus();
     } });
-    const boite = el('div', { classe: 'inv-peremption inv-lots' }, el('div', { classe: 'inv-lots-resume' }, total, ecart), liste, ajouter);
+    const boite = el('div', { classe: 'inv-peremption inv-lots' }, el('div', { classe: 'inv-lots-resume' }, total, ecart), alerte, liste, ajouter);
     resume();
     return boite;
   }
@@ -3684,6 +3707,7 @@ const Inventaires = (() => {
           li.append(editeurLots(a, att, {
             lire: () => lotsCourants(c, a, b),
             ecrire: (lots) => { b.lots[a.id] = lots; delete b.quantites[a.id]; majQuantite(); },
+            inventaire: () => datesInventairesParArticle().get(cleArticle(a)) || '',
             invalide: (oui) => { if (oui) b.invalides[a.id] = true; else delete b.invalides[a.id]; },
             apres: () => { montrer(); modifie(); },
           }));
@@ -8112,12 +8136,13 @@ const Inventaires = (() => {
   function stockPharmacie(racine) {
     const lignes = new Map();
     const vus = new Set();
+    const datesInv = datesInventairesParArticle();
     const visiter = (x) => {
       if (!x || x.supprime || vus.has(x.id)) return;
       vus.add(x.id);
       x.articles.filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && (suiviPeremption(a) || attendue(a) !== null)).forEach((a) => {
-        const cle = a.ref || `n:${nomArticle(a).toLowerCase()}`;
-        const l = lignes.get(cle) || { nom: nomArticle(a), theorique: 0, aTheorique: false, reel: 0, lots: [], emplacements: 0, ou: '' };
+        const cle = cleArticle(a);
+        const l = lignes.get(cle) || { cle, nom: nomArticle(a), theorique: 0, aTheorique: false, reel: 0, lots: [], emplacements: 0, ou: '' };
         const th = attendue(a);
         if (th !== null) { l.theorique += th; l.aTheorique = true; }
         const lots = lotsEnregistres(x.id, a.id);
@@ -8134,8 +8159,10 @@ const Inventaires = (() => {
       const prochaine = dateProcheDesLots(l.lots);
       const pe = prochaine ? etatPeremption(prochaine) : { niveau: 'ok', texte: '' };
       const ecart = l.aTheorique ? l.reel - l.theorique : null;
-      const gravite = pe.niveau === 'perime' ? 0 : pe.niveau === 'proche' ? 1 : ecart !== null && ecart < 0 ? 2 : 3;
-      return { ...l, prochaine, pe, ecart, gravite };
+      const inv = datesInv.get(l.cle) || '';
+      const enArriere = marcheEnArriere(prochaine, inv);
+      const gravite = pe.niveau === 'perime' ? 0 : enArriere ? 1 : pe.niveau === 'proche' ? 2 : ecart !== null && ecart < 0 ? 3 : 4;
+      return { ...l, prochaine, pe, ecart, inv, enArriere, gravite };
     }).sort((x, y) => x.gravite - y.gravite || x.nom.localeCompare(y.nom, 'fr'));
   }
   /** Bloc « Stock » d'un contenant de la pharmacie : théorique, réel, écart et prochaine péremption de chaque article. */
@@ -8143,8 +8170,9 @@ const Inventaires = (() => {
     const lignes = stockPharmacie(c);
     if (!lignes.length) return null;
     const enEcart = lignes.filter((l) => l.ecart !== null && l.ecart < 0).length;
+    const aSortir = lignes.filter((l) => l.enArriere).length;
     const aSurveiller = lignes.filter((l) => l.pe.niveau === 'perime' || l.pe.niveau === 'proche').length;
-    const resume = [pluriel(lignes.length, 'article'), enEcart ? `${enEcart} sous le stock théorique` : '', aSurveiller ? `${aSurveiller} à surveiller (péremption)` : ''].filter(Boolean).join(' · ');
+    const resume = [pluriel(lignes.length, 'article'), enEcart ? `${enEcart} sous le stock théorique` : '', aSortir ? `${aSortir} à sortir en premier (marche en avant)` : '', aSurveiller ? `${aSurveiller} à surveiller (péremption)` : ''].filter(Boolean).join(' · ');
     const texteLots = (l) => {
       const liste = trierLots(l.lots).filter((x) => x.qte > 0);
       if (!liste.length) return '—';
@@ -8155,12 +8183,13 @@ const Inventaires = (() => {
       el('div', { classe: 'inv-stock-defilement' },
         el('table', { classe: 'inv-stock-table' },
           el('thead', {}, el('tr', {}, ...['Article', 'Théorique', 'Réel', 'Écart', 'Lots (péremption × quantité)'].map((t) => el('th', { scope: 'col', texte: t })))),
-          el('tbody', {}, ...lignes.map((l) => el('tr', { classe: l.pe.niveau === 'perime' ? 'perime' : (l.pe.niveau === 'proche' ? 'proche' : '') },
+          el('tbody', {}, ...lignes.map((l) => el('tr', { classe: l.pe.niveau === 'perime' ? 'perime' : (l.pe.niveau === 'proche' || l.enArriere ? 'proche' : '') },
             el('th', { scope: 'row' }, l.nom, el('small', { classe: 'inv-trace', texte: l.emplacements === 1 ? l.ou : `${l.emplacements} emplacements` })),
             el('td', { texte: l.aTheorique ? String(l.theorique) : '—' }),
             el('td', { texte: String(l.reel) }),
             el('td', { classe: l.ecart !== null && l.ecart < 0 ? 'insuffisant' : '', texte: l.ecart === null ? '—' : (l.ecart > 0 ? `+${l.ecart}` : String(l.ecart)) }),
-            el('td', {}, texteLots(l), l.pe.texte ? el('small', { classe: 'inv-echeance', texte: ` ${l.pe.texte}` }) : null)))))));
+            el('td', {}, texteLots(l), l.pe.texte ? el('small', { classe: 'inv-echeance', texte: ` ${l.pe.texte}` }) : null,
+              l.enArriere ? el('small', { classe: 'inv-lots-alerte', texte: `⚠ Plus proche que dans les inventaires (${afficherDate(l.inv)}) : à sortir en premier` }) : null)))))));
   }
 
   function vueContenant(c) {
@@ -8273,6 +8302,7 @@ const Inventaires = (() => {
           li.append(editeurLots(a, attendue(a), {
             lire: () => lotsEnregistres(c.id, a.id),
             ecrire: (lots) => enregistrerLots(c, a, lots),
+            inventaire: () => datesInventairesParArticle().get(cleArticle(a)) || '',
             invalide: () => {},
             apres: () => { li.className = etatPeremption(datePeremption(c.id, a.id)).niveau; },
           }));

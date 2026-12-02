@@ -1353,6 +1353,8 @@ body.connecte.parc-ouvert .feuille { max-width: 108rem; }
 /* Pharmacie : lots (date + quantité) d'un article, et tableau du stock théorique / réel. */
 .inv-lots { flex-direction: column; align-items: stretch; gap: 0.35rem; }
 .inv-lots-resume { font-size: 0.9rem; }
+.inv-lots-alerte { margin: 0; font-weight: 600; color: var(--erreur); display: block; }
+.inv-lots-alerte[hidden] { display: none; }
 .inv-lots-ecart.insuffisant { color: var(--erreur); font-weight: 600; }
 .inv-lots-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .inv-lot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
