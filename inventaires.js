@@ -3533,7 +3533,6 @@ const Inventaires = (() => {
     const liste = el('ul', { classe: 'inv-lots-liste' });
     const alerte = el('p', { classe: 'inv-lots-alerte', role: 'status' });
     const message = el('p', { classe: 'inv-lots-message', role: 'status' });
-    const proposition = el('div', { classe: 'inv-lot-proposition', role: 'alert', hidden: true });
     const resume = () => {
       const inv = magasin.inventaire ? magasin.inventaire() : '';
       const proche = dateProcheDesLots(lots);
@@ -3572,18 +3571,39 @@ const Inventaires = (() => {
       enregistrer();
       return true;
     };
-    /** Propose la date de péremption lue : l'utilisateur la valide (ajoutée à la liste), la corrige ou la refuse. */
+    /**
+     * Fenêtre « date lue » : la date trouvée par l'appareil photo est proposée dans un champ modifiable.
+     * Annuler : rien n'est pris. Valider : la date est enregistrée. Valider et continuer : enregistrée, puis l'appareil photo se rouvre.
+     */
     const proposer = (iso) => {
-      message.textContent = '';
-      const fermer = () => { proposition.hidden = true; proposition.replaceChildren(); };
-      const valider = el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: () => { ajouterDate(afficherDate(iso)); fermer(); champ.value = ''; } });
-      proposition.replaceChildren(
-        el('p', {}, 'Date de péremption lue : ', el('strong', { classe: 'inv-lot-date', texte: afficherDate(iso) }), el('small', { classe: 'inv-echeance', texte: ` ${etatPeremption(iso).texte}` })),
-        el('div', { classe: 'inv-lot-proposition-actions' }, valider,
-          el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Corriger', surclick: () => { champ.value = afficherDate(iso); fermer(); champ.focus(); } }),
-          el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Refuser', surclick: () => { fermer(); message.textContent = 'Lecture refusée : photographiez à nouveau ou écrivez la date.'; } })));
-      proposition.hidden = false;
-      valider.focus();
+      const saisie = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-lue', valeur: iso ? afficherDate(iso) : '',
+        'aria-label': `Date de péremption de ${nomArticle(a)}` });
+      const echeance = el('small', { classe: 'inv-echeance' });
+      const erreur = el('p', { classe: 'inv-lots-message', role: 'alert' });
+      const maj = () => { const d = analyserDate(saisie.value); echeance.textContent = d ? etatPeremption(d).texte : ''; };
+      const touche = (e) => { if (e.key === 'Escape') fermer(); };
+      const fermer = () => { document.removeEventListener('keydown', touche); voile.remove(); };
+      const enregistrerLue = () => {
+        if (!analyserDate(saisie.value)) { erreur.textContent = 'Date non reconnue : écrivez par exemple 03/2027.'; saisie.focus(); return false; }
+        ajouterDate(saisie.value);
+        fermer();
+        return true;
+      };
+      saisie.addEventListener('input', () => { erreur.textContent = ''; maj(); });
+      saisie.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enregistrerLue(); } });
+      const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Date de péremption lue' },
+        el('div', { classe: 'inv-lot-fenetre-corps' },
+          el('h2', { texte: nomArticle(a) }),
+          el('p', { texte: iso ? 'Date de péremption lue. Corrigez-la si besoin :' : 'Aucune date de péremption lue. Écrivez-la, ou annulez et photographiez à nouveau :' }),
+          el('div', { classe: 'inv-lot-ajout' }, saisie, echeance), erreur,
+          el('div', { classe: 'inv-lot-proposition-actions' },
+            el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Annuler', surclick: fermer }),
+            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: enregistrerLue }),
+            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider et continuer', surclick: () => { if (enregistrerLue()) photo.click(); } }))));
+      document.body.append(voile);
+      document.addEventListener('keydown', touche);
+      maj();
+      saisie.focus();
     };
     const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}` });
     const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
@@ -3594,15 +3614,15 @@ const Inventaires = (() => {
         message.textContent = 'Lecture de la date en cours…';
         try {
           const iso = dateDansTexte(await lireTexteImage(f));
-          if (iso) proposer(iso);
-          else message.textContent = 'Aucune date de péremption lue : rapprochez-vous de la date (après « EXP » ou « 🕓 ») ou écrivez-la.';
+          message.textContent = '';
+          proposer(iso);
         } catch (err) { message.textContent = navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'; }
       } });
     const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
       champ,
       el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: () => photo.click() }, iconeAppareil()),
       el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), photo);
-    const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, proposition, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
+    const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
     dessiner();
     resume();
     return boite;

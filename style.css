@@ -4224,3 +4224,6 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-lot-proposition[hidden] { display: none; }
 .inv-lot-proposition p { margin: 0 0 0.5rem; }
 .inv-lot-proposition-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.inv-lot-fenetre { background: rgba(0, 0, 0, 0.6); }
+.inv-lot-fenetre-corps { width: min(28rem, 100%); background: #fff; border-radius: var(--rayon); padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.inv-lot-fenetre-corps h2, .inv-lot-fenetre-corps p { margin: 0; }
