@@ -1480,13 +1480,18 @@ const Inventaires = (() => {
   // ---------- Navigation ----------
   const BASE = '@base'; // « #inv-base » : base des articles
   const TABLEAU = '@tableau'; // « #inv-tableau » : tableau de bord des contenants primaires
+  const PEREM_PHARMA = '@perem-pharmacie'; // « #inv-perem-pharmacie » : péremptions de la pharmacie / réserve (lots)
+  const PEREM_TERRAIN = '@perem-terrain'; // « #inv-perem-terrain » : péremptions des produits placés dans les inventaires
+  const estVuePeremptions = (id) => id === PEREM_PHARMA || id === PEREM_TERRAIN;
   function idCourant() {
+    if (location.hash === '#inv-perem-pharmacie') return PEREM_PHARMA;
+    if (location.hash === '#inv-perem-terrain') return PEREM_TERRAIN;
     if (location.hash === '#inv-base') return BASE;
     if (location.hash === '#inv-tableau') return TABLEAU;
     const m = /^#inv=([a-z0-9]{6,16})$/.exec(location.hash);
     return m ? m[1] : '';
   }
-  const lien = (id) => (id === BASE ? '#inv-base' : (id === TABLEAU ? '#inv-tableau' : (id ? `#inv=${id}` : '#inv')));
+  const lien = (id) => (id === PEREM_PHARMA ? '#inv-perem-pharmacie' : id === PEREM_TERRAIN ? '#inv-perem-terrain' : id === BASE ? '#inv-base' : (id === TABLEAU ? '#inv-tableau' : (id ? `#inv=${id}` : '#inv')));
   function aller(id) {
     placement = '';
     confirmer = '';
@@ -8192,6 +8197,94 @@ const Inventaires = (() => {
               l.enArriere ? el('small', { classe: 'inv-lots-alerte', texte: `⚠ Plus proche que dans les inventaires (${afficherDate(l.inv)}) : à sortir en premier` }) : null)))))));
   }
 
+  // ---------- Péremptions (menu > Péremptions) ----------
+  // « Pharmacie / réserve » : tous les lots (date + quantité) de chaque référence des contenants « pharmacie ».
+  // « Sur le terrain » : la date de chaque produit placé dans les inventaires (sacs, véhicules, tiroirs…).
+  // Ouvert à tous les profils ; chaque date modifiée est enregistrée tout de suite (envoyée au retour du réseau).
+  const FILTRES_PEREM = [['tous', 'Tout'], ['perime', 'Périmés'], ['proche', 'Bientôt'], ['sans-date', 'Sans date'], ['marche', 'À sortir en premier']];
+  let filtrePerem = 'tous';
+  let recherchePerem = '';
+  let limitePerem = 120;
+  function vuePeremptions(mode) {
+    const pharmacie = mode === PEREM_PHARMA;
+    const datesInv = pharmacie ? datesInventairesParArticle() : null;
+    const lignes = [];
+    Object.values(structure.contenants).forEach((c) => {
+      if (c.supprime || dansUnModele(c.id) || estPharmacie(c) !== pharmacie) return;
+      (c.articles || []).filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && suiviPeremption(a)).forEach((a) => {
+        const lots = pharmacie ? lotsEnregistres(c.id, a.id) : [];
+        const date = pharmacie && lots.length ? dateProcheDesLots(lots) : datePeremption(c.id, a.id);
+        const niveau = etatPeremption(date).niveau;
+        const marche = pharmacie && marcheEnArriere(date, datesInv.get(cleArticle(a)) || '');
+        const ou = cheminNoms(c.id, ' › ');
+        lignes.push({ c, a, date, niveau, marche, ou, texte: `${nomArticle(a)} ${ou}`.toLowerCase() });
+      });
+    });
+    lignes.sort((x, y) => (x.date ? 0 : 1) - (y.date ? 0 : 1) || (x.date && y.date ? finDate(x.date) - finDate(y.date) : 0)
+      || x.ou.localeCompare(y.ou, 'fr') || nomArticle(x.a).localeCompare(nomArticle(y.a), 'fr'));
+    const compte = (f) => lignes.filter((l) => correspond(l, f)).length;
+    const correspond = (l, f) => (f === 'tous' ? true : f === 'perime' ? l.niveau === 'perime' : f === 'proche' ? l.niveau === 'proche' : f === 'sans-date' ? l.niveau === 'sans-date' : l.marche);
+    const filtres = FILTRES_PEREM.filter(([f]) => pharmacie || f !== 'marche');
+    const liste = el('ul', { classe: 'inv-perem-liste' });
+    const puces = el('div', { classe: 'inv-perem-filtres', role: 'group', 'aria-label': 'Filtrer les péremptions' });
+    const dessiner = () => {
+      puces.innerHTML = '';
+      filtres.forEach(([f, nom]) => puces.append(el('button', { type: 'button', classe: 'inv-perem-puce', 'aria-pressed': String(filtrePerem === f),
+        surclick: () => { filtrePerem = f; limitePerem = 120; dessiner(); } }, `${nom} (${compte(f)})`)));
+      liste.innerHTML = '';
+      const q = recherchePerem.trim().toLowerCase();
+      const vues = lignes.filter((l) => correspond(l, filtrePerem) && (!q || l.texte.includes(q)));
+      if (!vues.length) liste.append(el('li', { classe: 'consigne', texte: lignes.length ? 'Aucun produit ne correspond.' : (pharmacie ? 'Aucun contenant « pharmacie » pour l\'instant : cochez « Pharmacie » dans la gestion d\'un contenant.' : 'Aucun produit à péremption dans les inventaires.') }));
+      vues.slice(0, limitePerem).forEach((l) => liste.append(lignePeremption(l, pharmacie)));
+      if (vues.length > limitePerem) liste.append(el('li', {}, el('button', { type: 'button', classe: 'lien', texte: `Afficher les ${Math.min(120, vues.length - limitePerem)} suivants (${vues.length - limitePerem} restants)`,
+        surclick: () => { limitePerem += 120; dessiner(); } })));
+    };
+    dessiner();
+    return [
+      barreHaut({ titre: 'Inventaires', h1: false, bande: false, retour: () => aller('') }),
+      el('div', { classe: 'inv-entete' }, el('h1', { tabindex: '-1', texte: pharmacie ? 'Péremptions : pharmacie / réserve' : 'Péremptions : sur le terrain' })),
+      ligneSynchro(), ligneAvis(),
+      el('p', { classe: 'consigne', texte: pharmacie
+        ? 'Toutes les dates de péremption de chaque référence, avec leur quantité. La date la plus proche est la plus à surveiller.'
+        : 'Date de péremption de chaque produit placé dans les sacs, véhicules et tiroirs, de la plus proche à la plus lointaine.' }),
+      el('input', { type: 'search', classe: 'inv-perem-recherche', placeholder: 'Rechercher un produit ou un emplacement', 'aria-label': 'Rechercher',
+        valeur: recherchePerem, surinput: (e) => { recherchePerem = e.target.value; limitePerem = 120; dessiner(); } }),
+      puces, liste,
+    ];
+  }
+  function lignePeremption(l, pharmacie) {
+    const { c, a } = l;
+    const li = el('li', { classe: `inv-perem-ligne ${l.niveau}` });
+    const echeance = el('small', { classe: 'inv-consultation-date' });
+    const maj = (niveau, texte) => { li.className = `inv-perem-ligne ${niveau}`; echeance.textContent = texte ? ` ${texte}` : ''; };
+    maj(l.niveau, etatPeremption(l.date).texte);
+    li.append(el('div', { classe: 'inv-perem-nom' }, el('strong', { texte: nomArticle(a) }), a.quantite ? el('span', { classe: 'inv-qte-attendue', texte: ` × ${a.quantite}` }) : null, pharmacie ? echeance : null),
+      el('small', { classe: 'inv-trace', texte: l.ou }));
+    if (pharmacie) {
+      li.append(editeurLots(a, attendue(a), {
+        lire: () => lotsEnregistres(c.id, a.id),
+        ecrire: (lots) => enregistrerLots(c, a, lots),
+        inventaire: () => datesInventairesParArticle().get(cleArticle(a)) || '',
+        invalide: () => {},
+        apres: () => { const d = dateProcheDesLots(lotsEnregistres(c.id, a.id)); const n = etatPeremption(d); maj(n.niveau, n.texte); },
+      }));
+      if (!lotsEnregistres(c.id, a.id).length && l.date) li.append(el('small', { classe: 'inv-trace', texte: `Ancienne date notée : ${afficherDate(l.date)} (à remplacer par les lots)` }));
+    } else {
+      const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date',
+        'aria-label': `Péremption de ${nomArticle(a)}`, valeur: afficherDate(l.date),
+        surchange: (e) => {
+          const iso = analyserDate(e.target.value);
+          if (iso === null) { maj('perime', 'Date non reconnue'); return; }
+          e.target.value = afficherDate(iso);
+          enregistrerPeremption(c, a, iso);
+          const n = etatPeremption(iso);
+          maj(n.niveau, n.texte);
+        } });
+      li.append(el('div', { classe: 'inv-peremption inv-perem-saisie' }, el('span', { texte: 'Pér. ' }), champ, echeance));
+    }
+    return li;
+  }
+
   function vueContenant(c) {
     if (edition) return vueGestion(c);
     const fils = enfants(c.id);
@@ -8413,6 +8506,9 @@ const Inventaires = (() => {
     } else if (id === TABLEAU) {
       identification = '';
       zone.append(...vueTableau().filter(Boolean));
+    } else if (estVuePeremptions(id)) {
+      identification = '';
+      zone.append(...vuePeremptions(id).filter(Boolean));
     } else if (id && !c) {
       zone.append(el('h1', { tabindex: '-1', texte: 'Inventaire introuvable' }), ligneSynchro(),
         el('p', { classe: 'consigne', texte: synchro.enCours ? 'Chargement des inventaires…' : 'Cet inventaire n\'existe pas ou a été supprimé. Si vous venez de scanner une étiquette, elle n\'est plus à jour.' }),
@@ -9284,7 +9380,7 @@ const Inventaires = (() => {
         rendre();
         return;
       }
-      aller(a.getAttribute('href') === '#inv-base' ? BASE : (a.getAttribute('href') === '#inv-tableau' ? TABLEAU : (m ? m[1] : '')));
+      aller(a.getAttribute('href') === '#inv-perem-pharmacie' ? PEREM_PHARMA : a.getAttribute('href') === '#inv-perem-terrain' ? PEREM_TERRAIN : a.getAttribute('href') === '#inv-base' ? BASE : (a.getAttribute('href') === '#inv-tableau' ? TABLEAU : (m ? m[1] : '')));
     });
   }
 

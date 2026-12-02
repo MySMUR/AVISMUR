@@ -4192,3 +4192,14 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
   #stup-impression .stup-sem-table { font-size: 7.5pt; break-inside: avoid; }
   #stup-impression .stup-sem-table th, #stup-impression .stup-sem-table td { border-color: #000; }
 }
+
+/* Péremptions : liste par date (pharmacie / réserve, sur le terrain). */
+.inv-perem-recherche { width: 100%; min-height: 2.6rem; margin: 0.25rem 0 0.5rem; }
+.inv-perem-filtres { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.inv-perem-puce { min-height: 2.3rem; padding: 0.2rem 0.7rem; border: 1px solid var(--trait); border-radius: 1.2rem; background: transparent; color: inherit; font: inherit; }
+.inv-perem-puce[aria-pressed="true"] { font-weight: 700; border-width: 2px; text-decoration: underline; }
+.inv-perem-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.inv-perem-ligne { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.7rem; border: 1px solid var(--trait); border-radius: 0.5rem; }
+.inv-perem-ligne.perime { border-left: 0.35rem solid var(--erreur); }
+.inv-perem-ligne.proche { border-left: 0.35rem dashed var(--erreur); }
+.inv-perem-saisie { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }

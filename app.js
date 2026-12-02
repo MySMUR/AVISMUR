@@ -792,7 +792,7 @@ function majGestion(valeur) {
   gestionInventaires = valeur;
   try { sessionStorage.setItem('avismur_gestion_inv', valeur ? '1' : ''); } catch (e) { /* stockage indisponible */ }
 }
-const vueDuLien = () => (location.hash === '#inv-base' ? 'base-articles' : (gestionInventaires && location.hash !== '#inv-tableau' ? 'gestion-inventaires' : 'inventaires'));
+const vueDuLien = () => (/^#inv-perem-/.test(location.hash) ? 'peremptions' : location.hash === '#inv-base' ? 'base-articles' : (gestionInventaires && location.hash !== '#inv-tableau' ? 'gestion-inventaires' : 'inventaires'));
 
 function vueAutorisee(vue) {
   if (VUES_VEHICULES[vue] && !accesVehicules()) return 'aujourdhui';
@@ -837,7 +837,7 @@ function ouvrirVue(demandee) {
 
   if (vue === 'gestion-inventaires') majGestion(aDroit('INVENTAIRES'));
   else if (vue !== 'base-articles') majGestion(false);
-  const inventaires = vue === 'inventaires' || vue === 'gestion-inventaires' || vue === 'base-articles' || (vue === 'aujourdhui' && profilIade());
+  const inventaires = vue === 'inventaires' || vue === 'peremptions' || vue === 'gestion-inventaires' || vue === 'base-articles' || (vue === 'aujourdhui' && profilIade());
   if (inventaires) {
     Inventaires.afficher({ gestion: gestionInventaires });
   } else {
@@ -964,6 +964,14 @@ menu.addEventListener('click', (e) => {
   if (vue === 'inventaires' || vue === 'gestion-inventaires') majGestion(vue === 'gestion-inventaires' && aDroit('INVENTAIRES'));
   if ((vue === 'inventaires' || vue === 'gestion-inventaires') && accesInventaires() && location.hash && location.hash !== '#inv') {
     location.hash = '#inv';
+    return;
+  }
+  // Péremptions (pharmacie / réserve, sur le terrain) : ouvertes à tous les profils, pages du module des inventaires.
+  if (vue === 'peremptions-pharmacie' || vue === 'peremptions-terrain') {
+    majGestion(false);
+    const cible = vue === 'peremptions-pharmacie' ? '#inv-perem-pharmacie' : '#inv-perem-terrain';
+    if (location.hash !== cible) location.hash = cible;
+    else ouvrirVue('peremptions');
     return;
   }
   // Tableau de bord des contenants : une page des inventaires (lien « #inv-tableau », voir inventaires.js).
@@ -1278,6 +1286,7 @@ Synchro.demarrer({
     parc: { zones: ['vue-parc', 'zone-ambulancier'], rafraichir: () => chargerReleves(true) },
     config: { zones: ['zone-ambulancier', 'zone-config'], rafraichir: () => chargerConfig(true) },
     inventaires: { zones: ['zone-inventaires'], gereSaisie: true, rafraichir: () => Inventaires.synchroniser() },
+    peremptions: { zones: ['zone-inventaires'], gereSaisie: true, rafraichir: () => Inventaires.synchroniser() },
     infos: { zones: ['zone-infos'], gereSaisie: true, rafraichir: () => Infos.actualiserCompteur() },
     materiel: { zones: ['zone-materiel'], rafraichir: () => (accesInventaires() || aDroit('MATERIEL') ? Materiel.actualiser() : null) },
     regulation: { zones: ['zone-regulation'], rafraichir: () => (accesVehicules() ? Regulation.actualiser() : null) },
