@@ -232,7 +232,7 @@ function afficherApplication(infos) {
   majDroits(infos.droits || (session.lire() || {}).droits || (infos.role === 'admin' ? null : []));
   afficherAgent(infos);
   // Rubriques du menu selon le rôle : l'IADE n'a pas de véhicule, l'ambulancier pas d'inventaire,
-  // l'administration est réservée aux administrateurs.
+  // l'administration est réservée aux administrateurs (le suivi du matériel suit les droits : majMenuAdmin).
   $('rubrique-vehicules').hidden = !accesVehicules();
   $('rubrique-inventaires').hidden = !accesInventaires();
   $('lien-stupefiants').hidden = estEtudiant(); // jamais pour les étudiants IADE
@@ -733,7 +733,7 @@ function enregistrerAmbulancier() {
 // Véhicules : « checklist-ambulancier » (tableau de bord du parc sur ordinateur, cases sinon),
 //   « carburant », « carrosserie », « nettoyage », « mecanique » (mêmes cases ; toucher un véhicule ouvre directement l'écran voulu).
 // « profil » : Mon compte (profil.js) ; « annuaire » : annuaire du personnel (annuaire.js). Pour tous les agents.
-// Inventaires : « inventaires » (inventaires.js), « suivi-materiel » et « materiel-prets » (materiel.js). Administration : « utilisateurs », « configuration », « base-articles ».
+// Inventaires : « inventaires » (inventaires.js), « stupefiants » (stupefiants.js). Suivi du matériel : « suivi-materiel », « materiel-prets », « materiel-monnal », « materiel-glycemie » (materiel.js). Administration : « utilisateurs », « configuration », « base-articles ».
 let roleCourant = '';
 let vueCourante = 'accueil';
 let cibleInfo = ''; // information à mettre en évidence à l'ouverture du mur (lien d'une notification)
@@ -777,6 +777,8 @@ function majMenuAdmin() {
     g.hidden = !g.querySelector('[data-droits]:not([hidden])');
   });
   $('rubrique-admin').hidden = !visibles;
+  // Rubrique Suivi du matériel : comme ses vues (vueAutorisee), pour les non-ambulanciers ou avec le droit MATERIEL.
+  $('rubrique-materiel').hidden = !(accesInventaires() || aDroit('MATERIEL'));
 }
 // Vues d'administration et droit(s) nécessaire(s).
 const DROITS_VUES = {
