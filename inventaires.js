@@ -159,6 +159,9 @@ const Inventaires = (() => {
       essais.push([chiffres.slice(0, 2), chiffres.slice(2, 4), `20${chiffres.slice(4)}`]);
     }
     if (chiffres.length === 8) essais.push([chiffres.slice(0, 2), chiffres.slice(2, 4), chiffres.slice(4)]);
+    // Année en premier (« 2027-09 », « 20270915 »), comme sur beaucoup d'emballages.
+    if (chiffres.length === 6) essais.push([0, chiffres.slice(4), chiffres.slice(0, 4)]);
+    if (chiffres.length === 8) essais.push([chiffres.slice(6), chiffres.slice(4, 6), chiffres.slice(0, 4)]);
     for (const [j, m, a] of essais) {
       const mois = Number(m);
       const annee = Number(a);
@@ -855,8 +858,8 @@ const Inventaires = (() => {
   }
   /** Lots valides (date reconnue), du plus proche au plus lointain. */
   // La quantité n'est pas gérée : un lot = une date de péremption présente (qte vaut toujours 1, champ gardé pour le serveur).
-  const trierLots = (lots) => lots.filter((l) => l && l.date && !l.invalide).map((l) => ({ date: l.date, qte: 1 }))
-    .sort((x, y) => finDate(x.date) - finDate(y.date));
+  const trierLots = (lots) => { const vues = new Set(); return lots.filter((l) => l && l.date && !l.invalide && !vues.has(l.date) && vues.add(l.date)).map((l) => ({ date: l.date, qte: 1 }))
+    .sort((x, y) => finDate(x.date) - finDate(y.date)); };
   /** Date la plus proche parmi les lots, '' s'il n'y en a pas. */
   const dateProcheDesLots = (lots) => { const en = trierLots(lots); return en.length ? en[0].date : ''; };
   const lotsEnregistres = (idContenant, idArticle) => ((etat.lots || {})[`${idContenant}/${idArticle}`] || {}).lots || [];
@@ -3452,59 +3455,123 @@ const Inventaires = (() => {
    * `magasin` : { lire() -> lots, ecrire(lots), invalide(bool), apres() } — la vérification en cours (brouillon) ou, en
    * consultation, l'enregistrement immédiat. Les modifications se font sur place, sans redessiner pendant la frappe.
    */
+  // ---------- Lecture d'une date de péremption par l'appareil photo (reconnaissance de texte embarquée, lib/ocr) ----------
+  const MOIS_TEXTE = { jan: 1, fev: 2, feb: 2, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, juin: 6, jun: 6, juil: 7, jul: 7, aou: 8, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  /** Date de péremption la plus vraisemblable dans un texte lu sur un emballage (« EXP 03/2027 », « 2027-09 », « 15.03.27 »…), '' si aucune. */
+  function dateDansTexte(texte) {
+    const t = cle(texte).replace(/[|]/g, '1');
+    const pris = [];
+    const trouvees = [];
+    const libre = (d, f) => !pris.some(([a, b]) => d < b && f > a);
+    const ajouter = (m, chiffres) => {
+      if (!libre(m.index, m.index + m[0].length)) return;
+      const iso = analyserDate(chiffres);
+      if (!iso) return;
+      pris.push([m.index, m.index + m[0].length]);
+      trouvees.push({ iso, apres: /(exp|per|use by|utiliser|jusqu)[a-z .:]{0,12}$/.test(t.slice(Math.max(0, m.index - 14), m.index)) });
+    };
+    const d2 = (n) => String(n).padStart(2, '0');
+    for (const m of t.matchAll(/(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{1,2}))?(?!\d)/g)) ajouter(m, `${m[1]}${d2(m[2])}${m[3] ? d2(m[3]) : ''}`);
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${d2(m[2])}${m[3]}`);
+    for (const m of t.matchAll(/(?<![a-z])(jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*\.?\s*[-/.]?\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(MOIS_TEXTE[m[1]])}${m[2]}`);
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[-/.]\s*(20\d{2}|\d{2})(?!\d)/g)) ajouter(m, `${d2(m[1])}${m[2]}`);
+    if (!trouvees.length) return '';
+    const choix = trouvees.filter((x) => x.apres);
+    return (choix.length ? choix : trouvees).sort((x, y) => finDate(y.iso) - finDate(x.iso))[0].iso;
+  }
+  /** Reconnaissance de texte sur une photo (moteur chargé à la demande, libéré après usage : le téléphone reste léger). */
+  async function lireTexteImage(fichier) {
+    if (!window.Tesseract) {
+      await new Promise((ok, ko) => {
+        const s = document.createElement('script');
+        s.src = 'lib/ocr/tesseract.min.js?v=1';
+        s.onload = ok;
+        s.onerror = () => ko(new Error('moteur de lecture indisponible'));
+        document.head.append(s);
+      });
+    }
+    const base = new URL('lib/ocr/', location.href).href;
+    const moteur = await window.Tesseract.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: base, langPath: base, gzip: true });
+    try {
+      await moteur.setParameters({ tessedit_pageseg_mode: '11' });
+      const image = await createImageBitmap(fichier);
+      const k = Math.min(1, 1800 / Math.max(image.width, image.height));
+      const toile = document.createElement('canvas');
+      toile.width = Math.round(image.width * k);
+      toile.height = Math.round(image.height * k);
+      toile.getContext('2d').drawImage(image, 0, 0, toile.width, toile.height);
+      return (await moteur.recognize(toile)).data.text;
+    } finally { moteur.terminate(); }
+  }
+  const iconePoubelle = () => icone('M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v6', 'M14 11v6');
+
+  /**
+   * Éditeur des dates de péremption d'une référence : un champ d'ajout en haut (saisie ou lecture par l'appareil photo),
+   * puis la liste triée, sans doublon, chaque date avec sa poubelle. Chaque changement est enregistré tout de suite.
+   */
   function editeurLots(a, theorique, magasin) {
-    const lots = magasin.lire().map((l) => ({ ...l }));
+    let lots = trierLots(magasin.lire());
     const info = el('span', { classe: 'inv-lots-info' });
     const liste = el('ul', { classe: 'inv-lots-liste' });
     const alerte = el('p', { classe: 'inv-lots-alerte', role: 'status' });
+    const message = el('p', { classe: 'inv-lots-message', role: 'status' });
     const resume = () => {
       const inv = magasin.inventaire ? magasin.inventaire() : '';
       const proche = dateProcheDesLots(lots);
       alerte.textContent = marcheEnArriere(proche, inv) ? `⚠ Marche en avant : la pharmacie a une date plus proche (${afficherDate(proche)}) que les inventaires (${afficherDate(inv)}). Ces produits doivent sortir en premier.` : '';
       alerte.hidden = !alerte.textContent;
-      const presentes = lots.filter((l) => !l.invalide).length;
-      info.textContent = `${presentes ? `${presentes} date${presentes > 1 ? 's' : ''} présente${presentes > 1 ? 's' : ''}` : 'Aucune date notée'}${theorique !== null ? ` · stock théorique : ${theorique}` : ''}`;
+      info.textContent = `${lots.length ? `${lots.length} date${lots.length > 1 ? 's' : ''} présente${lots.length > 1 ? 's' : ''}` : 'Aucune date notée'}${theorique !== null ? ` · stock théorique : ${theorique}` : ''}`;
     };
     const enregistrer = () => {
-      magasin.invalide(lots.some((l) => l.invalide));
+      magasin.invalide(false);
       magasin.ecrire(lots.map((l) => ({ ...l })));
       resume();
       magasin.apres();
     };
-    const ligneLot = (l) => {
-      const li = el('li', { classe: 'inv-lot' });
-      const champDate = el('input', {
-        inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date',
-        'aria-label': `Péremption (une date présente) de ${nomArticle(a)}`, valeur: l.invalide ? (l.brut || '') : afficherDate(l.date),
-        surchange: (e) => {
-          const iso = analyserDate(e.target.value);
-          if (iso === null) { l.invalide = true; l.brut = e.target.value; l.date = ''; }
-          else { delete l.invalide; delete l.brut; l.date = iso; e.target.value = afficherDate(iso); }
-          li.classList.toggle('perime', Boolean(l.invalide) || (Boolean(l.date) && etatPeremption(l.date).niveau === 'perime'));
-          echeance.textContent = l.invalide ? 'Date non reconnue' : (l.date ? etatPeremption(l.date).texte : '');
-          enregistrer();
-        },
-      });
-      const echeance = el('small', { classe: 'inv-echeance', texte: l.invalide ? (l.brut ? 'Date non reconnue' : 'Date à saisir') : (l.date ? etatPeremption(l.date).texte : '') });
-      li.classList.toggle('perime', Boolean(l.invalide) || (Boolean(l.date) && etatPeremption(l.date).niveau === 'perime'));
-      li.append(champDate, echeance,
-        el('button', { type: 'button', classe: 'lien inv-lot-retirer', 'aria-label': 'Retirer cette date', title: 'Retirer cette date', texte: '✕', surclick: () => {
-          lots.splice(lots.indexOf(l), 1);
-          li.remove();
-          enregistrer();
-        } }));
-      return li;
+    const dessiner = () => {
+      liste.replaceChildren(...lots.map((l) => {
+        const etat = etatPeremption(l.date);
+        return el('li', { classe: `inv-lot${etat.niveau === 'perime' ? ' perime' : ''}` },
+          el('strong', { classe: 'inv-lot-date', texte: afficherDate(l.date) }),
+          el('small', { classe: 'inv-echeance', texte: etat.texte }),
+          el('button', { type: 'button', classe: 'lien inv-lot-retirer', 'aria-label': `Supprimer la date ${afficherDate(l.date)}`, title: 'Supprimer cette date', surclick: () => {
+            lots = lots.filter((x) => x !== l);
+            message.textContent = `Date ${afficherDate(l.date)} supprimée.`;
+            dessiner();
+            enregistrer();
+          } }, iconePoubelle()));
+      }));
     };
-    lots.forEach((l) => liste.append(ligneLot(l)));
-    const ajouter = el('button', { type: 'button', classe: 'lien inv-lot-ajouter', texte: '＋ Ajouter une date', surclick: () => {
-      const l = { date: '', qte: 1, invalide: true, brut: '' }; // en attente de sa date
-      lots.push(l);
-      const ligneNouvelle = ligneLot(l);
-      liste.append(ligneNouvelle);
+    /** Ajoute une date saisie ; renvoie true si le champ peut être vidé. */
+    const ajouterDate = (saisie) => {
+      const iso = analyserDate(saisie);
+      if (!iso) { message.textContent = saisie.trim() ? 'Date non reconnue : écrivez par exemple 03/2027.' : 'Écrivez une date, par exemple 03/2027.'; return false; }
+      if (lots.some((l) => l.date === iso)) { message.textContent = `La date ${afficherDate(iso)} est déjà dans la liste.`; return true; }
+      lots = trierLots([...lots, { date: iso, qte: 1 }]);
+      message.textContent = `Date ${afficherDate(iso)} ajoutée.`;
+      dessiner();
       enregistrer();
-      ligneNouvelle.querySelector('.inv-date').focus();
-    } });
-    const boite = el('div', { classe: 'inv-peremption inv-lots' }, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste, ajouter);
+      return true;
+    };
+    const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}` });
+    const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
+      surchange: async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        message.textContent = 'Lecture de la date en cours…';
+        try {
+          const iso = dateDansTexte(await lireTexteImage(f));
+          if (iso) { champ.value = afficherDate(iso); message.textContent = `Date lue : ${afficherDate(iso)}. Vérifiez-la puis touchez « Ajouter ».`; }
+          else message.textContent = 'Aucune date lue : rapprochez-vous de la date ou écrivez-la.';
+        } catch (err) { message.textContent = navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'; }
+      } });
+    const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
+      champ,
+      el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: () => photo.click() }, iconeAppareil()),
+      el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), photo);
+    const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
+    dessiner();
     resume();
     return boite;
   }
@@ -8180,6 +8247,82 @@ const Inventaires = (() => {
   let filtrePerem = 'tous';
   let recherchePerem = '';
   let limitePerem = 120;
+  /** Scanne un code-barres (référence interne…) avec la caméra : résout le texte lu, ou '' si fermé / caméra inaccessible. */
+  function scannerCode() {
+    return new Promise((ok) => {
+      let flux = null;
+      let fini = false;
+      let minuterie = null;
+      const video = el('video', { playsinline: '', muted: '', autoplay: '' });
+      video.muted = true;
+      const touche = (e) => { if (e.key === 'Escape') fin(''); };
+      const fin = (valeur) => {
+        if (fini) return;
+        fini = true;
+        clearInterval(minuterie);
+        document.removeEventListener('keydown', touche);
+        if (flux) flux.getTracks().forEach((t) => t.stop());
+        voile.remove();
+        ok(valeur);
+      };
+      const voile = el('div', { classe: 'inv-scan-voile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scanner un code-barres' }, video,
+        el('p', { classe: 'inv-scan-aide', texte: 'Placez le code-barres de la référence interne devant la caméra.' }),
+        el('button', { type: 'button', classe: 'cfg-bouton inv-scan-fermer', texte: 'Fermer', surclick: () => fin('') }));
+      document.body.append(voile);
+      document.addEventListener('keydown', touche);
+      (async () => {
+        try {
+          const formats = BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : [];
+          const det = formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
+          const f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+          if (fini) { f.getTracks().forEach((t) => t.stop()); return; }
+          flux = f;
+          video.srcObject = f;
+          let occupe = false;
+          minuterie = setInterval(async () => {
+            if (occupe || video.readyState < 2 || fini) return;
+            occupe = true;
+            try {
+              const v = (await det.detect(video)).map((x) => String(x.rawValue || '').trim()).find(Boolean);
+              if (v) fin(v);
+            } catch (e) { /* image pas encore prête */ } finally { occupe = false; }
+          }, 250);
+        } catch (e) { messageVue('Caméra inaccessible : cherchez par le nom.', 'erreur'); fin(''); }
+      })();
+    });
+  }
+  /** Champ de recherche d'un article : par le nom (écrit ou dicté) ou en scannant le code-barres de sa référence interne. */
+  function barreRecherche(valeur, surTexte) {
+    const champ = el('input', { type: 'search', classe: 'inv-perem-recherche', placeholder: 'Nom, dictée ou code-barres', 'aria-label': 'Rechercher un article par son nom, en le dictant ou en scannant son code-barres', valeur });
+    const appliquer = (t) => { champ.value = t; surTexte(t); };
+    champ.addEventListener('input', () => surTexte(champ.value));
+    const boutons = [];
+    const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (Reco) {
+      let reco = null;
+      const micro = el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-recherche-outil', 'aria-pressed': 'false', 'aria-label': 'Dicter le nom de l\'article', title: 'Dicter le nom de l\'article',
+        surclick: () => {
+          if (reco) { reco.stop(); return; }
+          reco = new Reco();
+          reco.lang = 'fr-FR';
+          reco.interimResults = false;
+          reco.maxAlternatives = 1;
+          reco.onresult = (e) => appliquer(String(e.results[0][0].transcript || '').replace(/[.!?]+$/, '').trim());
+          reco.onerror = () => messageVue('Dictée impossible (micro refusé ou pas de réseau) : écrivez le nom.', 'erreur');
+          reco.onend = () => { reco = null; micro.setAttribute('aria-pressed', 'false'); micro.classList.remove('actif'); };
+          micro.setAttribute('aria-pressed', 'true');
+          micro.classList.add('actif');
+          try { reco.start(); } catch (e) { reco = null; micro.setAttribute('aria-pressed', 'false'); micro.classList.remove('actif'); }
+        } }, icone('M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M5 11a7 7 0 0 0 14 0', 'M12 18v3'));
+      boutons.push(micro);
+    }
+    if ('BarcodeDetector' in window && navigator.mediaDevices) {
+      boutons.push(el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-recherche-outil', 'aria-label': 'Scanner le code-barres de la référence interne', title: 'Scanner le code-barres',
+        surclick: async () => { const code = await scannerCode(); if (code) appliquer(code); } },
+      icone('M4 5v14', 'M7 5v14', 'M11 5v14', 'M14 5v14', 'M17 5v14', 'M20 5v14')));
+    }
+    return el('div', { classe: 'inv-recherche-barre' }, champ, ...boutons);
+  }
   function vuePeremptions(mode) {
     const pharmacie = mode === PEREM_PHARMA;
     const datesInv = pharmacie ? datesInventairesParArticle() : null;
@@ -8192,7 +8335,8 @@ const Inventaires = (() => {
         const niveau = etatPeremption(date).niveau;
         const marche = pharmacie && marcheEnArriere(date, datesInv.get(cleArticle(a)) || '');
         const ou = cheminNoms(c.id, ' › ');
-        lignes.push({ c, a, date, niveau, marche, ou, texte: `${nomArticle(a)} ${ou}`.toLowerCase() });
+        const f = fiche(a);
+        lignes.push({ c, a, date, niveau, marche, ou, texte: cle(`${nomArticle(a)} ${ou} ${f ? `${f.refInterne} ${f.refFournisseur} ${f.motsCles || ''}` : ''}`) });
       });
     });
     lignes.sort((x, y) => (x.date ? 0 : 1) - (y.date ? 0 : 1) || (x.date && y.date ? finDate(x.date) - finDate(y.date) : 0)
@@ -8207,9 +8351,9 @@ const Inventaires = (() => {
       filtres.forEach(([f, nom]) => puces.append(el('button', { type: 'button', classe: 'inv-perem-puce', 'aria-pressed': String(filtrePerem === f),
         surclick: () => { filtrePerem = f; limitePerem = 120; dessiner(); } }, `${nom} (${compte(f)})`)));
       liste.innerHTML = '';
-      const q = recherchePerem.trim().toLowerCase();
-      const vues = lignes.filter((l) => correspond(l, filtrePerem) && (!q || l.texte.includes(q)));
-      if (!vues.length) liste.append(el('li', { classe: 'consigne', texte: lignes.length ? 'Aucun produit ne correspond.' : (pharmacie ? 'Rien à afficher : aucun contenant n\'est encore réglé « Pharmacie ». Dans Administration › Gestion des inventaires, créez le contenant (ex. Pharmacie), ses armoires, tiroirs et cases, ajoutez-y les références, puis cochez « Pharmacie » dans les réglages du contenant du haut.' : 'Aucun produit à péremption dans les inventaires.') }));
+      const mots = cle(recherchePerem).split(' ').filter(Boolean);
+      const vues = lignes.filter((l) => correspond(l, filtrePerem) && mots.every((m) => l.texte.includes(m)));
+      if (!vues.length) liste.append(el('li', { classe: 'consigne', texte: lignes.length ? 'Aucun produit ne correspond (nom, mot-clé ou référence interne).' : (pharmacie ? 'Rien à afficher : aucun contenant n\'est encore réglé « Pharmacie ». Dans Administration › Gestion des inventaires, créez le contenant (ex. Pharmacie), ses armoires, tiroirs et cases, ajoutez-y les références, puis cochez « Pharmacie » dans les réglages du contenant du haut.' : 'Aucun produit à péremption dans les inventaires.') }));
       vues.slice(0, limitePerem).forEach((l) => liste.append(lignePeremption(l, pharmacie)));
       if (vues.length > limitePerem) liste.append(el('li', {}, el('button', { type: 'button', classe: 'lien', texte: `Afficher les ${Math.min(120, vues.length - limitePerem)} suivants (${vues.length - limitePerem} restants)`,
         surclick: () => { limitePerem += 120; dessiner(); } })));
@@ -8222,8 +8366,7 @@ const Inventaires = (() => {
       el('p', { classe: 'consigne', texte: pharmacie
         ? 'Toutes les dates de péremption présentes pour chaque référence. La plus proche est la plus à surveiller.'
         : 'Date de péremption de chaque produit placé dans les sacs, véhicules et tiroirs, de la plus proche à la plus lointaine.' }),
-      el('input', { type: 'search', classe: 'inv-perem-recherche', placeholder: 'Rechercher un produit ou un emplacement', 'aria-label': 'Rechercher',
-        valeur: recherchePerem, surinput: (e) => { recherchePerem = e.target.value; limitePerem = 120; dessiner(); } }),
+      barreRecherche(recherchePerem, (texte) => { recherchePerem = texte; limitePerem = 120; dessiner(); }),
       puces, liste,
     ];
   }
