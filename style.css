@@ -174,9 +174,9 @@ body {
 .utilisateur {
   position: relative;
   z-index: 1;
-  min-width: 0;
+  margin-top: 0.85rem;
 }
-.utilisateur-nom { margin: 0; font-size: 1.3rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.utilisateur-nom { margin: 0; font-size: 1.15rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .utilisateur-fonction {
   display: inline-block;
   margin: 0.3rem 0 0;
@@ -189,11 +189,6 @@ body {
   border-radius: 999px;
 }
 .utilisateur-fonction:empty { display: none; }
-
-/* Connecté : le nom de l'agent remplace « MySMUR AVIGNON », le tracé ECG / silhouette d'Avignon disparaît. */
-body.connecte .titres,
-body.connecte .ecg { display: none; }
-body.connecte .bandeau { padding-bottom: 1.9rem; }
 
 /* Bouton qui réduit le bandeau (gain de place) : petite languette centrée sur le bord bas. */
 .bouton-bandeau {
@@ -218,11 +213,14 @@ body.connecte .bandeau { padding-bottom: 1.9rem; }
 .bouton-bandeau:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 body.bandeau-reduit .bouton-bandeau svg { transform: rotate(180deg); }
 
-/* Bandeau réduit : une seule ligne (petit logo, nom, météo, menu). */
+/* Bandeau réduit : une seule ligne (petit logo, nom, météo, menu) ; sans tracé ECG. */
 body.connecte.bandeau-reduit .bandeau { padding-top: max(0.5rem, env(safe-area-inset-top)); padding-bottom: 1.5rem; }
 body.connecte.bandeau-reduit .logo-smur { width: 36px; height: 36px; }
-body.connecte.bandeau-reduit .utilisateur-fonction { display: none; }
-body.connecte.bandeau-reduit .utilisateur-nom { font-size: 1.05rem; }
+.nom-compact { display: none; margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+body.connecte.bandeau-reduit .titres,
+body.connecte.bandeau-reduit .ecg,
+body.connecte.bandeau-reduit .utilisateur { display: none; }
+body.connecte.bandeau-reduit .nom-compact { display: block; }
 body.connecte.bandeau-reduit .bouton-menu { width: 2.5rem; height: 2.5rem; }
 body.connecte.bandeau-reduit .bouton-menu svg { width: 1.3rem; height: 1.3rem; }
 body.connecte.bandeau-reduit .meteo { transform: scale(0.9); transform-origin: right center; }

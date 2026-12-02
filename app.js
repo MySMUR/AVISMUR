@@ -288,6 +288,7 @@ function afficherAgent(infos) {
   const nom = [infos.nom, infos.prenom].filter(Boolean).join(' ') || infos.identifiant || '';
   const fonction = infos.fonction || FONCTIONS[infos.role] || infos.role || '';
   $('nom-utilisateur').textContent = nom;
+  $('nom-compact').textContent = nom;
   $('fonction-utilisateur').textContent = fonction;
   $('menu-nom').textContent = nom || 'Menu';
   $('menu-fonction').textContent = fonction;
