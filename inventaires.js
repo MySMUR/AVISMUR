@@ -3825,14 +3825,65 @@ const Inventaires = (() => {
   }
   const iconePoubelle = () => icone('M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v6', 'M14 11v6');
 
+  /** Douchette réglée en clavier américain sur un PC français : « à&… » au lieu de « 01… ». Les chiffres sont rétablis. */
+  function chiffresDouchette(texte) {
+    const t = String(texte || '').replace(/^\][a-z]\d/i, '');
+    if (!/^à[&é]/.test(t)) return t;
+    const chiffres = { '&': '1', é: '2', '"': '3', "'": '4', '(': '5', '-': '6', è: '7', _: '8', ç: '9', à: '0' };
+    return t.replace(/[&é"'(\-è_çà]/g, (x) => chiffres[x]);
+  }
   /**
-   * Lecture d'une date par l'appareil photo (texte ou Data Matrix) : bouton, repli photo et fenêtre de validation.
+   * Date de péremption d'un Data Matrix tapé par la douchette. Certaines ne transmettent pas le séparateur entre les
+   * champs : on cherche alors « 17 + AAMMJJ » après le code produit, retenu seulement s'il n'y a qu'une date possible.
+   */
+  function dateDouchette(texte) {
+    const t = chiffresDouchette(texte);
+    const iso = dateGs1(t);
+    if (iso || t.includes('\x1d') || !/^0[12]\d{14}/.test(t)) return iso;
+    const an = new Date().getFullYear() % 100;
+    const dates = new Set();
+    for (const m of t.slice(16).matchAll(/(?=17(\d\d)(0[1-9]|1[0-2])(0\d|[12]\d|3[01]))/g)) {
+      if (Number(m[1]) >= an - 2 && Number(m[1]) <= an + 10) dates.add(dateGs1(`(17)${m[1]}${m[2]}${m[3]}`));
+    }
+    return dates.size === 1 ? [...dates][0] : '';
+  }
+  /** Ordinateur : lecture du Data Matrix à la douchette. Résout la date (ISO), '' si l'utilisateur ferme. */
+  function lireDateDouchette(titre) {
+    return new Promise((ok) => {
+      const message = el('p', { classe: 'inv-lots-message', role: 'alert' });
+      const touche = (e) => { if (e.key === 'Escape') fin(''); };
+      const fin = (valeur) => { document.removeEventListener('keydown', touche); voile.remove(); ok(valeur); };
+      const bloc = Scannette.champ((t) => {
+        const iso = dateDouchette(t);
+        if (iso) { fin(iso); return; }
+        message.textContent = 'Aucune date de péremption dans ce code. Scannez le Data Matrix, ou fermez et écrivez la date.';
+      }, 'Scannez le Data Matrix de l\'emballage avec la douchette.');
+      // Séparateur de champs du code, envoyé par la douchette comme « Ctrl + ] » : on le garde.
+      const champ = bloc.querySelector('.scannette-champ');
+      champ.addEventListener('keydown', (e) => {
+        if (!e.ctrlKey || !(e.code === 'BracketRight' || e.key === ']')) return;
+        e.preventDefault();
+        champ.setRangeText('\x1d', champ.selectionStart, champ.selectionEnd, 'end');
+      });
+      const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scanner le Data Matrix' },
+        el('div', { classe: 'inv-lot-fenetre-corps' }, el('h2', { texte: titre }), bloc, message,
+          el('div', { classe: 'inv-lot-proposition-actions' }, el('button', { type: 'button', classe: 'cfg-bouton secondaire', texte: 'Fermer', surclick: () => fin('') }))));
+      document.body.append(voile);
+      document.addEventListener('keydown', touche);
+      Scannette.focusChamp(voile);
+    });
+  }
+  const iconeDataMatrix = () => icone('M4 4v16h16', 'M4 4h2M10 4h2M16 4h2M20 8v2M20 14v2', 'M8 8h3v3H8z', 'M13 13h3v3h-3z', 'M14 8h2M8 15h2');
+  /**
+   * Lecture d'une date par l'appareil photo (texte ou Data Matrix) ou, sur ordinateur, à la douchette : bouton, repli photo et fenêtre de validation.
    * `appliquer(saisie, suite)` enregistre la date validée (`suite` : lue après « Valider et continuer ») ; `signaler(texte)` informe.
    */
   function lecteurDate(a, { appliquer, signaler }) {
     let suite = false;
     /** Ouvre la caméra en direct ; repli sur l'appareil photo classique si le direct est impossible. */
+    const douchette = Scannette.ordinateur();
     const lancer = async () => {
+      if (douchette) { const lue = await lireDateDouchette(nomArticle(a)); if (lue) proposer(lue); return; }
       if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photo.click(); return; }
       const iso = await lireDateEnDirect();
       if (iso === null) { signaler('Lecture en direct indisponible : prenez la date en photo.'); photo.click(); return; }
@@ -3883,8 +3934,9 @@ const Inventaires = (() => {
           proposer(iso);
         } catch (err) { signaler(navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'); }
       } });
-    const bouton = el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': `Lire la date de péremption de ${nomArticle(a)} : photo ou Data Matrix`, title: 'Lire la date : photo ou Data Matrix',
-      surclick: () => { suite = false; lancer(); } }, iconeAppareil());
+    const moyen = douchette ? 'Data Matrix à la douchette' : 'photo ou Data Matrix';
+    const bouton = el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': `Lire la date de péremption de ${nomArticle(a)} : ${moyen}`, title: `Lire la date : ${moyen}`,
+      surclick: () => { suite = false; lancer(); } }, douchette ? iconeDataMatrix() : iconeAppareil());
     return { bouton, photo };
   }
   /**
