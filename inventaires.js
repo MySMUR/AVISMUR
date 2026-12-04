@@ -873,7 +873,7 @@ const Inventaires = (() => {
       if (!p || !p.date) return;
       const [idC, idA] = cle.split('/');
       const x = contenant(idC);
-      if (!x || x.supprime || estPharmacie(x)) return;
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
       if (!a || !suiviPeremption(a)) return;
       const k = cleArticle(a);
@@ -883,6 +883,21 @@ const Inventaires = (() => {
   }
   /** Marche en avant : la pharmacie détient une date plus proche que celle des inventaires → ce lot doit sortir en premier. */
   const marcheEnArriere = (pharma, inventaires) => Boolean(pharma) && Boolean(inventaires) && finDate(pharma) < finDate(inventaires);
+  /** Inventaires où faire l'inversion : ceux qui détiennent une date plus lointaine que celle de la pharmacie, la plus proche d'abord. */
+  function lieuxInversion(cleRef, datePharma) {
+    const lieux = [];
+    Object.entries(etat.peremptions || {}).forEach(([k, p]) => {
+      if (!p || !p.date || !marcheEnArriere(datePharma, p.date)) return;
+      const [idC, idA] = k.split('/');
+      const x = contenant(idC);
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
+      const a = (x.articles || []).find((y) => y.id === idA);
+      if (a && suiviPeremption(a) && cleArticle(a) === cleRef) lieux.push({ ou: cheminNoms(x.id, ' › '), date: p.date });
+    });
+    return lieux.sort((x, y) => finDate(x.date) - finDate(y.date) || x.ou.localeCompare(y.ou, 'fr'));
+  }
+  const listeInversion = (cleRef, datePharma) => el('ul', { classe: 'inv-inversion' },
+    ...lieuxInversion(cleRef, datePharma).map((l) => el('li', {}, `${l.ou} : ${afficherDate(l.date)}`)));
   /** Faut-il suivre cet article par lots ? Pharmacie, article à péremption. */
   const parLots = (c, a) => suiviPeremption(a) && estPharmacie(c);
   /** Lots déjà connus ou saisis pour cet article (sinon on garde la date unique d'avant). */
@@ -3908,6 +3923,7 @@ const Inventaires = (() => {
       const inv = magasin.inventaire ? magasin.inventaire() : '';
       const proche = dateProcheDesLots(lots);
       alerte.textContent = marcheEnArriere(proche, inv) ? `⚠ Marche en avant : la pharmacie a une date plus proche (${afficherDate(proche)}) que les inventaires (${afficherDate(inv)}). Ces produits doivent sortir en premier.` : '';
+      if (alerte.textContent) alerte.append(el('span', { classe: 'inv-inversion-titre', texte: 'Inversion possible dans :' }), listeInversion(cleArticle(a), proche));
       alerte.hidden = !alerte.textContent;
       info.textContent = `${lots.length ? `${lots.length} date${lots.length > 1 ? 's' : ''} présente${lots.length > 1 ? 's' : ''}` : 'Aucune date notée'}${theorique !== null ? ` · stock théorique : ${theorique}` : ''}`;
     };
@@ -8633,7 +8649,8 @@ const Inventaires = (() => {
             el('th', { scope: 'row' }, l.nom, el('small', { classe: 'inv-trace', texte: l.emplacements === 1 ? l.ou : `${l.emplacements} emplacements` })),
             el('td', { texte: l.aTheorique ? String(l.theorique) : '—' }),
             el('td', {}, texteDates(l), l.pe.texte ? el('small', { classe: 'inv-echeance', texte: ` ${l.pe.texte}` }) : null,
-              l.enArriere ? el('small', { classe: 'inv-lots-alerte', texte: `⚠ Plus proche que dans les inventaires (${afficherDate(l.inv)}) : à sortir en premier` }) : null)))))));
+              l.enArriere ? el('small', { classe: 'inv-lots-alerte', texte: `⚠ Plus proche que dans les inventaires (${afficherDate(l.inv)}) : à sortir en premier` }) : null,
+              l.enArriere ? listeInversion(l.cle, l.prochaine) : null)))))));
   }
 
   // ---------- Péremptions (menu > Péremptions) ----------

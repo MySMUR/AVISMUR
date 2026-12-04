@@ -1356,6 +1356,8 @@ body.connecte.parc-ouvert .feuille { max-width: 108rem; }
 .inv-lots-resume { font-size: 0.9rem; }
 .inv-lots-alerte { margin: 0; font-weight: 600; color: var(--erreur); display: block; }
 .inv-lots-alerte[hidden] { display: none; }
+.inv-lots-alerte .inv-inversion-titre { display: block; margin-top: .4rem; }
+.inv-inversion { margin: .2rem 0 0; padding-left: 1.1rem; font-weight: 400; color: inherit; }
 .inv-lots-ecart.insuffisant { color: var(--erreur); font-weight: 600; }
 .inv-lots-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .inv-lot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
