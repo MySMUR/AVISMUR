@@ -3873,6 +3873,45 @@ const Inventaires = (() => {
       Scannette.focusChamp(voile);
     });
   }
+  /**
+   * Douchette utilisée DIRECTEMENT dans un champ de date : une rafale de touches commençant comme un code GS1 est
+   * retenue (le champ ne la reçoit pas), puis remplacée par la date de péremption du Data Matrix.
+   */
+  function suivreDouchetteDansLesDates() {
+    let s = null;
+    const finir = () => {
+      const x = s;
+      s = null;
+      if (!x) return;
+      clearTimeout(x.minuterie);
+      if (!x.scan) return;
+      const emettre = (type) => x.champ.dispatchEvent(new Event(type, { bubbles: true }));
+      // Trop court pour un Data Matrix : c'était une frappe très rapide, on la rend au champ.
+      if (x.texte.length < 16) { x.champ.value = x.avant + x.texte; emettre('input'); return; }
+      const iso = dateDouchette(x.texte);
+      x.champ.value = iso ? afficherDate(iso) : x.avant;
+      if (!iso) { x.champ.setCustomValidity('Aucune date de péremption dans ce code.'); x.champ.reportValidity(); return; }
+      emettre(x.champ.classList.contains('inv-lot-lue') ? 'input' : 'change');
+    };
+    document.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (!t || !t.classList || !t.classList.contains('inv-date')) return;
+      const separateur = e.ctrlKey && (e.code === 'BracketRight' || e.key === ']');
+      const maintenant = e.timeStamp;
+      if (s && (s.champ !== t || maintenant - s.dernier > (s.scan ? 300 : 80))) finir();
+      if (s && s.scan && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); e.stopPropagation(); finir(); return; }
+      if (!separateur && (e.key.length !== 1 || e.ctrlKey || e.metaKey)) return;
+      t.setCustomValidity('');
+      if (!s) s = { champ: t, avant: t.value, texte: '', scan: false };
+      s.dernier = maintenant;
+      s.texte += separateur ? '\x1d' : e.key;
+      // Début d'un code : « 01… » (aussi tapé « à&… » en clavier américain), « ]d2 » ou « (01) ».
+      if (!s.scan && s.texte.length >= 3 && /^(0[12]\d|à[&é].|\]d2|\((0[12]|17))/.test(s.texte)) s.scan = true;
+      if (s.scan || separateur) e.preventDefault();
+      clearTimeout(s.minuterie);
+      if (s.scan) s.minuterie = setTimeout(finir, 300);
+    }, true);
+  }
   const iconeDataMatrix = () => icone('M4 4v16h16', 'M4 4h2M10 4h2M16 4h2M20 8v2M20 14v2', 'M8 8h3v3H8z', 'M13 13h3v3h-3z', 'M14 8h2M8 15h2');
   /**
    * Lecture d'une date par l'appareil photo (texte ou Data Matrix) ou, sur ordinateur, à la douchette : bouton, repli photo et fenêtre de validation.
@@ -9942,6 +9981,7 @@ const Inventaires = (() => {
       if (!edition && !document.body.classList.contains('fenetre-ouverte') && !document.querySelector('.inv-scan-voile')) rendre({ garderPosition: true });
     });
     // Les liens internes passent par aller() (voir la pile ci-dessus).
+    suivreDouchetteDansLesDates();
     // Champs de péremption : le « / » s'ajoute tout seul après les deux chiffres du mois (ou du jour).
     zone.addEventListener('input', (e) => {
       const t = e.target;
