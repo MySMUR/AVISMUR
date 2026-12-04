@@ -3718,22 +3718,19 @@ const Inventaires = (() => {
       const touche = (e) => { if (e.key === 'Escape') fin(''); };
       // Lumière de la caméra (lampe torche) : proposée si le téléphone le permet, conseillée quand l'image est sombre.
       let lumiere = false;
-      const boutonLumiere = el('button', { type: 'button', classe: 'cfg-bouton inv-scan-lumiere', hidden: true, 'aria-pressed': 'false', texte: '💡 Allumer la lumière',
+      const boutonLumiere = el('button', { type: 'button', classe: 'cfg-bouton inv-scan-lumiere', 'aria-pressed': 'false', texte: '💡 Allumer la lumière',
         surclick: async () => {
           const piste = flux && flux.getVideoTracks()[0];
           if (!piste) return;
           try {
+            // Vérifié au toucher : à l'ouverture, certaines caméras n'annoncent pas encore leur lampe.
+            if (piste.getCapabilities && !piste.getCapabilities().torch) throw new Error('pas de lampe');
             await piste.applyConstraints({ advanced: [{ torch: !lumiere }] });
             lumiere = !lumiere;
             boutonLumiere.textContent = lumiere ? '💡 Éteindre la lumière' : '💡 Allumer la lumière';
             boutonLumiere.setAttribute('aria-pressed', String(lumiere));
-          } catch (e) { boutonLumiere.hidden = true; }
+          } catch (e) { boutonLumiere.disabled = true; boutonLumiere.textContent = 'Lumière non disponible sur ce téléphone'; }
         } });
-      const proposerLumiere = (f) => {
-        const piste = f.getVideoTracks()[0];
-        const capacites = piste && piste.getCapabilities ? piste.getCapabilities() : {};
-        boutonLumiere.hidden = !capacites.torch;
-      };
       const sombre = (toile) => {
         const g = toile.getContext('2d');
         const px = g.getImageData(0, 0, toile.width, toile.height).data;
@@ -3760,7 +3757,6 @@ const Inventaires = (() => {
         try { flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false }); } catch (e) { fin(null); return; }
         if (fini) { flux.getTracks().forEach((t) => t.stop()); return; }
         video.srcObject = flux;
-        proposerLumiere(flux);
         etat.textContent = 'Préparation de la lecture…';
         const consigne = 'Placez la date de péremption ou le Data Matrix au centre du cadre : lecture automatique.';
         etat.textContent = 'Visez le Data Matrix… (lecture du texte en préparation)';
@@ -3793,7 +3789,7 @@ const Inventaires = (() => {
               if (vues[iso] >= 2) { fin(iso); return; }
               etat.textContent = `Date détectée : ${afficherDate(iso)}… vérification`;
             } else if (!fini) {
-              etat.textContent = !lumiere && !boutonLumiere.hidden && sombre(toile)
+              etat.textContent = !lumiere && sombre(toile)
                 ? 'Image sombre : touchez « Allumer la lumière ».'
                 : consigne;
             }
