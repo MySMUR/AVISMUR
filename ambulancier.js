@@ -323,8 +323,8 @@ const Ambulancier = (() => {
     const ligne = el('div', { classe: 'ligne-km' }, champ);
     // Lecture du compteur par la caméra.
     if (Compteur.disponible()) {
-      const photo = el('button', { type: 'button', classe: 'bouton-photo', 'aria-label': 'Lire le compteur avec la caméra' },
-        el('span', { 'aria-hidden': 'true', texte: '📷' }), el('span', { texte: 'Lire le compteur' }));
+      const photo = el('button', { type: 'button', classe: 'bouton-photo bouton-photo-icone', 'aria-label': 'Lire le compteur avec la caméra', title: 'Lire le compteur' },
+        el('span', { 'aria-hidden': 'true', texte: '📷' }));
       photo.addEventListener('click', async () => {
         const valeur = await Compteur.lire({ precedent: precedent ? precedent.km : null });
         if (valeur) {

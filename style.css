@@ -697,6 +697,7 @@ body.connecte .envoi {
   padding: 0 0.9rem; font-weight: 700; color: var(--bleu);
   background: var(--ciel); border: 2px solid var(--bleu); border-radius: var(--rayon);
 }
+.bouton-photo-icone { justify-content: center; min-width: 3rem; min-height: 3rem; padding: 0 0.6rem; font-size: 1.4rem; }
 .note-reprise { margin-top: 0.4rem !important; font-size: 0.9rem; color: var(--gris); }
 
 body.camera-ouverte { overflow: hidden; }

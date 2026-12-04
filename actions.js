@@ -276,7 +276,7 @@ const Actions = (() => {
       surinput: (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 7); saisie.km = e.target.value; } });
     const ligneKm = el('div', { classe: 'ligne-km' }, km);
     if (Compteur.disponible()) {
-      ligneKm.append(el('button', { type: 'button', classe: 'bouton-photo', texte: '📷 Lire le compteur', surclick: async () => {
+      ligneKm.append(el('button', { type: 'button', classe: 'bouton-photo bouton-photo-icone', texte: '📷', 'aria-label': 'Lire le compteur avec la caméra', title: 'Lire le compteur', surclick: async () => {
         const lu = await Compteur.lire({ precedent });
         if (lu) { km.value = String(lu); saisie.km = km.value; }
       } }));
