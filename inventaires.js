@@ -3942,11 +3942,16 @@ const Inventaires = (() => {
       enregistrer();
       return true;
     };
-    const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}` });
+    // Pas de bouton « Ajouter » : la date part dès qu'elle est complète (MM/AAAA ou JJ/MM/AAAA) ; les saisies courtes
+    // (« 0327 », « 150327 ») pourraient encore continuer : elles partent avec la touche du clavier ou en quittant le champ.
+    const ajouterSaisie = () => { if (champ.value.trim() && ajouterDate(champ.value)) champ.value = ''; };
+    const dateComplete = (saisie) => { const n = saisie.replace(/\D/g, ''); return (n.length === 8 || (n.length === 6 && n.slice(2, 4) === '20')) && Boolean(analyserDate(n)); };
+    const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}`,
+      surinput: (e) => { if (!(e.inputType || '').startsWith('delete') && dateComplete(champ.value)) ajouterSaisie(); },
+      surchange: ajouterSaisie });
     const lecture = lecteurDate(a, { appliquer: ajouterDate, signaler: (t) => { message.textContent = t; } });
-    const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
-      champ, lecture.bouton,
-      el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), lecture.photo);
+    const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); ajouterSaisie(); } },
+      champ, lecture.bouton, lecture.photo);
     const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
     dessiner();
     resume();
