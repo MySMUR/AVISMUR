@@ -3610,19 +3610,63 @@ const Inventaires = (() => {
     if (!candidates.length) return '';
     return candidates.sort((x, y) => y.points - x.points || finDate(y.iso) - finDate(x.iso))[0].iso;
   }
-  /** Date de péremption lue dans un code-barres GS1 (DataMatrix des médicaments et dispositifs) visible sur l'image, '' sinon. */
-  async function dateCodeBarres(source) {
-    if (!('BarcodeDetector' in window)) return '';
+  /** Lecteur du téléphone, seulement s'il sait lire les Data Matrix (Chrome Android) ; sinon null. */
+  async function detecteurNatif() {
+    if (detecteurNatif.det !== undefined) return detecteurNatif.det;
+    let det = null;
     try {
-      if (!dateCodeBarres.det) {
-        const formats = BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : [];
-        dateCodeBarres.det = formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
+      if ('BarcodeDetector' in window && BarcodeDetector.getSupportedFormats) {
+        const formats = await BarcodeDetector.getSupportedFormats();
+        if (formats.includes('data_matrix')) det = new BarcodeDetector({ formats });
       }
-      for (const code of await dateCodeBarres.det.detect(source)) {
-        const iso = dateGs1(code.rawValue);
+    } catch (e) { det = null; }
+    detecteurNatif.det = det;
+    return det;
+  }
+  /** Lecteur Data Matrix embarqué (lib/zxing, hors ligne), pour les téléphones sans lecteur intégré. */
+  function chargerZxing() {
+    if (!chargerZxing.attente) {
+      chargerZxing.attente = new Promise((ok, ko) => {
+        const sc = document.createElement('script');
+        sc.src = 'lib/zxing.min.js?v=1';
+        sc.onload = ok;
+        sc.onerror = () => { chargerZxing.attente = null; sc.remove(); ko(new Error('lecteur Data Matrix indisponible')); };
+        document.head.append(sc);
+      });
+    }
+    return chargerZxing.attente;
+  }
+  /** Le lecteur embarqué cherche le code au CENTRE de l'image : on essaie plusieurs recadrages centrés. */
+  async function textesDataMatrix(source) {
+    await chargerZxing();
+    const l = source.videoWidth || source.width, h = source.videoHeight || source.height;
+    if (!l || !h) return [];
+    const toile = document.createElement('canvas');
+    const g = toile.getContext('2d', { willReadFrequently: true });
+    for (const part of [0.35, 0.6, 0.9]) {
+      const cote = Math.round(Math.min(l, h) * part);
+      toile.width = toile.height = Math.min(cote, 800);
+      g.drawImage(source, (l - cote) / 2, (h - cote) / 2, cote, cote, 0, 0, toile.width, toile.height);
+      const px = g.getImageData(0, 0, toile.width, toile.height).data;
+      const gris = new Uint8ClampedArray(toile.width * toile.height);
+      for (let k = 0; k < gris.length; k += 1) gris[k] = (px[4 * k] * 3 + px[4 * k + 1] * 6 + px[4 * k + 2]) / 10;
+      try {
+        const image = new window.ZXing.BinaryBitmap(new window.ZXing.HybridBinarizer(new window.ZXing.RGBLuminanceSource(gris, toile.width, toile.height)));
+        return [new window.ZXing.DataMatrixReader().decode(image).getText()];
+      } catch (e) { /* pas de code dans ce recadrage */ }
+    }
+    return [];
+  }
+  /** Date de péremption lue dans un code GS1 (Data Matrix des médicaments et dispositifs) visible sur l'image, '' sinon. */
+  async function dateCodeBarres(source) {
+    try {
+      const natif = await detecteurNatif();
+      const textes = natif ? (await natif.detect(source)).map((c) => c.rawValue) : await textesDataMatrix(source);
+      for (const t of textes) {
+        const iso = dateGs1(t);
         if (iso) return iso;
       }
-    } catch (e) { /* format non pris en charge */ }
+    } catch (e) { /* image pas exploitable */ }
     return '';
   }
   /** Moteur de reconnaissance de texte (chargé à la demande depuis lib/ocr, utilisable hors ligne une fois en cache). */
@@ -3706,7 +3750,7 @@ const Inventaires = (() => {
         voile.remove();
         ok(valeur);
       };
-      const voile = el('div', { classe: 'inv-scan-voile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Lecture de la date de péremption' },
+      const voile = el('div', { classe: 'inv-scan-voile', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Lecture de la date de péremption ou du Data Matrix' },
         el('div', { classe: 'inv-scan-cadre-video' }, video, el('div', { classe: 'inv-scan-cadre', 'aria-hidden': 'true' })), etat,
         el('div', { classe: 'inv-lot-proposition-actions' }, boutonLumiere,
           el('button', { type: 'button', classe: 'cfg-bouton inv-scan-fermer', texte: 'Fermer', surclick: () => fin('') })));
@@ -3718,14 +3762,19 @@ const Inventaires = (() => {
         video.srcObject = flux;
         proposerLumiere(flux);
         etat.textContent = 'Préparation de la lecture…';
-        try { moteur = await moteurOcr(); } catch (e) { fin(null); return; }
-        if (fini) { moteur.terminate(); return; }
-        etat.textContent = 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+        const consigne = 'Placez la date de péremption ou le Data Matrix au centre du cadre : lecture automatique.';
+        etat.textContent = 'Visez le Data Matrix… (lecture du texte en préparation)';
+        moteurOcr().then((m) => {
+          if (fini) { m.terminate(); return; }
+          moteur = m;
+          etat.textContent = consigne;
+        }).catch(() => { if (!fini) etat.textContent = 'Lecture du texte indisponible : visez le Data Matrix, ou fermez et écrivez la date.'; });
         while (!fini) {
           if (video.readyState < 2 || !video.videoWidth) { await new Promise((r) => setTimeout(r, 200)); continue; }
           try {
             const parCode = await dateCodeBarres(video);
             if (parCode && !fini) { fin(parCode); return; }
+            if (!moteur || fini) { await new Promise((r) => setTimeout(r, 250)); continue; }
             // Seule la bande du cadre est lue, agrandie : plus rapide et plus fiable que l'image entière.
             const lv = video.videoWidth, hv = video.videoHeight;
             const lc = Math.round(lv * 0.9), hc = Math.round(hv * 0.4);
@@ -3746,7 +3795,7 @@ const Inventaires = (() => {
             } else if (!fini) {
               etat.textContent = !lumiere && !boutonLumiere.hidden && sombre(toile)
                 ? 'Image sombre : touchez « Allumer la lumière ».'
-                : 'Placez la date de péremption dans le cadre : elle est lue toute seule.';
+                : consigne;
             }
           } catch (e) { /* image pas encore exploitable */ }
         }
@@ -3755,6 +3804,91 @@ const Inventaires = (() => {
   }
   const iconePoubelle = () => icone('M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v6', 'M14 11v6');
 
+  /**
+   * Lecture d'une date par l'appareil photo (texte ou Data Matrix) : bouton, repli photo et fenêtre de validation.
+   * `appliquer(saisie, suite)` enregistre la date validée (`suite` : lue après « Valider et continuer ») ; `signaler(texte)` informe.
+   */
+  function lecteurDate(a, { appliquer, signaler }) {
+    let suite = false;
+    /** Ouvre la caméra en direct ; repli sur l'appareil photo classique si le direct est impossible. */
+    const lancer = async () => {
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photo.click(); return; }
+      const iso = await lireDateEnDirect();
+      if (iso === null) { signaler('Lecture en direct indisponible : prenez la date en photo.'); photo.click(); return; }
+      if (iso) proposer(iso);
+    };
+    /**
+     * Fenêtre « date lue » : la date trouvée est proposée dans un champ modifiable.
+     * Annuler : rien n'est pris. Valider : la date est enregistrée. Valider et continuer : enregistrée, puis l'appareil photo se rouvre.
+     */
+    const proposer = (iso) => {
+      const saisie = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-lue', valeur: iso ? afficherDate(iso) : '',
+        'aria-label': `Date de péremption de ${nomArticle(a)}` });
+      const echeance = el('small', { classe: 'inv-echeance' });
+      const erreur = el('p', { classe: 'inv-lots-message', role: 'alert' });
+      const maj = () => { const d = analyserDate(saisie.value); echeance.textContent = d ? etatPeremption(d).texte : ''; };
+      const touche = (e) => { if (e.key === 'Escape') fermer(); };
+      const fermer = () => { document.removeEventListener('keydown', touche); voile.remove(); };
+      const enregistrerLue = () => {
+        if (!analyserDate(saisie.value)) { erreur.textContent = 'Date non reconnue : écrivez par exemple 03/2027.'; saisie.focus(); return false; }
+        appliquer(saisie.value, suite);
+        fermer();
+        return true;
+      };
+      const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Date de péremption lue' },
+        el('div', { classe: 'inv-lot-fenetre-corps' },
+          el('h2', { texte: nomArticle(a) }),
+          el('p', { texte: iso ? 'Date de péremption lue. Corrigez-la si besoin :' : 'Aucune date de péremption lue. Écrivez-la, ou annulez et photographiez à nouveau :' }),
+          el('div', { classe: 'inv-lot-ajout' }, saisie, echeance), erreur,
+          el('div', { classe: 'inv-lot-proposition-actions' },
+            el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Annuler', surclick: fermer }),
+            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: enregistrerLue }),
+            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider et continuer', surclick: () => { if (enregistrerLue()) { suite = true; lancer(); } } }))));
+      document.body.append(voile);
+      document.addEventListener('keydown', touche);
+      maj();
+      saisie.focus();
+    };
+    const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
+      surchange: async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        signaler('Lecture de la date en cours…');
+        try {
+          const iso = (await dateCodeBarres(await createImageBitmap(f))) || dateDansTexte(await lireTexteImage(f));
+          signaler('');
+          proposer(iso);
+        } catch (err) { signaler(navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'); }
+      } });
+    const bouton = el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': `Lire la date de péremption de ${nomArticle(a)} : photo ou Data Matrix`, title: 'Lire la date : photo ou Data Matrix',
+      surclick: () => { suite = false; lancer(); } }, iconeAppareil());
+    return { bouton, photo };
+  }
+  /**
+   * Champ de date unique d'un inventaire, complété par la lecture photo / Data Matrix. La date lue passe par le même
+   * chemin que la saisie (« change »). Après « Valider et continuer » (plusieurs exemplaires), la plus proche est gardée.
+   */
+  function lectureChamp(c, a, champ) {
+    const cle = `${c.id}/${a.id}`;
+    champ.dataset.cle = cle;
+    // La page a pu être redessinée pendant la lecture : on vise alors le nouveau champ.
+    const actuel = () => (champ.isConnected ? champ : (zone.querySelector(`input[data-cle="${cle}"]`) || champ));
+    const message = el('p', { classe: 'inv-lots-message inv-lecture-message', role: 'status' });
+    const { bouton, photo } = lecteurDate(a, {
+      appliquer: (saisie, suite) => {
+        const cible = actuel();
+        const iso = analyserDate(saisie);
+        const avant = analyserDate(cible.value);
+        if (suite && avant && finDate(iso) >= finDate(avant)) { message.textContent = `Date la plus proche conservée : ${afficherDate(avant)}.`; return; }
+        cible.value = afficherDate(iso);
+        cible.dispatchEvent(new Event('change'));
+        message.textContent = `Date ${afficherDate(iso)} notée.`;
+      },
+      signaler: (t) => { message.textContent = t; },
+    });
+    return [champ, bouton, photo, message];
+  }
   /**
    * Éditeur des dates de péremption d'une référence : un champ d'ajout en haut (saisie ou lecture par l'appareil photo),
    * puis la liste triée, sans doublon, chaque date avec sa poubelle. Chaque changement est enregistré tout de suite.
@@ -3803,64 +3937,11 @@ const Inventaires = (() => {
       enregistrer();
       return true;
     };
-    /** Ouvre la caméra en direct ; repli sur l'appareil photo classique si le direct est impossible. */
-    const lancerLecture = async () => {
-      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photo.click(); return; }
-      const iso = await lireDateEnDirect();
-      if (iso === null) { message.textContent = 'Lecture en direct indisponible : prenez la date en photo.'; photo.click(); return; }
-      if (iso) proposer(iso);
-    };
-    /**
-     * Fenêtre « date lue » : la date trouvée par l'appareil photo est proposée dans un champ modifiable.
-     * Annuler : rien n'est pris. Valider : la date est enregistrée. Valider et continuer : enregistrée, puis l'appareil photo se rouvre.
-     */
-    const proposer = (iso) => {
-      const saisie = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-lue', valeur: iso ? afficherDate(iso) : '',
-        'aria-label': `Date de péremption de ${nomArticle(a)}` });
-      const echeance = el('small', { classe: 'inv-echeance' });
-      const erreur = el('p', { classe: 'inv-lots-message', role: 'alert' });
-      const maj = () => { const d = analyserDate(saisie.value); echeance.textContent = d ? etatPeremption(d).texte : ''; };
-      const touche = (e) => { if (e.key === 'Escape') fermer(); };
-      const fermer = () => { document.removeEventListener('keydown', touche); voile.remove(); };
-      const enregistrerLue = () => {
-        if (!analyserDate(saisie.value)) { erreur.textContent = 'Date non reconnue : écrivez par exemple 03/2027.'; saisie.focus(); return false; }
-        ajouterDate(saisie.value);
-        fermer();
-        return true;
-      };
-      saisie.addEventListener('input', () => { erreur.textContent = ''; maj(); });
-      saisie.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enregistrerLue(); } });
-      const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Date de péremption lue' },
-        el('div', { classe: 'inv-lot-fenetre-corps' },
-          el('h2', { texte: nomArticle(a) }),
-          el('p', { texte: iso ? 'Date de péremption lue. Corrigez-la si besoin :' : 'Aucune date de péremption lue. Écrivez-la, ou annulez et photographiez à nouveau :' }),
-          el('div', { classe: 'inv-lot-ajout' }, saisie, echeance), erreur,
-          el('div', { classe: 'inv-lot-proposition-actions' },
-            el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Annuler', surclick: fermer }),
-            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider', surclick: enregistrerLue }),
-            el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Valider et continuer', surclick: () => { if (enregistrerLue()) lancerLecture(); } }))));
-      document.body.append(voile);
-      document.addEventListener('keydown', touche);
-      maj();
-      saisie.focus();
-    };
     const champ = el('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date inv-lot-nouvelle', 'aria-label': `Nouvelle date de péremption de ${nomArticle(a)}` });
-    const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
-      surchange: async (e) => {
-        const f = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!f) return;
-        message.textContent = 'Lecture de la date en cours…';
-        try {
-          const iso = (await dateCodeBarres(await createImageBitmap(f))) || dateDansTexte(await lireTexteImage(f));
-          message.textContent = '';
-          proposer(iso);
-        } catch (err) { message.textContent = navigator.onLine ? 'Lecture impossible : écrivez la date.' : 'Lecture indisponible hors ligne la première fois : écrivez la date.'; }
-      } });
+    const lecture = lecteurDate(a, { appliquer: ajouterDate, signaler: (t) => { message.textContent = t; } });
     const formulaire = el('form', { classe: 'inv-lot-ajout', sursubmit: (e) => { e.preventDefault(); if (ajouterDate(champ.value)) champ.value = ''; champ.focus(); } },
-      champ,
-      el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-lot-photo', 'aria-label': 'Lire la date avec l\'appareil photo', title: 'Lire la date avec l\'appareil photo', surclick: lancerLecture }, iconeAppareil()),
-      el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), photo);
+      champ, lecture.bouton,
+      el('button', { type: 'submit', classe: 'cfg-bouton', texte: 'Ajouter' }), lecture.photo);
     const boite = el('div', { classe: 'inv-peremption inv-lots' }, formulaire, message, el('div', { classe: 'inv-lots-resume' }, info), alerte, liste);
     dessiner();
     resume();
@@ -4071,7 +4152,7 @@ const Inventaires = (() => {
         }
         li.append(el('div', { classe: 'inv-peremption' },
           el('label', { for: champ, texte: 'Pér.' }),
-          el('input', {
+          ...lectureChamp(c, a, el('input', {
             id: champ, inputmode: 'numeric', autocomplete: 'off', placeholder: 'MM/AAAA', classe: 'inv-date',
             valeur: afficherDate(dateCourante(c, a, b)),
             surchange: (e) => {
@@ -4081,7 +4162,7 @@ const Inventaires = (() => {
               montrer();
               modifie();
             },
-          }), echeance));
+          })), echeance));
         montrer();
       }
       liste.append(li);
@@ -8700,7 +8781,7 @@ const Inventaires = (() => {
           const n = etatPeremption(iso);
           maj(n.niveau, n.texte);
         } });
-      li.append(el('div', { classe: 'inv-peremption inv-perem-saisie' }, el('span', { texte: 'Pér. ' }), champ, echeance));
+      li.append(el('div', { classe: 'inv-peremption inv-perem-saisie' }, el('span', { texte: 'Pér. ' }), ...lectureChamp(c, a, champ), echeance));
     }
     return li;
   }
@@ -8839,7 +8920,7 @@ const Inventaires = (() => {
               echeance.textContent = n.texte ? ` ${n.texte}` : '';
               li.className = n.niveau;
             } });
-          li.append(el('div', { classe: 'inv-peremption' }, el('span', { texte: 'Pér. ' }), champ, echeance));
+          li.append(el('div', { classe: 'inv-peremption' }, el('span', { texte: 'Pér. ' }), ...lectureChamp(c, a, champ), echeance));
           const note = noteCommentaire(a);
           if (note) li.append(note);
           return li;
