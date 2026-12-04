@@ -235,7 +235,7 @@ function afficherApplication(infos) {
   // l'administration est réservée aux administrateurs (le suivi du matériel suit les droits : majMenuAdmin).
   $('rubrique-vehicules').hidden = !accesVehicules();
   $('rubrique-inventaires').hidden = !accesInventaires();
-  $('lien-stupefiants').hidden = estEtudiant(); // jamais pour les étudiants IADE
+  $('lien-stupefiants').hidden = estEtudiant() || !horsAmbulancier(); // ni étudiants IADE, ni ambulanciers
   majMenuAdmin();
   // Arrivée par un QR code ou une puce NFC (« …/#inv=<id> ») : on ouvre directement l'inventaire.
   // Arrivée par une notification (« …/#info=<id> ») : le mur, sur l'information concernée.
@@ -750,7 +750,7 @@ const VUES_VEHICULES = {
 };
 
 // Profils « comme un IADE » : inventaires et suivi du matériel, pas de check-list véhicules.
-// L'étudiant IADE n'a pas accès aux stupéfiants (estEtudiant), pas plus que l'ambulancier (accesInventaires).
+// L'étudiant IADE n'a pas accès aux stupéfiants (estEtudiant), pas plus que l'ambulancier (horsAmbulancier).
 const PROFILS_IADE = ['iade', 'etudiant-iade', 'medecin', 'interne'];
 const profilIade = () => PROFILS_IADE.includes(roleCourant);
 const estEtudiant = () => roleCourant === 'etudiant-iade';
@@ -778,13 +778,16 @@ function majMenuAdmin() {
   });
   $('rubrique-admin').hidden = !visibles;
   // Rubrique Suivi du matériel : comme ses vues (vueAutorisee), pour les non-ambulanciers ou avec le droit MATERIEL.
-  $('rubrique-materiel').hidden = !(accesInventaires() || aDroit('MATERIEL'));
+  $('rubrique-materiel').hidden = !(horsAmbulancier() || aDroit('MATERIEL'));
 }
 // Vues d'administration et droit(s) nécessaire(s).
 const DROITS_VUES = {
   audience: ['AUDIENCE'], configuration: ['VEHICULES'], utilisateurs: ['UTILISATEURS', 'ETUDIANTS', 'GRANT'], 'types-infos': ['COMMUNICATION'], 'gestion-inventaires': ['INVENTAIRES'],
 };
-const accesInventaires = () => roleCourant !== 'ambulancier';
+// Check-lists des inventaires (IADE) : ouvertes à tous les profils, ambulanciers compris.
+const accesInventaires = () => true;
+// Stupéfiants, suivi du matériel et matériel de prêt : pas les ambulanciers (sauf droit MATERIEL).
+const horsAmbulancier = () => roleCourant !== 'ambulancier';
 
 /** Vue correspondant au lien « #inv… » de l'adresse. */
 // En gestion des inventaires (administration), naviguer d'un inventaire à l'autre reste en gestion.
@@ -798,12 +801,12 @@ const vueDuLien = () => (/^#inv-perem-/.test(location.hash) ? 'peremptions' : lo
 
 function vueAutorisee(vue) {
   if (VUES_VEHICULES[vue] && !accesVehicules()) return 'aujourdhui';
-  if (vue === 'base-articles' && !accesInventaires() && !aDroit('ARTICLES')) return 'aujourdhui';
-  if ((vue === 'suivi-materiel' || vue === 'materiel-prets' || vue === 'materiel-monnal' || vue === 'materiel-glycemie') && !accesInventaires() && !aDroit('MATERIEL')) return 'aujourdhui';
+  if (vue === 'base-articles' && !horsAmbulancier() && !aDroit('ARTICLES')) return 'aujourdhui';
+  if ((vue === 'suivi-materiel' || vue === 'materiel-prets' || vue === 'materiel-monnal' || vue === 'materiel-glycemie') && !horsAmbulancier() && !aDroit('MATERIEL')) return 'aujourdhui';
   if (vue === 'inventaires' && !accesInventaires()) return 'aujourdhui';
   if (vue === 'fiche-regulation' && !accesVehicules()) return 'aujourdhui';
   if (vue === 'fluides' && estEtudiant()) return 'accueil';
-  if (vue === 'stupefiants' && (!accesInventaires() || estEtudiant())) return 'accueil'; // ni ambulanciers, ni étudiants
+  if (vue === 'stupefiants' && (!horsAmbulancier() || estEtudiant())) return 'accueil'; // ni ambulanciers, ni étudiants
   if (DROITS_VUES[vue] && !aUnDroit(...DROITS_VUES[vue])) return 'accueil';
   return vue;
 }
@@ -1092,7 +1095,7 @@ Materiel.demarrer({
   appeler, mettreEnFile, retirerDeFile, lireFile: () => fileAttente.lire(), estAdmin: () => aDroit('MATERIEL'), peutControler: () => !estEtudiant(),
   estIade: () => profilIade(), agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',
   // Matériel de prêt : tous ceux qui ont accès au suivi du matériel, sauf les étudiants (comme MaterielPrets.gs).
-  peutPreter: () => aDroit('MATERIEL') || (accesInventaires() && !estEtudiant()),
+  peutPreter: () => aDroit('MATERIEL') || (horsAmbulancier() && !estEtudiant()),
   ouvrirVue: (vue) => ouvrirVue(vue),
 });
 
@@ -1290,7 +1293,7 @@ Synchro.demarrer({
     inventaires: { zones: ['zone-inventaires'], gereSaisie: true, rafraichir: () => Inventaires.synchroniser() },
     peremptions: { zones: ['zone-inventaires'], gereSaisie: true, rafraichir: () => Inventaires.synchroniser() },
     infos: { zones: ['zone-infos'], gereSaisie: true, rafraichir: () => Infos.actualiserCompteur() },
-    materiel: { zones: ['zone-materiel'], rafraichir: () => (accesInventaires() || aDroit('MATERIEL') ? Materiel.actualiser() : null) },
+    materiel: { zones: ['zone-materiel'], rafraichir: () => (horsAmbulancier() || aDroit('MATERIEL') ? Materiel.actualiser() : null) },
     regulation: { zones: ['zone-regulation'], rafraichir: () => (accesVehicules() ? Regulation.actualiser() : null) },
     fluides: { zones: ['zone-fluides'], seulementAffiche: true, rafraichir: () => Fluides.actualiser() },
     stupefiants: { zones: ['zone-stupefiants'], seulementAffiche: true, rafraichir: () => Stupefiants.actualiser() },

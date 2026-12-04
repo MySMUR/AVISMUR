@@ -725,7 +725,7 @@ const Infos = (() => {
     // Liens vers les fonctionnalités connexes (règle du README : accès sans passer par le menu).
     const liens = [];
     if (App.accesVehicules ? App.accesVehicules() : App.role() !== 'iade') liens.push(['Check-list des véhicules', 'checklist-ambulancier']);
-    if (App.role() !== 'ambulancier') liens.push(['Check-list des inventaires', 'inventaires']);
+    liens.push(['Check-list des inventaires', 'inventaires']);
     if (App.aDroit('COMMUNICATION')) liens.push(['Gérer les types d\'informations', 'types-infos']);
     return el('nav', { classe: 'mur-liens', 'aria-label': 'Accès rapides' },
       liens.map(([texte, v]) => el('button', { type: 'button', classe: 'lien', texte: `${texte} →`, surclick: () => App.ouvrirVue(v) })));
