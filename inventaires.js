@@ -1443,11 +1443,16 @@ const Inventaires = (() => {
     for (const id of presentes) if (!utiles.has(id)) await Photos.supprimer(id);
   }
 
+  let dejaRecu = false; // première réception faite : la page est toujours redessinée à ce moment-là
+  /** Ce que l'écran montre des données : sert à savoir si une synchronisation a changé quelque chose. */
+  const empreinte = () => JSON.stringify([new Date().toDateString(), structure, etat]);
+
   async function synchroniser() {
     if (!App || !zone) return;
     if (synchro.enCours) { synchro.encore = true; return; }
     synchro.enCours = true;
     clearTimeout(minuterieEnvoi);
+    const avant = empreinte();
     let recu = false;
     try {
       const aEnvoyer = enAttente();
@@ -1474,7 +1479,10 @@ const Inventaires = (() => {
     const saisie = zone.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     // Un inventaire modifié ailleurs est redessiné même pendant une saisie : l'écran doit montrer
     // (et modifier) la version à jour.
-    if (recu && (changeDistant || !saisie) && !placement) rendre({ garderPosition: true });
+    // Rien de nouveau : on ne redessine pas, l'agent n'est pas dérangé pendant son inventaire.
+    const nouveautes = !dejaRecu || empreinte() !== avant;
+    if (recu) dejaRecu = true;
+    if (recu && nouveautes && (changeDistant || !saisie) && !placement) rendre({ garderPosition: true });
     changeDistant = false;
     if (synchro.encore) { synchro.encore = false; synchroniser(); return; }
     if (recu) prechargerPhotos();
@@ -3859,6 +3867,16 @@ const Inventaires = (() => {
     return boite;
   }
 
+  // Section dépliée de chaque inventaire : gardée quand la page est redessinée (synchro) ou rechargée (mise à jour).
+  const CLE_SECTIONS = 'avismur_sections_ouvertes';
+  const sectionsOuvertes = (() => {
+    try { return new Map(JSON.parse(sessionStorage.getItem(CLE_SECTIONS)) || []); } catch (e) { return new Map(); }
+  })();
+  function retenirSection(contenantId, sectionId) {
+    sectionsOuvertes.set(contenantId, sectionId);
+    try { sessionStorage.setItem(CLE_SECTIONS, JSON.stringify([...sectionsOuvertes])); } catch (e) { /* stockage indisponible */ }
+  }
+
   function blocVerification(c) {
     const articles = aCocher(c);
     if (!articles.length) return null;
@@ -3893,6 +3911,7 @@ const Inventaires = (() => {
     let sectionOuverte = '';
     const ouvrirSection = (id) => {
       sectionOuverte = id;
+      retenirSection(c.id, id);
       let courante = '';
       [...liste.children].forEach((li) => {
         if (li.dataset.section && li.classList.contains('inv-separation')) courante = li.dataset.section;
@@ -3922,7 +3941,7 @@ const Inventaires = (() => {
         return;
       }
       if (a.separateur) {
-        const g = { membres: [], id: `sec-${rang}` };
+        const g = { membres: [], id: `sec-${a.id || rang}` };
         let i = c.articles.indexOf(a) + 1;
         while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !estFacultatif(c.articles[i])) g.membres.push(c.articles[i]); i++; }
         // Case de la séparation : coche / décoche toute la section (état partiel affiché).
@@ -4082,7 +4101,7 @@ const Inventaires = (() => {
     const liInvalide = invalide && liste.querySelector(`li[data-article="${invalide.id}"]`);
     let secInvalide = '';
     if (liInvalide) for (let li = liInvalide.previousElementSibling; li; li = li.previousElementSibling) { if (li.classList.contains('inv-separation') && li.dataset.section) { secInvalide = li.dataset.section; break; } }
-    ouvrirSection(secInvalide);
+    ouvrirSection(secInvalide || sectionsOuvertes.get(c.id) || '');
     majBascule();
     const champRemarque = idChamp();
     const v = etat.verifs[c.id];
