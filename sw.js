@@ -1,9 +1,9 @@
 // À incrémenter à chaque mise à jour, avec les ?v= de index.html.
-const CACHE = 'avismur-v440';
+const CACHE = 'avismur-v441';
 const FICHIERS = [
   './', 'index.html', 'focus-garde.js?v=1', 'style.css?v=165', 'app.js?v=82', 'simulation.js?v=7', 'regulation.js?v=16', 'desarmement.js?v=8', 'config.js?v=6', 'checklists.js?v=18', 'ambulancier.js?v=34', 'actions.js?v=17', 'config-admin.js?v=9', 'utilisateurs.js?v=13', 'audience.js?v=2', 'parc.js?v=16', 'compteur.js?v=5', 'traceurs.js?v=1', 'inventaires.js?v=125', 'infos.js?v=14', 'materiel.js?v=46', 'profil.js?v=7', 'annuaire.js?v=4', 'fluides.js?v=2', 'stupefiants.js?v=3', 'meteo.js?v=1', 'synchro.js?v=1', 'lib/qrcode.js?v=1', 'lib/barcode-polyfill.js?v=1', 'lib/jsQR.js?v=1', 'recadrage.js?v=4', 'detourage.js?v=3', 'camera.js?v=1', 'scannette.js?v=2', 'cible-nfc.js?v=2', 'lib/jszip.min.js?v=1', 'lib/listing-word.js?v=2', 'lib/pannellum.js?v=1', 'lib/pannellum.css?v=1', 
   'manifest.webmanifest',
-  'img/logo-smur.png', 'img/logo-cha.png', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png',
+  'img/logo-smur.png', 'img/logo-cha.png', 'img/badge-96.png', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png',
   'img/vues/jumpy_gauche.svg', 'img/vues/jumpy_droite.svg', 'img/vues/jumpy_avant.svg', 'img/vues/jumpy_arriere.svg',
   'img/vues/jaune_gauche.jpg', 'img/vues/jaune_droite.jpg', 'img/vues/jaune_avant.jpg', 'img/vues/jaune_arriere.jpg', 'img/scopes/tempus-pro.jpg',
 ];
@@ -53,6 +53,7 @@ self.addEventListener('push', (e) => {
   const options = {
     body: d.corps || '',
     icon: 'img/icon-192.png',
+    badge: 'img/badge-96.png', // petite icône Android (barre d'état, volet) : seule la transparence compte
     tag: d.tag || undefined,
     renotify: Boolean(d.tag),
     requireInteraction: Boolean(d.urgent), // une alerte urgente reste affichée jusqu'à ce qu'on la touche
