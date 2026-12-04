@@ -887,6 +887,12 @@ const Inventaires = (() => {
   const parLots = (c, a) => suiviPeremption(a) && estPharmacie(c);
   /** Lots déjà connus ou saisis pour cet article (sinon on garde la date unique d'avant). */
   const aDesLots = (c, a, b) => (b && b.lots && b.lots[a.id] !== undefined) || lotsEnregistres(c.id, a.id).length > 0;
+  /** Pharmacie : seules les péremptions sont suivies, les quantités sont indicatives : pas de case à cocher (hors contrôles et « mois restants »). */
+  const sansCase = (c, a) => estPharmacie(c) && !estControle(a) && !suiviMois(a);
+  /** Manquants d'une vérification, sans ceux des articles qui n'ont plus de case (notés avant ce changement). */
+  const manquantsDe = (c, v) => v.manquants.filter((m) => { const a = c.articles.find((x) => x.id === m.id); return !a || !sansCase(c, a); });
+  /** Couleur d'une gommette de pharmacie : le cas le plus urgent des péremptions (sous-inventaires compris) ; '' hors pharmacie. */
+  const classePeremption = (c, b) => (estPharmacie(c) ? ` perem per-${b.perimes ? 'perime' : b.proches ? 'proche' : b.sansDate ? 'sans-date' : 'ok'}` : '');
   /*
    * Contenants mobiles pointés aujourd'hui. L'inventaire repart de zéro chaque matin : le contenant identifié
    * la veille dans un emplacement n'est pas repris d'office, il faut le pointer de nouveau (QR, NFC ou liste).
@@ -1115,8 +1121,9 @@ const Inventaires = (() => {
         const v = verifDuJour(c.id);
         if (v) {
           b.faits += 1;
-          b.manquants += v.manquants.length;
-          v.manquants.forEach((m) => b.listeManquants.push({ nom: m.nom, ou: c.id }));
+          const manquants = manquantsDe(c, v);
+          b.manquants += manquants.length;
+          manquants.forEach((m) => b.listeManquants.push({ nom: m.nom, ou: c.id }));
           if (v.remarque && !verifScellee(v)) b.remarques.push({ texte: v.remarque, ou: c.id, agent: v.agent });
         }
       }
@@ -1569,10 +1576,11 @@ const Inventaires = (() => {
       const val = String(b.valeurs[a.id] === undefined ? '' : b.valeurs[a.id]).trim();
       return { id: a.id, nom: nomArticle(a), controle: a.controle, ok: evaluer(a, val).ok, valeur: val, libelle: texteValeur(a, val), ...(estFacultatif(a) ? { facultatif: true } : {}) };
     }
-    const att = attendue(a);
+    const libre = sansCase(c, a);
+    const att = libre ? null : attendue(a);
     const qte = trouvee(a, b, c);
     return {
-      id: a.id, nom: nomArticle(a), ok: Boolean(b.coches[a.id]), ...(estFacultatif(a) ? { facultatif: true } : {}),
+      id: a.id, nom: nomArticle(a), ok: libre || Boolean(b.coches[a.id]), ...(estFacultatif(a) ? { facultatif: true } : {}),
       ...(suiviMois(a) && b.coches[a.id] && b.mois && b.mois[a.id] !== undefined && b.mois[a.id] !== '' ? { mois: Number(b.mois[a.id]) } : {}),
       ...(att !== null ? { attendu: att, quantite: qte === null || qte === '' ? 0 : Number(qte), ...(estMinimum(a) ? { min: true } : {}) } : {}),
       ...(suiviPeremption(a) ? { peremption: dateCourante(c, a, b) } : {}),
@@ -1767,7 +1775,7 @@ const Inventaires = (() => {
     if (!gestion && !numero && c.categorie === 'primaire' && vehiculeDesarme(c)) return carteDesarme(c);
     const b = bilan(c.id);
     const t = numero ? (texte === undefined ? String(numero) : texte) : '';
-    const repere = el('span', { classe: `inv-repere ${b.classe}${numero ? (icone ? ' avec-icone' : classesTexte(t)) : ''}`, 'aria-hidden': 'true', texte: icone ? '' : t });
+    const repere = el('span', { classe: `inv-repere ${b.classe}${gestion || !numero ? '' : classePeremption(c, b)}${numero ? (icone ? ' avec-icone' : classesTexte(t)) : ''}`, 'aria-hidden': 'true', texte: icone ? '' : t });
     if (numero && icone) repere.append(logoGommette(icone));
     // Vignette : image choisie pour la liste (ex. photo du véhicule), sinon la photo d'inventaire.
     const imageCarte = numero ? '' : (c.vignette || c.photo);
@@ -2444,7 +2452,7 @@ const Inventaires = (() => {
     const icone = scelle ? undefined : iconeChoisie(c, p.cible);
     const affiche = icone ? '' : edition ? t : scelle ? '' : (b.complet ? '✓' : t);
     const commun = {
-      classe: `inv-point ${b.classe}${scelle ? ' scelle' : ''}${icone ? ' avec-icone' : ''}${placement === p.cible ? ' deplace' : ''}${scelle || icone ? '' : classesTexte(affiche)}`, style: `${position}--t:${tailleGommette(p)}`,
+      classe: `inv-point ${b.classe}${edition ? '' : classePeremption(fils[rang], b)}${scelle ? ' scelle' : ''}${icone ? ' avec-icone' : ''}${placement === p.cible ? ' deplace' : ''}${scelle || icone ? '' : classesTexte(affiche)}`, style: `${position}--t:${tailleGommette(p)}`,
       'aria-label': `${fils[rang].nom} : ${b.texte}`, title: fils[rang].nom,
     };
     const pastille = edition
@@ -3832,7 +3840,7 @@ const Inventaires = (() => {
         return true;
       };
       const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Date de péremption lue' },
-        el('div', { classe: 'inv-lot-fenetre-corps' },
+        el('div', { classe: 'inv-lot-fenetre-corps', tabindex: '-1' },
           el('h2', { texte: nomArticle(a) }),
           el('p', { texte: iso ? 'Date de péremption lue. Corrigez-la si besoin :' : 'Aucune date de péremption lue. Écrivez-la, ou annulez et photographiez à nouveau :' }),
           el('div', { classe: 'inv-lot-ajout' }, saisie, echeance), erreur,
@@ -3843,7 +3851,8 @@ const Inventaires = (() => {
       document.body.append(voile);
       document.addEventListener('keydown', touche);
       maj();
-      saisie.focus();
+      // Date reconnue : le clavier reste fermé (focus sur la fenêtre) ; l'agent touche le champ s'il veut corriger.
+      if (iso) voile.firstElementChild.focus(); else saisie.focus();
     };
     const photo = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
       surchange: async (e) => {
@@ -3971,11 +3980,11 @@ const Inventaires = (() => {
     };
     // « Tout cocher » et le compteur ne portent que sur les articles obligatoires :
     // un article facultatif se coche à la main, seulement s'il est là.
-    const obligatoires = articles.filter((a) => !estFacultatif(a));
+    const obligatoires = articles.filter((a) => !estFacultatif(a) && !sansCase(c, a));
     const cases = obligatoires.filter((a) => !estControle(a));
     const maj = () => {
       const n = obligatoires.filter((a) => (estControle(a) ? evaluer(a, b.valeurs[a.id]).rempli : b.coches[a.id])).length;
-      compte.textContent = `${n}/${obligatoires.length}`;
+      compte.textContent = obligatoires.length ? `${n}/${obligatoires.length}` : '';
       const nc = cases.filter((a) => b.coches[a.id]).length;
       toutCocher.hidden = !cases.length;
       toutCocher.textContent = nc === cases.length ? 'Tout décocher' : 'Tout cocher';
@@ -4020,7 +4029,7 @@ const Inventaires = (() => {
       if (a.separateur) {
         const g = { membres: [], id: `sec-${a.id || rang}` };
         let i = c.articles.indexOf(a) + 1;
-        while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !estFacultatif(c.articles[i])) g.membres.push(c.articles[i]); i++; }
+        while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !estFacultatif(c.articles[i]) && !sansCase(c, c.articles[i])) g.membres.push(c.articles[i]); i++; }
         // Case de la séparation : coche / décoche toute la section (état partiel affiché).
         g.case = el('input', { type: 'checkbox', classe: 'inv-cocher-groupe', 'aria-label': `Tout cocher : section ${a.nom}`, surchange: (e) => {
           const tout = e.target.checked;
@@ -4036,7 +4045,7 @@ const Inventaires = (() => {
         };
         g.titre = el('button', { type: 'button', classe: 'inv-sep-titre', 'aria-expanded': 'false', surclick: () => ouvrirSection(sectionOuverte === g.id ? '' : g.id) },
           el('span', { classe: 'inv-sep-fleche', 'aria-hidden': 'true', texte: '▸' }), el('span', { classe: 'inv-sep-nom', texte: a.nom }), g.compte);
-        if (g.membres.length) groupes.push(g);
+        if (g.membres.length) groupes.push(g); else g.maj = () => {};
         sections.push(g);
         liste.append(el('li', { classe: 'inv-separation inv-separation-repliable', 'data-section': g.id }, g.titre, g.membres.length ? g.case : null));
         return;
@@ -4051,19 +4060,22 @@ const Inventaires = (() => {
       }
       const champCase = idChamp();
       let majMois = () => {};
-      const coche = el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; majMois(); modifie(); } });
+      const libre = sansCase(c, a);
+      const coche = libre ? null : el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; majMois(); modifie(); } });
       const li = el('li', { classe: 'inv-article', 'data-article': a.id });
-      const ligne = el('div', { classe: 'inv-ligne' }, coche, el('label', { for: champCase, classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(a)));
+      const ligne = el('div', { classe: 'inv-ligne' }, coche, el(libre ? 'span' : 'label', { ...(libre ? {} : { for: champCase }), classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(a)));
       const ficheA = fiche(a);
       if (ficheA && ficheA.photo) {
         // Vignette de l'article : la toucher ouvre la photo en grand et les informations de la fiche.
         const vignette = el('button', { type: 'button', classe: 'inv-vignette', 'aria-label': `Photo et informations : ${nomArticle(a)}`, surclick: () => voirFiche(ficheA) });
         const poser = (d) => { if (d) vignette.append(el('img', { src: d, alt: '' })); };
         if (Photos.enMemoire(ficheA.photo)) poser(Photos.enMemoire(ficheA.photo)); else obtenirPhoto(ficheA.photo).then(poser);
-        ligne.insertBefore(vignette, ligne.children[1]);
+        ligne.insertBefore(vignette, ligne.querySelector('.inv-nom'));
       }
       const att = attendue(a);
-      if (att !== null) {
+      if (att !== null && libre) {
+        ligne.append(el('span', { classe: 'inv-qte-attendue', title: 'Quantité indicative', texte: `× ${estMinimum(a) ? '≥' : ''}${att}` }));
+      } else if (att !== null) {
         const champQte = el('input', {
           type: 'number', inputmode: 'numeric', min: '0', max: '999', step: '1', classe: 'inv-qte',
           'aria-label': `Quantité de ${nomArticle(a)} (attendu ${estMinimum(a) ? 'au moins ' : ''}${att})`, valeur: String(trouvee(a, b, c)),
@@ -4182,8 +4194,9 @@ const Inventaires = (() => {
     majBascule();
     const champRemarque = idChamp();
     const v = etat.verifs[c.id];
-    const veille = v && !verifDuJour(c.id) && (v.manquants.length || v.remarque)
-      ? el('p', { classe: `note-parc${v.manquants.length ? ' anomalie' : ''}`, texte: `Dernière vérification le ${new Date(v.date).toLocaleDateString('fr-FR')} par ${v.agent} : ${[v.manquants.length ? `manquant : ${v.manquants.map((m) => m.nom).join(', ')}` : '', v.remarque].filter(Boolean).join(' — ')}` })
+    const manquantsVeille = v ? manquantsDe(c, v) : [];
+    const veille = v && !verifDuJour(c.id) && (manquantsVeille.length || v.remarque)
+      ? el('p', { classe: `note-parc${manquantsVeille.length ? ' anomalie' : ''}`, texte: `Dernière vérification le ${new Date(v.date).toLocaleDateString('fr-FR')} par ${v.agent} : ${[manquantsVeille.length ? `manquant : ${manquantsVeille.map((m) => m.nom).join(', ')}` : '', v.remarque].filter(Boolean).join(' — ')}` })
       : null;
     // « Tout cocher » de l'en-tête coche toutes les sections d'un coup.
     if (groupes.length) toutCocher.setAttribute('aria-label', 'Tout cocher : toutes les sections');
