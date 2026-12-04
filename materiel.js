@@ -537,7 +537,7 @@ const Materiel = (() => {
       if ((e.prochaine || jour) < g.depuis) g.depuis = e.prochaine || jour;
     });
     // Maintenance hebdomadaire des respirateurs Monnal (IADE uniquement) : rappel dès le lundi jusqu'à ce qu'elle soit enregistrée
-    // dans la semaine, puis carte « Faite le … par … » jusqu'à la fin de la semaine.
+    // dans la semaine ; les appareils déjà faits restent listés tant qu'il en reste à faire.
     // Un Monnal déjà rappelé par un cycle fixe (ex. « tous les lundis ») n'est pas rappelé deux fois.
     const iade = Boolean(outils.estIade && outils.estIade());
     if (!iade) { for (const [k, g] of groupes) if (motifMonnal.test(normaliser(g.appareil))) groupes.delete(k); }
@@ -554,7 +554,9 @@ const Materiel = (() => {
       g.numeros.push(f.numInterne || '?');
       if (fait) g.controles.push({ numero: f.numInterne || '?', date: derniere.date, par: derniere.saisiPar || '' });
     });
-    return [...groupes.values()].map((g) => ({ ...g, retard: !g.fait && g.depuis < jour }))
+    // Quand tous les Monnal d'un modèle sont faits pour la semaine, leur carte « Faite le … » disparaît de l'accueil.
+    const resteMonnal = new Set([...groupes.values()].filter((g) => g.monnal && !g.fait).map((g) => g.appareil));
+    return [...groupes.values()].filter((g) => !g.fait || resteMonnal.has(g.appareil)).map((g) => ({ ...g, retard: !g.fait && g.depuis < jour }))
       .sort((a, b) => a.depuis.localeCompare(b.depuis) || a.appareil.localeCompare(b.appareil, 'fr'));
   }
 
