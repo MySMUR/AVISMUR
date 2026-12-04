@@ -1504,8 +1504,10 @@ const Inventaires = (() => {
     // Rien de nouveau : on ne redessine pas, l'agent n'est pas dérangé pendant son inventaire.
     const nouveautes = !dejaRecu || empreinte() !== avant;
     if (recu) dejaRecu = true;
-    if (recu && nouveautes && (changeDistant || !saisie) && !placement) rendre({ garderPosition: true });
-    changeDistant = false;
+    // Lecture d'une date en cours (caméra ou fenêtre de validation) : l'écran dessous doit rester le même.
+    const lecture = Boolean(document.querySelector('.inv-scan-voile'));
+    if (recu && nouveautes && (changeDistant || !saisie) && !placement && !lecture) rendre({ garderPosition: true });
+    if (!lecture) changeDistant = false;
     if (synchro.encore) { synchro.encore = false; synchroniser(); return; }
     if (recu) prechargerPhotos();
   }
@@ -4170,7 +4172,7 @@ const Inventaires = (() => {
           // Pharmacie : plusieurs lots (date + quantité) ; la date la plus proche et la quantité totale se déduisent des lots.
           li.append(editeurLots(a, att, {
             lire: () => lotsCourants(c, a, b),
-            ecrire: (lots) => { b.lots[a.id] = lots; },
+            ecrire: (lots) => { b.lots[a.id] = lots; enregistrerLots(c, a, lots); }, // enregistrés sans attendre la validation
             inventaire: () => datesInventairesParArticle().get(cleArticle(a)) || '',
             invalide: (oui) => { if (oui) b.invalides[a.id] = true; else delete b.invalides[a.id]; },
             apres: () => { montrer(); modifie(); },
@@ -4187,7 +4189,12 @@ const Inventaires = (() => {
             surchange: (e) => {
               const iso = analyserDate(e.target.value);
               if (iso === null) b.invalides[a.id] = true;
-              else { delete b.invalides[a.id]; b.dates[a.id] = iso; e.target.value = afficherDate(iso); }
+              else {
+                const change = iso !== dateCourante(c, a, b);
+                delete b.invalides[a.id]; b.dates[a.id] = iso; e.target.value = afficherDate(iso);
+                // Enregistrée tout de suite, sans attendre la validation de l'inventaire.
+                if (change) enregistrerPeremption(c, a, iso);
+              }
               montrer();
               modifie();
             },
@@ -9880,7 +9887,7 @@ const Inventaires = (() => {
       const n = empreinteAmbulancier();
       if (n === empreinteAmb) return;
       empreinteAmb = n;
-      if (!edition && !document.body.classList.contains('fenetre-ouverte')) rendre({ garderPosition: true });
+      if (!edition && !document.body.classList.contains('fenetre-ouverte') && !document.querySelector('.inv-scan-voile')) rendre({ garderPosition: true });
     });
     // Les liens internes passent par aller() (voir la pile ci-dessus).
     // Champs de péremption : le « / » s'ajoute tout seul après les deux chiffres du mois (ou du jour).
