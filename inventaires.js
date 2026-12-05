@@ -5258,6 +5258,426 @@ const Inventaires = (() => {
         return grille;
       })() : null);
   }
+  // ---------- Synthèse A3 de la check-list IADE d'un jour (tableau de bord > « Synthèse du jour ») ----------
+  /*
+   * Une feuille A3 paysage à structure fixe : un cadre par contenant primaire (même ordre que la page des inventaires),
+   * une ligne par sous-inventaire de niveau 1 et 2, remplie ou non : état (✓ conforme, ✗ manquant, cadenas scellé,
+   * case vide = à faire), n° du contenant mobile ou de l'appareil identifié (n° interne SMUR + n° biomed), heure et
+   * initiales de l'agent. En bas : manquants, remarques, vérification du coffre des stupéfiants, participants (nom, qualité).
+   * Rien des péremptions ni de la check-list ambulancier. Jours passés : lus sur le serveur (lireSyntheseIade, SyntheseIade.gs),
+   * avec la structure actuelle des inventaires ; aujourd'hui : complété par ce qui a été fait sur cet appareil (hors ligne).
+   */
+  const ONGLET_SYNTHESE = '__synthese';
+  const CLE_SYNTHESES = 'avismur_inv_syntheses';
+  let jourSynthese = ''; // jour affiché (« aaaa-mm-jj ») ; vide = aujourd'hui
+  let chargementSynthese = '';
+  let erreurSynthese = { jour: '', texte: '', t: 0 };
+  const FAMILLES_SYNTHESE = { VML: 'VML', HELICO: 'HÉLICO', LOCAUX: 'LOCAUX', AR: 'AR (UMH)' };
+  const ORDRE_FAMILLES = ['VML', 'HELICO', 'LOCAUX', 'AR'];
+
+  /** Réponses déjà lues (jours consultés), gardées sur l'appareil : 10 jours au plus. */
+  function synthesesGardees() {
+    const x = lireJson(CLE_SYNTHESES, {});
+    return x && typeof x === 'object' ? x : {};
+  }
+  function garderSynthese(rep) {
+    const toutes = synthesesGardees();
+    toutes[rep.jour] = { ...rep, lu: Date.now() };
+    Object.keys(toutes).sort((a, b) => (toutes[b].lu || 0) - (toutes[a].lu || 0)).slice(10).forEach((k) => delete toutes[k]);
+    try { ecrireJson(CLE_SYNTHESES, toutes); } catch (e) { /* stockage plein : gardé en mémoire seulement */ }
+  }
+  async function chargerSynthese(j) {
+    if (chargementSynthese === j) return;
+    chargementSynthese = j;
+    try {
+      const rep = await App.appeler('lireSyntheseIade', { jour: j });
+      if (rep && rep.ok) { garderSynthese(rep); erreurSynthese = { jour: '', texte: '' }; } else erreurSynthese = { jour: j, texte: (rep && rep.erreur) || 'Lecture impossible.', t: Date.now() };
+    } catch (e) {
+      erreurSynthese = { jour: j, texte: 'Hors ligne.', t: Date.now() };
+    } finally {
+      chargementSynthese = '';
+    }
+    if (zone && !zone.hidden) rendre({ garderPosition: true });
+  }
+
+  /** Données d'un jour : celles du serveur et, aujourd'hui, ce qui a été fait sur cet appareil. */
+  function donneesSynthese(j) {
+    const rep = synthesesGardees()[j] || null;
+    const ctx = { jour: j, auj: j === jour(), rep, verifs: { ...((rep && rep.verifs) || {}) }, pointages: { ...((rep && rep.pointages) || {}) }, qualites: { ...((rep && rep.qualites) || {}) }, stup: rep ? rep.stupefiants : undefined };
+    if (ctx.auj) {
+      Object.keys(etat.verifs).forEach((id) => { const v = verifDuJour(id); if (v && (!ctx.verifs[id] || ctx.verifs[id].date < v.date)) ctx.verifs[id] = v; });
+      Object.assign(ctx.pointages, etat.pointages || {}, brouillonsDuJour().pointes);
+      if (ctx.stup === undefined) {
+        // Hors ligne : dernière liste des vérifications du coffre gardée par le module Stupéfiants.
+        const s = lireJson('avismur_stup', null);
+        if (s && Array.isArray(s.produits)) ctx.stup = { produits: s.produits, controles: s.controles || [], verifications: (s.historique || []).filter((v) => v.jour === j) };
+      }
+    }
+    return ctx;
+  }
+
+  /** Sous-contenants retenus dans la synthèse : ni check-list ambulancier, ni pharmacie (péremptions seules). */
+  function enfantsSynthese(id, ctx) {
+    return Object.values(structure.contenants)
+      .filter((c) => !c.supprime && (c.parent || '') === id && !c.clAmbulancier && !estPharmacie(c))
+      .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'))
+      // Emplacement conditionnel (pochette accessoires d'un Schiller…) : seulement s'il était attendu ce jour-là.
+      .filter((f) => !(f.emplacement && f.emplacement.si) || (ctx.auj ? !enSommeil(f) : Boolean(resoudreSynthese(f, ctx).cont)));
+  }
+  const aVerifierSynthese = (d) => !dansUnModele(d.id) && !d.clAmbulancier && (aCocher(d).length > 0 || estVrac(d) || validableSeul(d));
+  const vuCeJour = (c, ctx) => descendants(c.id).some((d) => ctx.verifs[d.id]);
+  /** Emplacement : le contenant identifié ce jour-là (pointage, ou vérifié ce jour-là à cette place). */
+  function resoudreSynthese(f, ctx) {
+    if (!f.emplacement) return { nom: f.nom, cont: f };
+    const pointe = contenant(ctx.pointages[f.id]);
+    if (pointe) return { nom: f.nom, cont: pointe, emplacement: f };
+    const occ = Object.values(structure.contenants).find((c) => !c.supprime && c.parent === f.id);
+    return occ && vuCeJour(occ, ctx) ? { nom: f.nom, cont: occ, emplacement: f } : { nom: f.nom, cont: null, emplacement: f };
+  }
+  /** Le contenant et tout ce qu'il contient, sans entrer dans ceux qui ont leur propre ligne (`stop`). */
+  function contenuSynthese(x, ctx, stop) {
+    const out = [];
+    const file = [x];
+    const vus = new Set();
+    while (file.length) {
+      const d = file.shift();
+      if (vus.has(d.id)) continue;
+      vus.add(d.id);
+      out.push(d);
+      enfantsSynthese(d.id, ctx).forEach((f) => {
+        const r = resoudreSynthese(f, ctx);
+        if (!r.cont) { out.push({ vide: true, nom: f.nom }); return; }
+        if (!stop.has(r.cont.id)) file.push(r.cont);
+      });
+    }
+    return out;
+  }
+  /** N° affiché : appareils relevés (n° interne + n° biomed), sinon ce qui distingue le contenant identifié (« n°3 »). */
+  function identifiantSynthese(r, ctx) {
+    const x = r.cont;
+    if (!x) return { attendu: true };
+    const v = ctx.verifs[x.id];
+    const appareils = [];
+    aCocher(x).filter((a) => a.controle === 'materiel').forEach((a) => {
+      const val = v && v.valeurs ? String(v.valeurs[a.id] || '').trim() : '';
+      if (!val) return;
+      const app = appareilDe(a, val);
+      if (!app) { appareils.push({ interne: val, biomed: '' }); return; }
+      appareils.push({ interne: app.pret ? nomPret(app) : [app.modele || app.type, app.numInterne].filter(Boolean).join(' ') || val, biomed: app.numBiomed ? `BM ${app.numBiomed}` : '' });
+    });
+    if (appareils.length) return { appareils };
+    if (r.emplacement) {
+      const mots = (t) => String(t || '').split(/\s+/).filter(Boolean);
+      const a = mots(x.nom);
+      const b = mots(r.nom);
+      let i = 0;
+      while (i < a.length && i < b.length && cle(a[i]) === cle(b[i])) i += 1;
+      return { texte: a.slice(i).join(' ') || x.nom };
+    }
+    return contenantBiomed(x) ? { attendu: true } : {};
+  }
+
+  /** Lignes d'un contenant primaire : sous-inventaires de niveau 1, puis leurs sous-inventaires (niveau 2). */
+  function lignesSynthese(p, ctx) {
+    const lignes = [];
+    const ligne = (niveau, r, stop) => {
+      const l = { niveau, nom: r.nom, cont: r.cont, total: 0, faits: 0, scelles: 0, manquants: [], derniere: null, ident: identifiantSynthese(r, ctx) };
+      if (!r.cont) { l.total = 1; return l; }
+      contenuSynthese(r.cont, ctx, stop).forEach((d) => {
+        if (d.vide) { l.total += 1; return; }
+        if (!aVerifierSynthese(d)) return;
+        l.total += 1;
+        const v = ctx.verifs[d.id];
+        if (!v) return;
+        l.faits += 1;
+        ctx.utilisees.push({ d, v, p });
+        if (verifScellee(v)) l.scelles += 1;
+        manquantsDe(d, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: d.id === r.cont.id ? '' : d.nom, chemin: cheminNoms(d.id), v }));
+        if (!l.derniere || v.date > l.derniere.date) l.derniere = v;
+      });
+      return l;
+    };
+    enfantsSynthese(p.id, ctx).forEach((f) => {
+      const r1 = resoudreSynthese(f, ctx);
+      const fils = r1.cont ? enfantsSynthese(r1.cont.id, ctx).map((g) => resoudreSynthese(g, ctx)) : [];
+      const stop = new Set(fils.map((r) => r.cont && r.cont.id).filter(Boolean));
+      const l1 = ligne(1, r1, stop);
+      const l2 = fils.map((r) => ligne(2, r, new Set()));
+      l1.fils = l2;
+      lignes.push(l1, ...l2);
+    });
+    // Liste propre au contenant primaire (rare) : une ligne en tête.
+    if (aVerifierSynthese(p)) {
+      const v = ctx.verifs[p.id];
+      const l = { niveau: 1, nom: 'Général', cont: p, total: 1, faits: v ? 1 : 0, scelles: 0, manquants: [], derniere: v || null, ident: {} };
+      if (v) { ctx.utilisees.push({ d: p, v, p }); manquantsDe(p, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: '', chemin: cheminNoms(p.id), v })); }
+      lignes.unshift(l);
+    }
+    lignes.forEach((l) => { l.statut = statutLigneSynthese(l); });
+    return lignes;
+  }
+  function statutLigneSynthese(l) {
+    if (!l.total) {
+      // Rien à vérifier en propre (tiroir qui ne contient que des sous-inventaires) : d'après ses sous-lignes.
+      const s = (l.fils || []).map(statutLigneSynthese);
+      if (!s.length) return 'nc';
+      if (s.includes('ko')) return 'ko';
+      if (s.every((x) => x === 'af' || x === 'nc')) return 'af';
+      if (s.some((x) => x === 'af' || x === 'pa')) return 'pa';
+      return s.every((x) => x === 'sc' || x === 'nc') ? 'sc' : 'ok';
+    }
+    if (!l.faits) return 'af';
+    if (l.manquants.length) return 'ko';
+    if (l.faits < l.total) return 'pa';
+    return l.scelles === l.faits ? 'sc' : 'ok';
+  }
+
+  /** « NERAULT Louis » → « LN » ; les initiales en double sont allongées (« LNE »). */
+  function initialesSynthese(noms) {
+    const base = (n) => {
+      const mots = String(n || '').split(/\s+/).filter(Boolean);
+      const nom = mots.filter((m) => m === m.toUpperCase() && /[A-ZÀ-Ý]/.test(m));
+      const prenom = mots.filter((m) => !nom.includes(m));
+      return { p: (prenom[0] || '').charAt(0), n: (nom.join('') || mots[0] || '?') };
+    };
+    const res = {};
+    const vus = {};
+    noms.forEach((n) => { const b = base(n); const k = `${b.p}${b.n.charAt(0)}`.toUpperCase(); vus[k] = (vus[k] || 0) + 1; res[n] = { k, b }; });
+    Object.keys(res).forEach((n) => { const { k, b } = res[n]; res[n] = vus[k] > 1 ? `${b.p}${b.n.slice(0, 2)}`.toUpperCase() : k; });
+    return res;
+  }
+
+  /** Tout ce que montre la feuille d'un jour : cadres, encadrés du bas, chiffres de l'en-tête. */
+  function calculerSynthese(j) {
+    const ctx = donneesSynthese(j);
+    ctx.utilisees = [];
+    const primaires = Object.values(structure.contenants)
+      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && !estPharmacie(c))
+      .map((p) => ({ p, fam: famillePrimaire(p) }))
+      .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam) || a.p.ordre - b.p.ordre || a.p.nom.localeCompare(b.p.nom, 'fr'));
+    const cadres = primaires.map(({ p, fam }) => {
+      const v = vehiculeDuPrimaire(p);
+      let hors = '';
+      let position = '';
+      if (ctx.auj) {
+        if (vehiculeDesarme(p)) hors = 'Désarmé';
+        try {
+          if (v && typeof Ambulancier !== 'undefined') {
+            const e = Ambulancier.etatVehicule(listeVehicules().find((x) => x.id === v.id) || v);
+            if (e.classe === 'indispo') hors = hors || 'Non disponible';
+            position = e.position && e.position.position ? String(e.position.position) : '';
+          }
+        } catch (e) { /* état du parc indisponible */ }
+      }
+      return { p, fam, hors, position, lignes: lignesSynthese(p, ctx) };
+    });
+    // Participants : tous ceux qui ont validé un inventaire retenu, et l'IADE du coffre des stupéfiants.
+    const parts = new Map();
+    const noter = (nom, quoi, date) => {
+      if (!nom) return;
+      const x = parts.get(nom) || { nom, quoi: new Set(), min: date, max: date };
+      x.quoi.add(quoi);
+      if (date < x.min) x.min = date;
+      if (date > x.max) x.max = date;
+      parts.set(nom, x);
+    };
+    ctx.utilisees.forEach(({ v, p }) => noter(v.agent, p.nom, v.date));
+    const stupV = ctx.stup && ctx.stup.verifications && ctx.stup.verifications.length ? ctx.stup.verifications[ctx.stup.verifications.length - 1] : null;
+    if (stupV) noter(stupV.signataire || stupV.par, 'Stupéfiants', stupV.le || `${j}T12:00:00`);
+    const initiales = initialesSynthese([...parts.keys()]);
+    const remarques = [];
+    const vues = new Set();
+    ctx.utilisees.forEach(({ d, v }) => {
+      if (!v.remarque || verifScellee(v) || vues.has(d.id)) return;
+      vues.add(d.id);
+      remarques.push({ ou: cheminNoms(d.id), texte: v.remarque, v });
+    });
+    const toutes = cadres.filter((c) => !c.hors).flatMap((c) => c.lignes);
+    const manquants = toutes.flatMap((l) => l.manquants);
+    return {
+      ctx, cadres, initiales, remarques, manquants, stupV,
+      participants: [...parts.values()].sort((a, b) => a.min.localeCompare(b.min)),
+      chiffres: {
+        faites: toutes.filter((l) => ['ok', 'ko', 'sc'].includes(l.statut)).length,
+        total: toutes.filter((l) => l.statut !== 'nc').length,
+        scelles: toutes.filter((l) => l.statut === 'sc').length,
+        incomplets: toutes.filter((l) => l.statut === 'ko').length,
+        aFaire: cadres.filter((c) => !c.hors && c.lignes.length && c.lignes.every((l) => l.statut === 'af' || l.statut === 'nc')).length,
+      },
+    };
+  }
+
+  const dateLongue = (j) => new Date(`${j}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const heureInit = (s, v) => (v ? `${heure(v.date)} ${s.initiales[v.agent] || ''}`.trim() : '');
+  function caseSynthese(statut) {
+    const titres = { ok: 'Conforme', ko: 'Manquant ou anomalie', sc: 'Scellé, non ouvert', af: 'À faire', pa: 'En partie fait', nc: 'Rien à vérifier' };
+    const b = el('span', { classe: `synth-case ${statut}`, title: titres[statut], 'aria-label': titres[statut] });
+    if (statut === 'ok') b.textContent = '✓';
+    else if (statut === 'ko') b.textContent = '✗';
+    else if (statut === 'pa') b.textContent = '…';
+    else if (statut === 'sc') b.append(el('svg:svg', { viewBox: '0 0 10 12', 'aria-hidden': 'true' }, el('svg:rect', { x: '1', y: '5', width: '8', height: '6.5', rx: '1' }), el('svg:path', { d: 'M3 5V3.3a2 2 0 0 1 4 0V5', fill: 'none' })));
+    return b;
+  }
+  function celluleIdentifiant(id) {
+    const td = el('td', { classe: 'synth-id' });
+    if (id.appareils) id.appareils.forEach((a, i) => td.append(i ? ' + ' : '', el('b', { texte: a.interne }), a.biomed ? el('small', { texte: ` ${a.biomed}` }) : ''));
+    else if (id.texte) td.append(el('b', { texte: id.texte }));
+    else if (id.attendu) td.append(el('span', { classe: 'synth-vide' }));
+    return td;
+  }
+  function cadreSynthese(s, c) {
+    const lignes = c.lignes;
+    const faites = lignes.filter((l) => ['ok', 'ko', 'sc'].includes(l.statut)).length;
+    const utiles = lignes.filter((l) => l.statut !== 'nc').length;
+    const ko = lignes.filter((l) => l.statut === 'ko').length;
+    const corps = el('tbody');
+    lignes.forEach((l) => {
+      corps.append(el('tr', { classe: `n${l.niveau} ${l.statut}` },
+        el('td', { classe: 'synth-st' }, caseSynthese(c.hors ? 'nc' : l.statut)),
+        el('td', { classe: 'synth-nom', title: l.nom, texte: l.nom }),
+        celluleIdentifiant(c.hors ? {} : l.ident),
+        el('td', { classe: 'synth-h', texte: heureInit(s, l.derniere) })));
+      if (l.manquants.length && !c.hors) {
+        corps.append(el('tr', { classe: 'synth-det ko' }, el('td'), el('td', { colspan: '3', texte: l.manquants.map((m) => (m.ou ? `${m.ou} : ${m.nom}` : m.nom)).join(' ; ') })));
+      }
+    });
+    return el('section', { classe: `synth-veh${c.hors ? ' hors' : ''}` },
+      el('div', { classe: 'synth-vh' },
+        el('span', { classe: 'synth-fam', texte: FAMILLES_SYNTHESE[c.fam] || c.fam }),
+        el('b', { texte: c.p.nom }),
+        el('span', { classe: 'synth-pos', texte: c.position }),
+        c.hors ? el('span', { classe: 'synth-hors', texte: c.hors }) : el('span', { classe: 'synth-cpt', texte: `${faites}/${utiles}` }),
+        !c.hors && ko ? el('span', { classe: 'synth-cpt ko', texte: `✗ ${ko}` }) : null),
+      lignes.length ? el('table', {}, corps) : el('p', { classe: 'synth-rien', texte: 'Aucun sous-inventaire.' }));
+  }
+  function encadreSynthese(titre, entetes, lignes, classe = '', vides = 6) {
+    const t = el('table');
+    if (entetes) t.append(el('tr', { classe: 'th' }, ...entetes.map((x) => el('td', { texte: x }))));
+    lignes.forEach((l) => t.append(el('tr', {}, ...l.map((x) => (x instanceof Node ? el('td', {}, x) : el('td', { texte: String(x) }))))));
+    const n = Math.max(1, (entetes || lignes[0] || [1, 2, 3]).length);
+    for (let i = lignes.length; i < vides; i += 1) t.append(el('tr', {}, ...Array.from({ length: n }, () => el('td', { texte: ' ' }))));
+    return el('div', { classe: `synth-enc ${classe}` }, el('h3', { texte: titre }), t);
+  }
+  function encadreStupefiants(s) {
+    const st = s.ctx.stup;
+    const v = s.stupV;
+    const titre = el('h3', { texte: 'Stupéfiants — coffre ' }, v ? el('span', { classe: 'synth-qui', texte: `${v.le ? `${heure(v.le)} · ` : ''}${v.signataire || v.par}${s.ctx.stup.verifications.length > 1 ? ` (${s.ctx.stup.verifications.length} vérifications, la dernière)` : ''}` }) : null);
+    if (st === null) return el('div', { classe: 'synth-enc synth-stup' }, titre, el('p', { classe: 'synth-rien', texte: 'Non accessible avec votre profil.' }));
+    if (!st) return el('div', { classe: 'synth-enc synth-stup' }, titre, el('p', { classe: 'synth-rien', texte: 'Pas encore chargé (réseau nécessaire).' }));
+    const produits = st.produits || [];
+    const moitie = Math.ceil(produits.length / 2);
+    const tableau = (liste) => {
+      const t = el('table', {}, el('tr', { classe: 'th' }, el('td', { texte: '' }), el('td', { texte: 'Dot.' }), el('td', { texte: 'Pl.' }), el('td', { texte: 'Id.' }), el('td', { texte: 'Manq.' })));
+      liste.forEach((p) => {
+        const c = v && v.comptes ? v.comptes[p.id] : null;
+        const m = c ? Number(c.manquantes) || 0 : null;
+        t.append(el('tr', { classe: m ? 'ecart' : '' }, el('td', { classe: 'o', texte: p.libelle }), el('td', { texte: String(p.dotationCoffre ?? '') }),
+          el('td', { texte: c ? String(c.pleines ?? '') : '' }), el('td', { texte: c ? String(c.identifiees ?? '') : '' }),
+          el('td', { texte: m === null ? '' : (m ? `✗ ${m}` : '0') })));
+      });
+      return t;
+    };
+    const reponses = { oui: '✓', non: '✗', 'sans-objet': 's.o.' };
+    return el('div', { classe: 'synth-enc synth-stup' }, titre,
+      el('div', { classe: 'synth-stup-tables' }, tableau(produits.slice(0, moitie)), tableau(produits.slice(moitie))),
+      el('div', { classe: 'synth-ctl' }, ...(st.controles || []).map((c) => {
+        const r = v && v.controles ? v.controles[c.id] : '';
+        return el('span', { classe: r === 'non' ? 'non' : '' }, `${r ? reponses[r] || r : '☐'} ${c.libelle}`);
+      })),
+      v && v.commentaire ? el('div', { classe: 'synth-com', texte: v.commentaire }) : null,
+      v && v.signature ? el('div', { classe: 'synth-sig' }, el('span', { texte: 'Signature' }), el('img', { src: v.signature, alt: `Signature de ${v.signataire || v.par}` })) : null);
+  }
+  /** La feuille A3 (404 × 281 mm : A3 paysage moins les marges d'impression). */
+  function feuilleSynthese(s) {
+    const ch = s.chiffres;
+    const ecartsStup = s.stupV ? Object.values(s.stupV.comptes || {}).filter((c) => Number(c.manquantes)).length : 0;
+    const kpi = (n, texte, ko = false) => el('div', { classe: ko ? 'ko' : '' }, el('b', { texte: n }), texte);
+    const legendeCase = (st, t) => el('span', {}, caseSynthese(st), t);
+    return el('div', { classe: 'synth-feuille' },
+      el('header', {},
+        el('img', { src: 'img/logo-smur.png', alt: '' }),
+        el('div', { classe: 'synth-t' }, el('h1', { texte: `Check-list IADE du ${dateLongue(s.ctx.jour)}` }),
+          el('div', { classe: 'synth-s', texte: `SMUR Avignon · synthèse éditée le ${new Date().toLocaleDateString('fr-FR')} à ${heure(new Date().toISOString())}${App.agent() ? ` par ${App.agent()}` : ''}${s.ctx.auj ? '' : ' · inventaires dans leur organisation actuelle'}` })),
+        el('div', { classe: 'synth-kpi' },
+          kpi(`${ch.faites} / ${ch.total}`, 'contenants vérifiés'), kpi(String(ch.scelles), 'scellés'),
+          kpi(ch.incomplets ? `✗ ${ch.incomplets}` : '0', 'contenants incomplets', ch.incomplets > 0), kpi(String(s.remarques.length), 'remarques'),
+          kpi(s.ctx.stup ? (s.stupV ? (ecartsStup ? `✗ ${ecartsStup}` : '0') : '—') : '—', s.stupV ? 'écart stupéfiants' : 'coffre non vérifié', ecartsStup > 0),
+          kpi(String(s.participants.length), 'participants'), kpi(String(ch.aFaire), ch.aFaire > 1 ? 'véhicules à faire' : 'véhicule à faire')),
+        el('img', { src: 'img/logo-cha.png', alt: '' })),
+      el('div', { classe: 'synth-grille', style: `grid-template-rows: repeat(${Math.max(1, Math.ceil(s.cadres.length / 5))}, 1fr)` }, ...s.cadres.map((c) => cadreSynthese(s, c))),
+      el('div', { classe: 'synth-bas' },
+        encadreSynthese('✗ Manquants / anomalies', null, s.manquants.map((m) => [m.chemin, m.nom, heureInit(s, m.v)]), 'ko'),
+        encadreSynthese('Remarques', null, s.remarques.map((r) => [r.ou, r.texte, heureInit(s, r.v)])),
+        encadreStupefiants(s),
+        encadreSynthese('Participants', ['Nom', 'Qualité', 'Init.', 'Inventaires', 'Heures'],
+          s.participants.map((x) => [x.nom, s.ctx.qualites[x.nom] || '', el('b', { texte: s.initiales[x.nom] || '' }), [...x.quoi].join(' · '),
+            x.min === x.max ? heure(x.min) : `${heure(x.min)}–${heure(x.max)}`]), 'synth-part', 7)),
+      el('div', { classe: 'synth-leg' },
+        legendeCase('ok', 'conforme'), legendeCase('ko', 'manquant / anomalie'), legendeCase('sc', 'scellé, non ouvert'),
+        legendeCase('pa', 'en partie fait'), legendeCase('af', 'non fait'), legendeCase('nc', 'rien à vérifier / hors service'),
+        el('span', {}, el('b', { texte: 'n° interne' }), el('small', { texte: ' BM n° biomed' })), el('span', { texte: 'heure + initiales de l\'agent (voir Participants)' })));
+  }
+  /** Police réduite tant qu'un cadre déborde (la feuille garde une page) ; puis mise à l'échelle de l'écran. */
+  function ajusterFeuille(feuille, cadre) {
+    let taille = 8;
+    feuille.style.setProperty('--synth-police', `${taille}pt`);
+    const deborde = () => [...feuille.querySelectorAll('.synth-veh, .synth-enc')].some((x) => x.scrollHeight > x.clientHeight + 1);
+    while (deborde() && taille > 5) { taille -= 0.25; feuille.style.setProperty('--synth-police', `${taille}pt`); }
+    if (!cadre) return;
+    const echelle = Math.min(1, cadre.clientWidth / feuille.offsetWidth);
+    feuille.style.transform = `scale(${echelle})`;
+    cadre.style.height = `${Math.ceil(feuille.offsetHeight * echelle)}px`;
+  }
+  function imprimerSynthese(s) {
+    const feuille = feuilleSynthese(s);
+    // Police réglée hors de l'écran (la zone d'impression est masquée tant qu'on n'imprime pas), puis impression.
+    const mesure = el('div', { style: 'position:absolute;left:-100000px;top:0' }, feuille);
+    document.body.append(mesure);
+    ajusterFeuille(feuille, null);
+    mesure.remove();
+    document.querySelectorAll('#synth-page').forEach((n) => n.remove());
+    const page = el('style', { id: 'synth-page', texte: '@page { size: A3 landscape; margin: 8mm; }' });
+    document.head.append(page);
+    window.addEventListener('afterprint', () => page.remove(), { once: true });
+    lancerImpression([feuille], 'imp-synthese');
+  }
+  function vueSynthese() {
+    const aujourdhui = jour();
+    const j = jourSynthese && jourSynthese < aujourdhui ? jourSynthese : aujourdhui;
+    const gardee = synthesesGardees()[j];
+    // Aujourd'hui : relu si la dernière lecture a plus d'une minute ; jour passé : lu une fois.
+    if (!chargementSynthese && (!gardee || (j === aujourdhui && Date.now() - (gardee.lu || 0) > 60000)) && (erreurSynthese.jour !== j || Date.now() - erreurSynthese.t > 60000)) chargerSynthese(j);
+    const s = calculerSynthese(j);
+    const decaler = (n) => { const d = new Date(`${j}T12:00:00`); d.setDate(d.getDate() + n); jourSynthese = jour(d); erreurSynthese = { jour: '', texte: '' }; rendre({ garderPosition: true }); };
+    const champDate = el('input', { type: 'date', classe: 'synth-date', valeur: j, max: aujourdhui, 'aria-label': 'Jour affiché',
+      surchange: (e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { jourSynthese = e.target.value; erreurSynthese = { jour: '', texte: '' }; rendre({ garderPosition: true }); } } });
+    let etatTexte = '';
+    if (chargementSynthese === j) etatTexte = 'Chargement…';
+    else if (erreurSynthese.jour === j) etatTexte = j === aujourdhui ? `${erreurSynthese.texte} Données de cet appareil.` : `${erreurSynthese.texte} ${gardee ? 'Dernière lecture gardée sur cet appareil.' : 'Ce jour n\'a pas pu être lu : réseau nécessaire.'}`;
+    const cadre = el('div', { classe: 'synth-cadre' });
+    const feuille = feuilleSynthese(s);
+    cadre.append(feuille);
+    requestAnimationFrame(() => { if (cadre.isConnected) ajusterFeuille(feuille, cadre); });
+    if (typeof ResizeObserver !== 'undefined') {
+      let largeur = 0;
+      const obs = new ResizeObserver(() => {
+        if (!cadre.isConnected) { if (largeur) obs.disconnect(); return; }
+        if (cadre.clientWidth !== largeur) { largeur = cadre.clientWidth; ajusterFeuille(feuille, cadre); }
+      });
+      obs.observe(cadre);
+    }
+    return [
+      el('div', { classe: 'synth-nav' },
+        el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Jour précédent', texte: '◀', surclick: () => decaler(-1) }),
+        champDate,
+        el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Jour suivant', texte: '▶', disabled: j >= aujourdhui, surclick: () => decaler(1) }),
+        j < aujourdhui ? el('button', { type: 'button', classe: 'cfg-mini', texte: 'Aujourd\'hui', surclick: () => { jourSynthese = ''; rendre({ garderPosition: true }); } }) : null,
+        el('button', { type: 'button', classe: 'principal synth-imprimer', texte: '🖨 Imprimer / PDF A3', surclick: () => imprimerSynthese(calculerSynthese(j)) })),
+      el('p', { classe: 'consigne synth-etat', role: 'status', texte: etatTexte || `${dateLongue(j).replace(/^./, (x) => x.toUpperCase())}${j === aujourdhui ? ' (aujourd\'hui)' : ''}. Pincez pour zoomer sur la feuille.` }),
+      cadre,
+    ];
+  }
+
   function vueTableau() {
     const primaires = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id))
       .sort((x, y) => x.ordre - y.ordre || x.nom.localeCompare(y.nom, 'fr'));
@@ -5278,13 +5698,20 @@ const Inventaires = (() => {
         if (!primaires.length) return [el('p', { classe: 'consigne', texte: 'Aucun contenant primaire pour l\'instant.' })];
         let choisi = '';
         try { choisi = localStorage.getItem(CLE_TABLEAU) || ''; } catch (e) { /* stockage indisponible */ }
-        const actuel = primaires.find((c) => c.id === choisi) || primaires[0];
-        const onglets = el('div', { classe: 'inv-tb-onglets', role: 'tablist', 'aria-label': 'Contenant primaire' }, ...primaires.map((c) => {
+        const synthese = choisi === ONGLET_SYNTHESE;
+        const actuel = synthese ? null : primaires.find((c) => c.id === choisi) || primaires[0];
+        const choisir = (id) => { try { localStorage.setItem(CLE_TABLEAU, id); } catch (e) { /* stockage indisponible */ } rendre({ garderPosition: true }); };
+        const onglets = el('div', { classe: 'inv-tb-onglets', role: 'tablist', 'aria-label': 'Contenant primaire' },
+          // Synthèse A3 de la check-list IADE d'un jour (historique compris), imprimable.
+          el('button', { type: 'button', role: 'tab', classe: 'inv-tb-onglet inv-tb-onglet-synthese', 'aria-selected': String(synthese), title: 'Synthèse A3 de la check-list IADE du jour, historique des jours précédents',
+            surclick: () => choisir(ONGLET_SYNTHESE) }, '📋 Synthèse du jour'),
+          ...primaires.map((c) => {
           const r = resumeTableau(c);
-          return el('button', { type: 'button', role: 'tab', classe: `inv-tb-onglet ${r.classe}`, 'aria-selected': String(c.id === actuel.id), title: r.b.texte,
+          return el('button', { type: 'button', role: 'tab', classe: `inv-tb-onglet ${r.classe}`, 'aria-selected': String(Boolean(actuel) && c.id === actuel.id), title: r.b.texte,
             surclick: () => { try { localStorage.setItem(CLE_TABLEAU, c.id); } catch (e) { /* stockage indisponible */ } rendre({ garderPosition: true }); } },
             el('span', { classe: `inv-tb-pastille ${r.classe}`, 'aria-hidden': 'true' }), c.nom);
         }));
+        if (synthese) return [onglets, ...vueSynthese()];
         const max = niveauxTableau();
         const prof = Math.max(1, profondeur(actuel.id));
         const regler = (n) => { try { localStorage.setItem(CLE_TB_NIVEAUX, String(n)); } catch (e) { /* stockage indisponible */ } rendre({ garderPosition: true }); };
