@@ -4103,6 +4103,7 @@ const Inventaires = (() => {
       toutCocher.hidden = !cases.length;
       toutCocher.textContent = nc === cases.length ? 'Tout décocher' : 'Tout cocher';
       groupes.forEach((g) => g.maj());
+      sections.forEach((g) => g.majPeremption());
     };
     // Séparations : un intertitre par section, avec « Tout cocher » pour toute la section.
     const groupes = [];
@@ -4151,6 +4152,23 @@ const Inventaires = (() => {
           modifie();
         } });
         g.compte = el('span', { classe: 'inv-sep-compte' });
+        // Péremptions de la section, visibles même repliée : nombre de périmés (rouge) et de dates proches (orange).
+        const suivisSec = [];
+        for (let j = c.articles.indexOf(a) + 1; j < c.articles.length && !c.articles[j].separateur; j++) if (suiviPeremption(c.articles[j])) suivisSec.push(c.articles[j]);
+        g.perimes = el('span', { classe: 'inv-sep-alerte perime', hidden: true });
+        g.proches = el('span', { classe: 'inv-sep-alerte proche', hidden: true });
+        g.majPeremption = () => {
+          let perimes = 0; let proches = 0;
+          suivisSec.forEach((x) => {
+            const niveau = b.invalides[x.id] ? 'perime' : etatPeremption(dateCourante(c, x, b)).niveau;
+            if (niveau === 'perime') perimes++; else if (niveau === 'proche') proches++;
+          });
+          g.perimes.hidden = !perimes; g.perimes.textContent = `! ${perimes}`;
+          g.perimes.title = `${perimes} périmé${perimes > 1 ? 's' : ''}`;
+          g.proches.hidden = !proches; g.proches.textContent = `⏳ ${proches}`;
+          g.proches.title = `${proches} péremption${proches > 1 ? 's' : ''} proche${proches > 1 ? 's' : ''}`;
+          g.titre.setAttribute('aria-label', [a.nom, perimes ? g.perimes.title : '', proches ? g.proches.title : ''].filter(Boolean).join(', '));
+        };
         g.maj = () => {
           const n = g.membres.filter((x) => b.coches[x.id]).length;
           g.case.checked = g.membres.length > 0 && n === g.membres.length;
@@ -4158,7 +4176,7 @@ const Inventaires = (() => {
           g.compte.textContent = g.membres.length ? `${n}/${g.membres.length}` : '';
         };
         g.titre = el('button', { type: 'button', classe: 'inv-sep-titre', 'aria-expanded': 'false', surclick: () => ouvrirSection(sectionOuverte === g.id ? '' : g.id) },
-          el('span', { classe: 'inv-sep-fleche', 'aria-hidden': 'true', texte: '▸' }), el('span', { classe: 'inv-sep-nom', texte: a.nom }), g.compte);
+          el('span', { classe: 'inv-sep-fleche', 'aria-hidden': 'true', texte: '▸' }), el('span', { classe: 'inv-sep-nom', texte: a.nom }), g.perimes, g.proches, g.compte);
         if (g.membres.length) groupes.push(g); else g.maj = () => {};
         sections.push(g);
         liste.append(el('li', { classe: 'inv-separation inv-separation-repliable', 'data-section': g.id }, g.titre, g.membres.length ? g.case : null));
