@@ -5641,6 +5641,237 @@ const Inventaires = (() => {
     window.addEventListener('afterprint', () => page.remove(), { once: true });
     lancerImpression([feuille], 'imp-synthese');
   }
+  // ---------- Lecteur PDF intégré de la synthèse ----------
+  /*
+   * La feuille A3 est dessinée en image (SVG foreignObject → canvas, ~200 dpi), affichée dans un lecteur intégré
+   * (zoom au doigt ou aux boutons, double appui, plein écran) et mise dans un vrai fichier PDF A3 paysage
+   * (une page, image JPEG), écrit ici sans bibliothèque : téléchargement ou partage sans passer par l'impression.
+   */
+  const rendusSynthese = new Map(); // empreinte de la feuille → { image (URL), jpeg (octets), largeur, hauteur }
+  const imagesEnLigne = new Map(); // chemin d'une image de la feuille (logos) → data URL
+  let zoomLecteur = 1; // 1 = page à la largeur du lecteur
+  let pleinEcranLecteur = false;
+  let positionLecteur = { jour: '', x: 0, y: 0 }; // défilement gardé quand la vue est redessinée (synchronisation)
+  const PDF_DPI = 200;
+
+  async function enDataUrl(src) {
+    if (/^data:/.test(src)) return src;
+    if (imagesEnLigne.has(src)) return imagesEnLigne.get(src);
+    try {
+      const blob = await (await fetch(src)).blob();
+      const url = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(blob); });
+      imagesEnLigne.set(src, url);
+      return url;
+    } catch (e) { return ''; }
+  }
+  /** Règles de style de la feuille (toutes celles qui parlent de « synth- »), recopiées dans l'image. */
+  function stylesSynthese() {
+    const regles = [];
+    [...document.styleSheets].forEach((f) => {
+      let liste = [];
+      try { liste = [...f.cssRules]; } catch (e) { return; }
+      liste.forEach((r) => { if (r.selectorText && r.selectorText.includes('synth-')) regles.push(r.cssText); });
+    });
+    return regles.join('\n');
+  }
+  /** Feuille déjà mesurée (police ajustée) → canvas haute définition. */
+  async function dessinerFeuille(feuille) {
+    const largeur = feuille.offsetWidth;
+    const hauteur = feuille.offsetHeight;
+    const copie = feuille.cloneNode(true);
+    copie.style.transform = 'none';
+    copie.style.position = 'static';
+    await Promise.all([...copie.querySelectorAll('img')].map(async (img) => { img.setAttribute('src', await enDataUrl(img.getAttribute('src') || '')); }));
+    const xhtml = new XMLSerializer().serializeToString(copie);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${largeur}" height="${hauteur}"><foreignObject x="0" y="0" width="100%" height="100%">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" style="margin:0;background:#fff"><style>${stylesSynthese().replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+    const image = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Image de la feuille impossible')); i.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+    const echelle = (PDF_DPI / 96);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(largeur * echelle);
+    canvas.height = Math.round(hauteur * echelle);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(echelle, echelle);
+    ctx.drawImage(image, 0, 0, largeur, hauteur);
+    return canvas;
+  }
+  /** PDF d'une page A3 paysage (marges 8 mm) contenant l'image JPEG de la feuille. */
+  function pdfDepuisJpeg(jpeg, l, h) {
+    const mm = 72 / 25.4;
+    const [pw, ph, marge] = [420 * mm, 297 * mm, 8 * mm];
+    const enc = new TextEncoder();
+    const morceaux = [];
+    let taille = 0;
+    const decalages = [];
+    const ajouter = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; morceaux.push(b); taille += b.length; };
+    const objet = (n, debut, flux = null, fin = '') => {
+      decalages[n] = taille;
+      ajouter(`${n} 0 obj\n${debut}`);
+      if (flux) { ajouter('\nstream\n'); ajouter(flux); ajouter('\nendstream'); }
+      ajouter(`${fin}\nendobj\n`);
+    };
+    const f = (x) => x.toFixed(2);
+    const dessin = enc.encode(`q ${f(pw - 2 * marge)} 0 0 ${f(ph - 2 * marge)} ${f(marge)} ${f(marge)} cm /Im0 Do Q`);
+    ajouter('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    objet(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    objet(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    objet(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(pw)} ${f(ph)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+    objet(4, `<< /Type /XObject /Subtype /Image /Width ${l} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, jpeg);
+    objet(5, `<< /Length ${dessin.length} >>`, dessin);
+    const xref = taille;
+    ajouter(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map((n) => `${String(decalages[n]).padStart(10, '0')} 00000 n \n`).join('')}`);
+    ajouter(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(morceaux, { type: 'application/pdf' });
+  }
+  /** Rendu de la feuille (gardé tant qu'elle ne change pas). */
+  async function rendreSynthese(feuille) {
+    const cleRendu = feuille.outerHTML;
+    if (rendusSynthese.has(cleRendu)) return rendusSynthese.get(cleRendu);
+    const canvas = await dessinerFeuille(feuille);
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.88));
+    const r = { image: URL.createObjectURL(blob), jpeg: new Uint8Array(await blob.arrayBuffer()), largeur: canvas.width, hauteur: canvas.height };
+    [...rendusSynthese.keys()].slice(0, Math.max(0, rendusSynthese.size - 3)).forEach((k) => { URL.revokeObjectURL(rendusSynthese.get(k).image); rendusSynthese.delete(k); });
+    rendusSynthese.set(cleRendu, r);
+    return r;
+  }
+  const nomPdfSynthese = (j) => `Check-list IADE ${j}.pdf`;
+  async function fichierPdf(r, j) {
+    return new File([pdfDepuisJpeg(r.jpeg, r.largeur, r.hauteur)], nomPdfSynthese(j), { type: 'application/pdf' });
+  }
+  function telechargerPdf(fichier) {
+    const url = URL.createObjectURL(fichier);
+    const a = el('a', { href: url, download: fichier.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  /** Lecteur : barre d'outils, page grise façon lecteur PDF, zoom au doigt (pincer, double appui) et aux boutons. */
+  function lecteurSynthese(s, j) {
+    const page = el('div', { classe: 'synth-lecteur-page' }, el('p', { classe: 'synth-lecteur-attente', texte: 'Préparation du PDF…' }));
+    const vue = el('div', { classe: 'synth-lecteur-vue', tabindex: '0', 'aria-label': 'Aperçu du PDF' }, page);
+    const pourcent = el('span', { classe: 'synth-lecteur-pourcent', 'aria-live': 'polite' });
+    let rendu = null;
+    const appliquerZoom = (z, cx = null, cy = null) => {
+      const avant = zoomLecteur;
+      zoomLecteur = Math.max(1, Math.min(6, z));
+      // On garde sous le doigt (ou au centre) le même point de la page.
+      const px = cx === null ? vue.clientWidth / 2 : cx;
+      const py = cy === null ? vue.clientHeight / 2 : cy;
+      const fx = (vue.scrollLeft + px) / (page.offsetWidth || 1);
+      const fy = (vue.scrollTop + py) / (page.offsetHeight || 1);
+      page.style.width = `${zoomLecteur * 100}%`;
+      vue.scrollLeft = fx * page.offsetWidth - px;
+      vue.scrollTop = fy * page.offsetHeight - py;
+      pourcent.textContent = `${Math.round(zoomLecteur * 100)} %`;
+      if (avant !== zoomLecteur) boutons.moins.disabled = zoomLecteur <= 1;
+    };
+    const outil = (texte, label, action, extra = {}) => el('button', { type: 'button', classe: 'cfg-mini', texte, 'aria-label': label, title: label, surclick: action, ...extra });
+    const boutons = {
+      moins: outil('−', 'Dézoomer', () => appliquerZoom(zoomLecteur / 1.5)),
+      plus: outil('+', 'Zoomer', () => appliquerZoom(zoomLecteur * 1.5)),
+      ajuster: outil('↔', 'Page entière', () => appliquerZoom(1)),
+    };
+    const lecteur = el('div', { classe: `synth-lecteur${pleinEcranLecteur ? ' plein' : ''}` });
+    const basculerPlein = () => {
+      pleinEcranLecteur = !pleinEcranLecteur;
+      lecteur.classList.toggle('plein', pleinEcranLecteur);
+      document.body.classList.toggle('synth-lecteur-ouvert', pleinEcranLecteur);
+      boutonPlein.textContent = pleinEcranLecteur ? '✕' : '⛶';
+      boutonPlein.setAttribute('aria-label', pleinEcranLecteur ? 'Quitter le plein écran' : 'Plein écran');
+      requestAnimationFrame(() => appliquerZoom(zoomLecteur));
+    };
+    const boutonPlein = outil(pleinEcranLecteur ? '✕' : '⛶', pleinEcranLecteur ? 'Quitter le plein écran' : 'Plein écran', basculerPlein);
+    const pret = (action) => async () => {
+      if (!rendu) return;
+      try { await action(await fichierPdf(rendu, j)); } catch (e) { if (e && e.name !== 'AbortError') messageVue('PDF impossible à créer sur cet appareil.', 'erreur'); }
+    };
+    const boutonTelecharger = outil('⬇ PDF', 'Télécharger le PDF', pret(telechargerPdf), { disabled: true });
+    const peutPartager = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] });
+    const boutonPartager = peutPartager ? outil('Partager', 'Partager le PDF', pret((f) => navigator.share({ files: [f], title: f.name })), { disabled: true }) : null;
+    lecteur.append(
+      el('div', { classe: 'synth-lecteur-barre' },
+        boutons.moins, pourcent, boutons.plus, boutons.ajuster,
+        el('span', { classe: 'synth-lecteur-nom', texte: nomPdfSynthese(j) }),
+        boutonTelecharger, boutonPartager,
+        outil('🖨', 'Imprimer', () => imprimerSynthese(calculerSynthese(j))),
+        boutonPlein),
+      vue);
+    if (pleinEcranLecteur) document.body.classList.add('synth-lecteur-ouvert');
+
+    // Pincer pour zoomer (deux doigts), double appui pour zoomer / revenir à la page entière.
+    const doigts = new Map();
+    let depart = null;
+    let dernierAppui = 0;
+    vue.addEventListener('pointerdown', (e) => {
+      doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (doigts.size === 2) {
+        const [a, b] = [...doigts.values()];
+        depart = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoomLecteur };
+      }
+      if (e.pointerType !== 'mouse' && doigts.size === 1) {
+        const maintenant = Date.now();
+        if (maintenant - dernierAppui < 300) {
+          const r = vue.getBoundingClientRect();
+          appliquerZoom(zoomLecteur > 1.2 ? 1 : 3, e.clientX - r.left, e.clientY - r.top);
+          dernierAppui = 0;
+        } else dernierAppui = maintenant;
+      }
+    });
+    vue.addEventListener('pointermove', (e) => {
+      if (!doigts.has(e.pointerId)) return;
+      doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (doigts.size === 2 && depart) {
+        const [a, b] = [...doigts.values()];
+        const r = vue.getBoundingClientRect();
+        appliquerZoom(depart.z * (Math.hypot(a.x - b.x, a.y - b.y) / (depart.d || 1)), (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      }
+    });
+    const lever = (e) => { doigts.delete(e.pointerId); if (doigts.size < 2) depart = null; };
+    vue.addEventListener('pointerup', lever);
+    vue.addEventListener('pointercancel', lever);
+    vue.addEventListener('scroll', () => { if (page.querySelector('img')) positionLecteur = { jour: j, x: vue.scrollLeft / (page.offsetWidth || 1), y: vue.scrollTop / (page.offsetHeight || 1) }; }, { passive: true });
+    vue.addEventListener('dblclick', (e) => { const r = vue.getBoundingClientRect(); appliquerZoom(zoomLecteur > 1.2 ? 1 : 3, e.clientX - r.left, e.clientY - r.top); });
+    vue.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return; // Ctrl + molette (ou pincement du pavé tactile) : zoom
+      e.preventDefault();
+      const r = vue.getBoundingClientRect();
+      appliquerZoom(zoomLecteur * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+
+    // Feuille montée hors de l'écran pour régler la police, puis dessinée en image.
+    const feuille = feuilleSynthese(s);
+    const mesure = el('div', { classe: 'synth-mesure', 'aria-hidden': 'true' }, feuille);
+    requestAnimationFrame(async () => {
+      if (!lecteur.isConnected) return;
+      document.body.append(mesure);
+      ajusterFeuille(feuille, null);
+      try {
+        rendu = await rendreSynthese(feuille);
+        if (!page.isConnected) return;
+        page.replaceChildren(el('img', { src: rendu.image, alt: `Synthèse de la check-list IADE du ${dateLongue(j)}`, draggable: 'false' }));
+        boutonTelecharger.disabled = false;
+        if (boutonPartager) boutonPartager.disabled = false;
+        appliquerZoom(zoomLecteur);
+        if (positionLecteur.jour === j) { vue.scrollLeft = positionLecteur.x * page.offsetWidth; vue.scrollTop = positionLecteur.y * page.offsetHeight; }
+      } catch (e) {
+        // Image impossible (navigateur ancien) : la feuille elle-même, réduite à la largeur du lecteur.
+        mesure.remove();
+        const cadre = el('div', { classe: 'synth-cadre' }, feuille);
+        page.replaceChildren(cadre);
+        ajusterFeuille(feuille, cadre);
+        return;
+      }
+      mesure.remove();
+    });
+    pourcent.textContent = `${Math.round(zoomLecteur * 100)} %`;
+    boutons.moins.disabled = zoomLecteur <= 1;
+    return lecteur;
+  }
+
   function vueSynthese() {
     const aujourdhui = jour();
     const j = jourSynthese && jourSynthese < aujourdhui ? jourSynthese : aujourdhui;
@@ -5654,27 +5885,15 @@ const Inventaires = (() => {
     let etatTexte = '';
     if (chargementSynthese === j) etatTexte = 'Chargement…';
     else if (erreurSynthese.jour === j) etatTexte = j === aujourdhui ? `${erreurSynthese.texte} Données de cet appareil.` : `${erreurSynthese.texte} ${gardee ? 'Dernière lecture gardée sur cet appareil.' : 'Ce jour n\'a pas pu être lu : réseau nécessaire.'}`;
-    const cadre = el('div', { classe: 'synth-cadre' });
-    const feuille = feuilleSynthese(s);
-    cadre.append(feuille);
-    requestAnimationFrame(() => { if (cadre.isConnected) ajusterFeuille(feuille, cadre); });
-    if (typeof ResizeObserver !== 'undefined') {
-      let largeur = 0;
-      const obs = new ResizeObserver(() => {
-        if (!cadre.isConnected) { if (largeur) obs.disconnect(); return; }
-        if (cadre.clientWidth !== largeur) { largeur = cadre.clientWidth; ajusterFeuille(feuille, cadre); }
-      });
-      obs.observe(cadre);
-    }
     return [
       el('div', { classe: 'synth-nav' },
         el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Jour précédent', texte: '◀', surclick: () => decaler(-1) }),
         champDate,
         el('button', { type: 'button', classe: 'cfg-mini', 'aria-label': 'Jour suivant', texte: '▶', disabled: j >= aujourdhui, surclick: () => decaler(1) }),
         j < aujourdhui ? el('button', { type: 'button', classe: 'cfg-mini', texte: 'Aujourd\'hui', surclick: () => { jourSynthese = ''; rendre({ garderPosition: true }); } }) : null,
-        el('button', { type: 'button', classe: 'principal synth-imprimer', texte: '🖨 Imprimer / PDF A3', surclick: () => imprimerSynthese(calculerSynthese(j)) })),
-      el('p', { classe: 'consigne synth-etat', role: 'status', texte: etatTexte || `${dateLongue(j).replace(/^./, (x) => x.toUpperCase())}${j === aujourdhui ? ' (aujourd\'hui)' : ''}. Pincez pour zoomer sur la feuille.` }),
-      cadre,
+      ),
+      el('p', { classe: 'consigne synth-etat', role: 'status', texte: etatTexte || `${dateLongue(j).replace(/^./, (x) => x.toUpperCase())}${j === aujourdhui ? ' (aujourd\'hui)' : ''}. Pincez ou touchez deux fois pour zoomer.` }),
+      lecteurSynthese(s, j),
     ];
   }
 
@@ -9489,6 +9708,7 @@ const Inventaires = (() => {
   }
 
   function rendre({ garderPosition = false, focus = '' } = {}) {
+    document.body.classList.remove('synth-lecteur-ouvert'); // le lecteur plein écran la remet s'il est encore affiché
     fermerVisionneuse(); // l'afficheur immersif est recréé à chaque affichage
     if (!zone || zone.hidden) return;
     let id = idCourant();
@@ -10456,6 +10676,8 @@ const Inventaires = (() => {
   }
   function masquer() {
     if (zone) zone.hidden = true;
+    pleinEcranLecteur = false;
+    document.body.classList.remove('synth-lecteur-ouvert');
     document.body.classList.remove('vue-inv-checklist', 'inv-avec-valider', 'inv-dans-modele');
   }
   /** Après un envoi de la file d'attente (app.js) : met à jour la ligne d'état. */

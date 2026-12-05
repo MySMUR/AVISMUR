@@ -4322,3 +4322,18 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
   body.impression-inventaire #inv-impression.imp-synthese { padding: 0; margin: 0; font-size: 8pt; }
   #inv-impression.imp-synthese .synth-feuille { transform: none; }
 }
+/* Lecteur PDF intégré de la synthèse */
+.synth-lecteur { display: flex; flex-direction: column; background: #525659; border-radius: 6px; overflow: hidden; height: min(78vh, 60rem); }
+.synth-lecteur.plein { position: fixed; inset: 0; z-index: 2000; border-radius: 0; height: auto; }
+body.synth-lecteur-ouvert { overflow: hidden; }
+.synth-lecteur-barre { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; padding: 0.4rem 0.5rem; background: #323639; color: #fff; }
+.synth-lecteur-barre .cfg-mini { min-width: 2.4rem; background: #4a4f53; color: #fff; border-color: #6b7075; }
+.synth-lecteur-barre .cfg-mini:disabled { opacity: 0.45; }
+.synth-lecteur-pourcent { min-width: 3.4rem; text-align: center; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.synth-lecteur-nom { flex: 1; min-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; opacity: 0.85; text-align: center; }
+.synth-lecteur-vue { flex: 1; min-height: 0; overflow: auto; padding: 0.6rem; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.synth-lecteur-page { width: 100%; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); margin: 0 auto; }
+.synth-lecteur-page img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+.synth-lecteur-attente { margin: 0; padding: 3rem 1rem; text-align: center; color: #556; }
+.synth-mesure { position: absolute; left: -100000px; top: 0; }
+@media (max-width: 40rem) { .synth-lecteur-nom { display: none; } }
