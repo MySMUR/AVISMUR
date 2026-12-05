@@ -4257,7 +4257,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .synth-cadre .synth-feuille { transform-origin: 0 0; position: absolute; top: 0; left: 0; }
 .synth-feuille {
   --synth-police: 8pt; --synth-bleu: #1d5fa8; --synth-rouge: #b3261e; --synth-vert: #1f7a35;
-  width: 404mm; height: 281mm; display: flex; flex-direction: column; box-sizing: border-box; padding: 0;
+  width: 404mm; height: 281mm; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; padding: 0;
   background: #fff; color: #1b2733; font: var(--synth-police)/1.25 "DejaVu Sans", Arial, sans-serif; text-align: left;
   print-color-adjust: exact; -webkit-print-color-adjust: exact;
 }
@@ -4271,7 +4271,10 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .synth-kpi div { border: 0.6pt solid #b9c7d6; border-radius: 2mm; padding: 1mm 2mm; text-align: center; min-width: 19mm; font-size: 6.5pt; line-height: 1.2; }
 .synth-kpi b { display: block; font-size: 12pt; }
 .synth-kpi .ko b { color: var(--synth-rouge); }
-.synth-grille { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2mm; }
+.synth-grille { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 2mm; }
+.synth-col { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; row-gap: 1.5mm; }
+.synth-veh { flex: none; }
+.synth-veh.suite .synth-vh { border-bottom-style: dashed; }
 .synth-veh { min-width: 0; min-height: 0; overflow: hidden; border: 0.6pt solid #b9c7d6; border-radius: 1.5mm; padding: 1mm 1.2mm; }
 .synth-veh.hors { background: repeating-linear-gradient(135deg, #fff 0 2.2mm, #eceff3 2.2mm 4.4mm); color: #7a8592; }
 .synth-vh { display: flex; align-items: baseline; gap: 1.2mm; border-bottom: 0.6pt solid var(--synth-bleu); padding-bottom: 0.6mm; margin-bottom: 0.6mm; white-space: nowrap; }
@@ -4287,11 +4290,11 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .synth-veh tr.n1 td.synth-nom { font-weight: 600; }
 .synth-veh tr.n2 td.synth-nom { padding-left: 2.4mm; }
 .synth-veh tr.n2 td.synth-nom::before { content: "└ "; color: #99a; }
-.synth-veh td.synth-id { width: 27mm; font-size: 0.85em; }
+.synth-veh td.synth-id { width: 31%; font-size: 0.85em; }
 .synth-veh td.synth-id small { font-size: 0.8em; color: #445; }
-.synth-veh td.synth-h { width: 12mm; font-size: 0.75em; color: #778; text-align: right; }
+.synth-veh td.synth-h { width: 16%; font-size: 0.75em; color: #778; text-align: right; }
 .synth-veh tr.synth-det td { font-size: 0.8em; padding-top: 0; white-space: normal; color: var(--synth-rouge); font-weight: 700; }
-.synth-vide { display: inline-block; width: 24mm; border-bottom: 0.5pt dotted #99a; height: 2mm; }
+.synth-vide { display: inline-block; width: 90%; border-bottom: 0.5pt dotted #99a; height: 2mm; }
 .synth-case { display: inline-flex; align-items: center; justify-content: center; width: 3.2mm; height: 3.2mm; border: 0.6pt solid #556; border-radius: 0.5mm; font-size: 6.5pt; font-weight: 700; line-height: 1; vertical-align: middle; }
 .synth-case.ok { background: #e3f3e6; color: var(--synth-vert); border-color: var(--synth-vert); }
 .synth-case.ko { background: #fbe4e2; color: var(--synth-rouge); border-color: var(--synth-rouge); }
@@ -4304,7 +4307,8 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .synth-enc { flex: 1; min-width: 0; overflow: hidden; border: 0.6pt solid #b9c7d6; border-radius: 1.5mm; padding: 1mm 1.5mm; }
 .synth-enc h3 { margin: 0 0 0.6mm; font-size: 8pt; color: var(--synth-bleu); }
 .synth-enc.ko h3 { color: var(--synth-rouge); }
-.synth-enc td { border-bottom: 0.3pt solid #e3e8ee; padding: 0.3mm 0.5mm; height: 3.4mm; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; }
+.synth-enc td { border-bottom: 0.3pt solid #e3e8ee; padding: 0.3mm 0.5mm; height: 3.4mm; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.synth-enc tr.synth-autres td { font-style: italic; color: #556; font-weight: 400; text-align: left; }
 .synth-enc td:first-child { font-weight: 600; width: 36%; }
 .synth-enc td:last-child { text-align: right; color: #778; width: 17%; white-space: nowrap; }
 .synth-enc tr.th td { font-size: 0.75em; color: #667; font-weight: 700; height: auto; }

@@ -5543,35 +5543,103 @@ const Inventaires = (() => {
     else if (id.attendu) td.append(el('span', { classe: 'synth-vide' }));
     return td;
   }
-  function cadreSynthese(s, c) {
+  /** Lignes d'un cadre, par groupes insécables (une ligne et, dessous, ses manquants). */
+  function groupesCadre(s, c) {
+    return c.lignes.map((l) => {
+      const g = [el('tr', { classe: `n${l.niveau} ${l.statut}` },
+        el('td', { classe: 'synth-st' }, caseSynthese(c.hors ? 'nc' : l.statut)),
+        el('td', { classe: 'synth-nom', title: l.nom, texte: l.nom }),
+        celluleIdentifiant(c.hors ? {} : l.ident),
+        el('td', { classe: 'synth-h', texte: heureInit(s, l.derniere) }))];
+      if (l.manquants.length && !c.hors) {
+        g.push(el('tr', { classe: 'synth-det ko' }, el('td'), el('td', { colspan: '3', texte: l.manquants.map((m) => (m.ou ? `${m.ou} : ${m.nom}` : m.nom)).join(' ; ') })));
+      }
+      return g;
+    });
+  }
+  /** Cadre d'un contenant primaire (vide : les lignes y sont rangées ensuite) ; « suite » quand il continue dans la colonne suivante. */
+  function sectionCadre(c, suite) {
     const lignes = c.lignes;
     const faites = lignes.filter((l) => ['ok', 'ko', 'sc'].includes(l.statut)).length;
     const utiles = lignes.filter((l) => l.statut !== 'nc').length;
     const ko = lignes.filter((l) => l.statut === 'ko').length;
-    const corps = el('tbody');
-    lignes.forEach((l) => {
-      corps.append(el('tr', { classe: `n${l.niveau} ${l.statut}` },
-        el('td', { classe: 'synth-st' }, caseSynthese(c.hors ? 'nc' : l.statut)),
-        el('td', { classe: 'synth-nom', title: l.nom, texte: l.nom }),
-        celluleIdentifiant(c.hors ? {} : l.ident),
-        el('td', { classe: 'synth-h', texte: heureInit(s, l.derniere) })));
-      if (l.manquants.length && !c.hors) {
-        corps.append(el('tr', { classe: 'synth-det ko' }, el('td'), el('td', { colspan: '3', texte: l.manquants.map((m) => (m.ou ? `${m.ou} : ${m.nom}` : m.nom)).join(' ; ') })));
-      }
-    });
-    return el('section', { classe: `synth-veh${c.hors ? ' hors' : ''}` },
+    return el('section', { classe: `synth-veh${c.hors ? ' hors' : ''}${suite ? ' suite' : ''}` },
       el('div', { classe: 'synth-vh' },
         el('span', { classe: 'synth-fam', texte: FAMILLES_SYNTHESE[c.fam] || c.fam }),
         el('b', { texte: c.p.nom }),
-        el('span', { classe: 'synth-pos', texte: c.position }),
-        c.hors ? el('span', { classe: 'synth-hors', texte: c.hors }) : el('span', { classe: 'synth-cpt', texte: `${faites}/${utiles}` }),
-        !c.hors && ko ? el('span', { classe: 'synth-cpt ko', texte: `✗ ${ko}` }) : null),
-      lignes.length ? el('table', {}, corps) : el('p', { classe: 'synth-rien', texte: 'Aucun sous-inventaire.' }));
+        suite ? el('span', { classe: 'synth-pos', texte: '(suite)' }) : el('span', { classe: 'synth-pos', texte: c.position }),
+        suite ? null : (c.hors ? el('span', { classe: 'synth-hors', texte: c.hors }) : el('span', { classe: 'synth-cpt', texte: `${faites}/${utiles}` })),
+        !suite && !c.hors && ko ? el('span', { classe: 'synth-cpt ko', texte: `✗ ${ko}` }) : null),
+      lignes.length ? el('table', {}, el('tbody')) : el('p', { classe: 'synth-rien', texte: 'Aucun sous-inventaire.' }));
+  }
+  /*
+   * Rangement des cadres en colonnes de hauteur fixe, dans l'ordre (de haut en bas, puis colonne suivante) :
+   * un cadre trop long continue en haut de la colonne suivante sous l'en-tête « (suite) ». Hauteurs mesurées une fois,
+   * puis rangement calculé. Renvoie false si tout ne tient pas dans `nb` colonnes.
+   */
+  function rangerCadres(feuille, nb, force = false) {
+    const grille = feuille.querySelector('.synth-grille');
+    const { s } = grille.donneesSynthese;
+    grille.style.gridTemplateColumns = `repeat(${nb}, minmax(0, 1fr))`;
+    const cols = Array.from({ length: nb }, () => el('div', { classe: 'synth-col' }));
+    grille.replaceChildren(...cols);
+    const H = cols[0].clientHeight;
+    const ecart = parseFloat(getComputedStyle(cols[0]).rowGap) || 0;
+    const mesures = s.cadres.map((c) => {
+      const sec = sectionCadre(c, false);
+      const groupes = groupesCadre(s, c);
+      const tb = sec.querySelector('tbody');
+      if (tb) groupes.forEach((g) => tb.append(...g));
+      cols[0].append(sec);
+      return { c, sec, tb, groupes };
+    });
+    mesures.forEach((m) => {
+      m.hTete = m.sec.offsetHeight - (m.tb ? m.tb.offsetHeight : 0);
+      m.hG = m.groupes.map((g) => g.reduce((t, r) => t + r.offsetHeight, 0));
+    });
+    cols[0].replaceChildren();
+    const plan = cols.map(() => []);
+    let ci = 0;
+    let libre = H;
+    // Colonne suivante ; en dernier recours (force), tout le reste va dans la dernière, coupée en bas.
+    const suivante = () => {
+      if (ci + 1 >= nb) { if (!force) return false; libre = Infinity; return true; }
+      ci += 1;
+      libre = H;
+      return true;
+    };
+    for (const m of mesures) {
+      let i = 0;
+      let suite = false;
+      for (;;) {
+        const besoin = m.hTete + (m.hG[i] || 0) + (plan[ci].length ? ecart : 0);
+        if (besoin > libre) {
+          if (plan[ci].length) { if (!suivante()) return false; continue; }
+          if (!force) return false; // ne tient même pas seul dans une colonne
+          libre = Infinity;
+        }
+        libre -= besoin;
+        const part = { m, suite, groupes: [] };
+        if (i < m.groupes.length) { part.groupes.push(i); i += 1; }
+        while (i < m.groupes.length && m.hG[i] <= libre) { libre -= m.hG[i]; part.groupes.push(i); i += 1; }
+        plan[ci].push(part);
+        if (i >= m.groupes.length) break;
+        if (!suivante()) return false;
+        suite = true;
+      }
+    }
+    plan.forEach((parts, k) => parts.forEach((p) => {
+      const sec = sectionCadre(p.m.c, p.suite);
+      const tb = sec.querySelector('tbody');
+      if (tb) p.groupes.forEach((i) => tb.append(...p.m.groupes[i]));
+      cols[k].append(sec);
+    }));
+    return true;
   }
   function encadreSynthese(titre, entetes, lignes, classe = '', vides = 6) {
     const t = el('table');
     if (entetes) t.append(el('tr', { classe: 'th' }, ...entetes.map((x) => el('td', { texte: x }))));
-    lignes.forEach((l) => t.append(el('tr', {}, ...l.map((x) => (x instanceof Node ? el('td', {}, x) : el('td', { texte: String(x) }))))));
+    lignes.forEach((l) => t.append(el('tr', { classe: 'donnee' }, ...l.map((x) => (x instanceof Node ? el('td', {}, x) : el('td', { texte: String(x) }))))));
     const n = Math.max(1, (entetes || lignes[0] || [1, 2, 3]).length);
     for (let i = lignes.length; i < vides; i += 1) t.append(el('tr', {}, ...Array.from({ length: n }, () => el('td', { texte: ' ' }))));
     return el('div', { classe: `synth-enc ${classe}` }, el('h3', { texte: titre }), t);
@@ -5622,7 +5690,7 @@ const Inventaires = (() => {
           kpi(s.ctx.stup ? (s.stupV ? (ecartsStup ? `✗ ${ecartsStup}` : '0') : '—') : '—', s.stupV ? 'écart stupéfiants' : 'coffre non vérifié', ecartsStup > 0),
           kpi(String(s.participants.length), 'participants'), kpi(String(ch.aFaire), ch.aFaire > 1 ? 'véhicules à faire' : 'véhicule à faire')),
         el('img', { src: 'img/logo-cha.png', alt: '' })),
-      el('div', { classe: 'synth-grille', style: `grid-template-rows: repeat(${Math.max(1, Math.ceil(s.cadres.length / 5))}, 1fr)` }, ...s.cadres.map((c) => cadreSynthese(s, c))),
+      (() => { const g = el('div', { classe: 'synth-grille' }); g.donneesSynthese = { s }; return g; })(),
       el('div', { classe: 'synth-bas' },
         encadreSynthese('✗ Manquants / anomalies', null, s.manquants.map((m) => [m.chemin, m.nom, heureInit(s, m.v)]), 'ko'),
         encadreSynthese('Remarques', null, s.remarques.map((r) => [r.ou, r.texte, heureInit(s, r.v)])),
@@ -5637,10 +5705,31 @@ const Inventaires = (() => {
   }
   /** Police réduite tant qu'un cadre déborde (la feuille garde une page) ; puis mise à l'échelle de l'écran. */
   function ajusterFeuille(feuille, cadre) {
-    let taille = 8;
-    feuille.style.setProperty('--synth-police', `${taille}pt`);
-    const deborde = () => [...feuille.querySelectorAll('.synth-veh, .synth-enc')].some((x) => x.scrollHeight > x.clientHeight + 1);
-    while (deborde() && taille > 5) { taille -= 0.25; feuille.style.setProperty('--synth-police', `${taille}pt`); }
+    // Plus grande police (8 pt → 5 pt) pour laquelle les cadres tiennent en 5, sinon 6 colonnes.
+    const encadresDebordent = () => [...feuille.querySelectorAll('.synth-enc')].some((x) => x.scrollHeight > x.clientHeight + 1);
+    let range = false;
+    for (let taille = 8; taille >= 5 && !range; taille -= 0.25) {
+      feuille.style.setProperty('--synth-police', `${taille}pt`);
+      if (encadresDebordent() && taille > 6.5) continue;
+      range = rangerCadres(feuille, 5) || rangerCadres(feuille, 6);
+    }
+    if (!range) rangerCadres(feuille, 6, true);
+    // Encadrés du bas trop remplis : dernières lignes remplacées par « + N autres ».
+    feuille.querySelectorAll('.synth-enc:not(.synth-stup)').forEach((enc) => {
+      const t = enc.querySelector('table');
+      if (!t) return;
+      let retirees = 0;
+      while (enc.scrollHeight > enc.clientHeight + 1 && t.rows.length > 2) {
+        const r = t.rows[t.rows.length - 1];
+        if (r.classList.contains('donnee')) retirees += 1;
+        r.remove();
+      }
+      if (retirees) {
+        const r = t.rows[t.rows.length - 1];
+        if (r.classList.contains('donnee')) retirees += 1;
+        r.replaceWith(el('tr', { classe: 'synth-autres' }, el('td', { colspan: String(r.cells.length || 3), texte: `+ ${retirees} autre${retirees > 1 ? 's' : ''} (voir les cadres)` })));
+      }
+    });
     if (!cadre) return;
     const echelle = Math.min(1, cadre.clientWidth / feuille.offsetWidth);
     feuille.style.transform = `scale(${echelle})`;
