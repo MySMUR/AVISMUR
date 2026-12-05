@@ -4290,7 +4290,7 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .synth-veh tr.n1 td.synth-nom { font-weight: 600; }
 .synth-veh tr.n2 td.synth-nom { padding-left: 2.4mm; }
 .synth-veh tr.n2 td.synth-nom::before { content: "└ "; color: #99a; }
-.synth-veh td.synth-id { width: 31%; font-size: 0.85em; }
+.synth-veh td.synth-id { width: 31%; font-size: 0.85em; white-space: normal; overflow-wrap: anywhere; }
 .synth-veh td.synth-id small { font-size: 0.8em; color: #445; }
 .synth-veh td.synth-h { width: 16%; font-size: 0.75em; color: #778; text-align: right; }
 .synth-veh tr.synth-det td { font-size: 0.8em; padding-top: 0; white-space: normal; color: var(--synth-rouge); font-weight: 700; }

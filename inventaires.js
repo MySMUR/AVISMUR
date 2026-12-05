@@ -5399,10 +5399,11 @@ const Inventaires = (() => {
       const val = v && v.valeurs ? String(v.valeurs[a.id] || '').trim() : '';
       if (val) ajouter(appareilDe(a, val), val);
     });
-    if (!appareils.length && (contenantBiomed(x) || r.emplacement)) {
+    if (!appareils.length && contenantBiomed(x)) {
       const app = appareilDuContenant(x);
       if (app) ajouter(app);
     }
+    if (appareils.length > 1) appareils.forEach((y) => { y.biomed = ''; });
     if (appareils.length) return { appareils };
     if (r.emplacement) {
       const n = String(x.nom).match(/n[°o]\s*\S+/i);
@@ -5437,12 +5438,28 @@ const Inventaires = (() => {
       });
       return l;
     };
+    // Niveau 1 : les contenants posés dans le primaire. Dessous : seulement le matériel biomédical qu'ils renferment,
+    // à quelque profondeur que ce soit (scope, PSE, Hémocue…) ; tout le reste compte dans la ligne de niveau 1.
+    const estMateriel = (c) => Boolean(c) && contenantBiomed(c);
+    const attendMateriel = (f) => modelesEmplacement(f).some((m) => estMateriel(contenant(m)));
+    const materielsDans = (cont) => {
+      const out = [];
+      const visiter = (id) => enfantsSynthese(id, ctx).forEach((f) => {
+        const r = resoudreSynthese(f, ctx);
+        if (!r.cont) { if (attendMateriel(f)) out.push({ r, dedans: [] }); return; }
+        if (estMateriel(r.cont)) { const m = { r, dedans: materielsDans(r.cont) }; out.push(m); return; }
+        visiter(r.cont.id);
+      });
+      visiter(cont.id);
+      return out;
+    };
+    const aplatir = (liste) => liste.flatMap((m) => [m, ...aplatir(m.dedans)]);
     enfantsSynthese(p.id, ctx).forEach((f) => {
       const r1 = resoudreSynthese(f, ctx);
-      const fils = r1.cont ? enfantsSynthese(r1.cont.id, ctx).map((g) => resoudreSynthese(g, ctx)) : [];
-      const stop = new Set(fils.map((r) => r.cont && r.cont.id).filter(Boolean));
+      const mats = r1.cont ? materielsDans(r1.cont) : [];
+      const stop = new Set(mats.map((m) => m.r.cont && m.r.cont.id).filter(Boolean));
       const l1 = ligne(1, r1, stop);
-      const l2 = fils.map((r) => ligne(2, r, new Set()));
+      const l2 = aplatir(mats).map((m) => ligne(2, m.r, new Set(m.dedans.map((d) => d.r.cont && d.r.cont.id).filter(Boolean))));
       l1.fils = l2;
       lignes.push(l1, ...l2);
     });
