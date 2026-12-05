@@ -5577,7 +5577,7 @@ const Inventaires = (() => {
   }
   function celluleIdentifiant(id) {
     const td = el('td', { classe: 'synth-id' });
-    if (id.appareils) id.appareils.forEach((a, i) => td.append(i ? ' + ' : '', el('b', { texte: a.interne }), a.biomed ? el('small', { texte: ` ${a.biomed}` }) : ''));
+    if (id.appareils) id.appareils.forEach((a, i) => td.append(i ? ' / ' : '', el('b', { texte: a.interne }), a.biomed ? el('small', { texte: ` ${a.biomed}` }) : ''));
     else if (id.texte) td.append(el('b', { texte: id.texte }));
     else if (id.attendu) td.append(el('span', { classe: 'synth-vide' }));
     return td;
