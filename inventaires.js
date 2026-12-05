@@ -5371,20 +5371,42 @@ const Inventaires = (() => {
     return out;
   }
   /** N° affiché : appareils relevés (n° interne + n° biomed), sinon ce qui distingue le contenant identifié (« n°3 »). */
+  /** N° interne SMUR d'un appareil (sans le modèle) ; matériel de prêt : sa référence (« PRÊT 03 »). */
+  const numAppareilSynthese = (app, val = '') => String(app.numInterne || app.pret || app.numSerie || val || '').trim();
+  /** Appareil lié à un contenant (Schiller vissé dans sa housse, scope de prêt…), s'il est seul à le désigner. */
+  function appareilDuContenant(x) {
+    const liens = lireJson(CLE_LIENS_APPAREILS, {});
+    const trouves = appareilsConnus().filter((app) => liens[app.id] === x.id || contenantDeAppareil(app, [x]) === x);
+    return trouves.length === 1 ? trouves[0] : null;
+  }
+  /**
+   * N° affiché : n° interne SMUR des appareils relevés (+ n° biomed en petit), sinon celui de l'appareil lié au contenant,
+   * sinon le n° du contenant identifié (« n°3 »). Jamais le modèle.
+   */
   function identifiantSynthese(r, ctx) {
     const x = r.cont;
     if (!x) return { attendu: true };
     const v = ctx.verifs[x.id];
     const appareils = [];
+    const ajouter = (app, val = '') => {
+      const brut = app ? numAppareilSynthese(app, val) : val;
+      if (!brut) return;
+      const interne = /^(n°|PR[ÊE]T)/i.test(brut) ? brut : `n°${brut}`;
+      if (!interne || appareils.some((y) => y.interne === interne)) return;
+      appareils.push({ interne, biomed: app && app.numBiomed && String(app.numBiomed) !== interne ? `BM ${app.numBiomed}` : '' });
+    };
     aCocher(x).filter((a) => a.controle === 'materiel').forEach((a) => {
       const val = v && v.valeurs ? String(v.valeurs[a.id] || '').trim() : '';
-      if (!val) return;
-      const app = appareilDe(a, val);
-      if (!app) { appareils.push({ interne: val, biomed: '' }); return; }
-      appareils.push({ interne: app.pret ? nomPret(app) : [app.modele || app.type, app.numInterne].filter(Boolean).join(' ') || val, biomed: app.numBiomed ? `BM ${app.numBiomed}` : '' });
+      if (val) ajouter(appareilDe(a, val), val);
     });
+    if (!appareils.length && (contenantBiomed(x) || r.emplacement)) {
+      const app = appareilDuContenant(x);
+      if (app) ajouter(app);
+    }
     if (appareils.length) return { appareils };
     if (r.emplacement) {
+      const n = String(x.nom).match(/n[°o]\s*\S+/i);
+      if (n) return { texte: n[0].replace(/\s+/, '') };
       const mots = (t) => String(t || '').split(/\s+/).filter(Boolean);
       const a = mots(x.nom);
       const b = mots(r.nom);
