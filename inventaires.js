@@ -5612,8 +5612,8 @@ const Inventaires = (() => {
       lignes.length ? el('table', {}, el('tbody')) : el('p', { classe: 'synth-rien', texte: 'Aucun sous-inventaire.' }));
   }
   /*
-   * Rangement des cadres en colonnes de hauteur fixe, dans l'ordre (de haut en bas, puis colonne suivante) :
-   * un cadre trop long continue en haut de la colonne suivante sous l'en-tête « (suite) ». Hauteurs mesurées une fois,
+   * Rangement des cadres en colonnes de hauteur fixe, dans l'ordre (de haut en bas, puis colonne suivante),
+   * sans jamais couper un cadre. Hauteurs mesurées une fois,
    * puis rangement calculé. Renvoie false si tout ne tient pas dans `nb` colonnes.
    */
   function rangerCadres(feuille, nb, force = false) {
@@ -5647,25 +5647,17 @@ const Inventaires = (() => {
       libre = H;
       return true;
     };
+    // Un cadre n'est jamais coupé : s'il ne tient pas dans ce qui reste de la colonne, il passe en haut de la suivante.
     for (const m of mesures) {
-      let i = 0;
-      let suite = false;
-      for (;;) {
-        const besoin = m.hTete + (m.hG[i] || 0) + (plan[ci].length ? ecart : 0);
-        if (besoin > libre) {
-          if (plan[ci].length) { if (!suivante()) return false; continue; }
-          if (!force) return false; // ne tient même pas seul dans une colonne
-          libre = Infinity;
-        }
-        libre -= besoin;
-        const part = { m, suite, groupes: [] };
-        if (i < m.groupes.length) { part.groupes.push(i); i += 1; }
-        while (i < m.groupes.length && m.hG[i] <= libre) { libre -= m.hG[i]; part.groupes.push(i); i += 1; }
-        plan[ci].push(part);
-        if (i >= m.groupes.length) break;
+      const hauteur = m.hTete + m.hG.reduce((t, h) => t + h, 0);
+      let besoin = hauteur + (plan[ci].length ? ecart : 0);
+      if (besoin > libre && plan[ci].length) {
         if (!suivante()) return false;
-        suite = true;
+        besoin = hauteur;
       }
+      if (besoin > libre && !force) return false; // plus haut qu'une colonne entière
+      libre -= besoin;
+      plan[ci].push({ m, suite: false, groupes: m.groupes.map((g, i) => i) });
     }
     plan.forEach((parts, k) => parts.forEach((p) => {
       const sec = sectionCadre(p.m.c, p.suite);
