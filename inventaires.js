@@ -716,6 +716,25 @@ const Inventaires = (() => {
     const c = structure.contenants[id];
     return c && !c.supprime ? c : null;
   };
+  /**
+   * Identifiant d'inventaire lu dans un texte (« …/#inv=<id> » d'un QR code, d'une puce NFC ou d'un lien).
+   * Tolère une étiquette refaite hors de l'appli : majuscules, %20, espace parasite ou à la place d'un caractère
+   * (ex. « #inv=iapi2r a »). Un identifiant douteux n'est retenu que s'il désigne un seul contenant existant.
+   */
+  function idInvTolere(texte) {
+    let t = String(texte || '').trim();
+    try { t = decodeURIComponent(t); } catch (e) { /* texte gardé tel quel */ }
+    const m = /#inv=([a-z0-9 ]{5,20})\s*$/i.exec(t);
+    if (!m) return '';
+    const brut = m[1].trim().toLowerCase();
+    if (/^[a-z0-9]{6,16}$/.test(brut)) return brut;
+    const ids = Object.keys(structure.contenants || {}).filter((id) => contenant(id));
+    const unique = (l) => (l.length === 1 ? l[0] : '');
+    const colle = brut.replace(/\s+/g, '');
+    if (contenant(colle)) return colle;
+    const motif = new RegExp(`^${brut.replace(/[^a-z0-9 ]/g, '').replace(/ /g, '[a-z0-9]?')}$`);
+    return unique(ids.filter((id) => motif.test(id)));
+  }
   function enfants(idParent) {
     const liste = Object.values(structure.contenants)
       .filter((c) => !c.supprime && (c.parent || '') === (idParent || ''))
@@ -1523,8 +1542,11 @@ const Inventaires = (() => {
     if (location.hash === '#inv-perem-terrain') return PEREM_TERRAIN;
     if (location.hash === '#inv-base') return BASE;
     if (location.hash === '#inv-tableau') return TABLEAU;
-    const m = /^#inv=([a-z0-9]{6,16})$/.exec(location.hash);
-    return m ? m[1] : '';
+    if (!/^#inv=/.test(location.hash)) return '';
+    const id = idInvTolere(location.hash);
+    // Lien d'une étiquette mal recopiée : l'adresse est corrigée pour la suite de la navigation.
+    if (id && location.hash !== `#inv=${id}`) history.replaceState(null, '', `${location.pathname}${location.search}#inv=${id}`);
+    return id;
   }
   const lien = (id) => (id === PEREM_PHARMA ? '#inv-perem-pharmacie' : id === PEREM_TERRAIN ? '#inv-perem-terrain' : id === BASE ? '#inv-base' : (id === TABLEAU ? '#inv-tableau' : (id ? `#inv=${id}` : '#inv')));
   function aller(id) {
@@ -8018,7 +8040,7 @@ const Inventaires = (() => {
   const valeurAppareil = (x) => String(x.numBiomed || x.numSerie || x.pret || x.id);
   
   /** Identifiant d'inventaire contenu dans un texte (QR code ou puce NFC d'un contenant : « …/#inv=<id> »). */
-  const idInvDepuis = (t) => { const m = /#inv=([a-z0-9]{6,16})/.exec(String(t || '')); return m ? m[1] : ''; };
+  const idInvDepuis = (t) => idInvTolere(t) || ((/#inv=([a-z0-9]{6,16})/.exec(String(t || '')) || [])[1] || '');
   /** Ce qui est scanné : un appareil du suivi du matériel, ou un contenant portant une étiquette d'inventaire. */
   function avecAppareil(code) {
     const id = idInvDepuis(code);
@@ -10692,8 +10714,8 @@ const Inventaires = (() => {
     };
     const trouve = (texte) => {
       if (!fini) Scannette.vibrer();
-      const m = /#inv=([a-z0-9]{6,16})$/.exec(String(texte || '').trim());
-      if (!m) {
+      const idLu = idInvTolere(texte);
+      if (!idLu) {
         // Autre code (étiquette biomed, puce d'appareil) : la vue appelante peut le reconnaître.
         const suite = surAutre ? surAutre(texte) : null;
         if (suite) { fermer(); suite(); return; }
@@ -10701,7 +10723,7 @@ const Inventaires = (() => {
         return;
       }
       fermer();
-      surTrouve(m[1]);
+      surTrouve(idLu);
     };
     annuler.addEventListener('click', fermer);
     ecran.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermer(); });
