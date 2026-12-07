@@ -193,10 +193,18 @@ const Inventaires = (() => {
   }
 
   // ---------- Structure ----------
+  // Repère « Photo » enregistré avant le correctif du serveur (07/12/2026) : l'indicateur `photo` avait été perdu
+  // et il restait une séparation « Photo ». On la reconnaît à son nom ; le prochain enregistrement la répare.
+  function reperePhotoPerdu(a) {
+    return Boolean(a && a.separateur === true && a.photo !== true && /^\s*photo\s*$/i.test(String(a.nom || '')));
+  }
+  function articlesPropres(liste) {
+    return Array.isArray(liste) ? liste.map((a) => (reperePhotoPerdu(a) ? { ...a, photo: true } : a)) : [];
+  }
   function normaliser(c) {
     return {
       id: c.id, parent: c.parent || '', nom: c.nom || '', ordre: Number(c.ordre) || 0, photo: c.photo || '',
-      points: Array.isArray(c.points) ? c.points : [], articles: Array.isArray(c.articles) ? c.articles : [],
+      points: Array.isArray(c.points) ? c.points : [], articles: articlesPropres(c.articles),
       // Vues supplémentaires (tout contenant : pièce, cellule sanitaire, sac vu sous plusieurs angles…).
       // La photo principale (`photo`, `points`, nom `nomVue`) est la vue 1.
       vues: Array.isArray(c.vues) ? c.vues.map((v) => ({ id: v.id, nom: v.nom || '', photo: v.photo || '', points: Array.isArray(v.points) ? v.points : [], fleches: flechesPropres(v.fleches), ...(champImmersif(v.immersif) ? { immersif: champImmersif(v.immersif) } : {}) })) : [],
@@ -7371,7 +7379,7 @@ const Inventaires = (() => {
   const egal = (a, b) => canonique(a === undefined ? null : a) === canonique(b === undefined ? null : b);
   const copieProfonde = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
-  const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || undefined }
+  const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || reperePhotoPerdu(a) || undefined }
     : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, batterieChangee: a.batterieChangee === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
       : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
