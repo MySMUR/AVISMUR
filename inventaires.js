@@ -5511,7 +5511,7 @@ const Inventaires = (() => {
     // Liste propre au contenant primaire (rare) : une ligne en tête.
     if (aVerifierSynthese(p)) {
       const v = ctx.verifs[p.id];
-      const l = { niveau: 1, nom: 'Général', cont: p, total: 1, faits: v ? 1 : 0, scelles: 0, manquants: [], derniere: v || null, ident: {} };
+      const l = { niveau: 1, nom: 'Général', cont: p, total: 1, faits: v ? 1 : 0, scelles: 0, manquants: [], derniere: v || null, ident: {}, temps: [], vrac: [] };
       if (v) { ctx.utilisees.push({ d: p, v, p }); manquantsDe(p, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: '', chemin: cheminNoms(p.id), v })); }
       lignes.unshift(l);
     }
@@ -5634,12 +5634,12 @@ const Inventaires = (() => {
       const g = [el('tr', { classe: `n${l.niveau} ${l.statut}` },
         el('td', { classe: 'synth-st' }, caseSynthese(c.hors ? 'nc' : l.statut)),
         el('td', { classe: 'synth-nom', title: l.nom, texte: l.nom }),
-        celluleIdentifiant(c.hors ? {} : l.ident, c.hors ? [] : l.temps),
+        celluleIdentifiant(c.hors ? {} : l.ident, c.hors ? [] : (l.temps || [])),
         el('td', { classe: 'synth-h', texte: heureInit(s, l.derniere) }))];
       if (l.manquants.length && !c.hors) {
         g.push(el('tr', { classe: 'synth-det ko' }, el('td'), el('td', { colspan: '3', texte: l.manquants.map((m) => (m.ou ? `${m.ou} : ${m.nom}` : m.nom)).join(' ; ') })));
       }
-      if (l.vrac.length && !c.hors) {
+      if (l.vrac && l.vrac.length && !c.hors) {
         // Scan en vrac : par type, le nombre puis les n° internes (jamais le n° biomed).
         const nomItem = (x) => (x.appareil ? (x.appareil.numInterne ? `n°${x.appareil.numInterne}` : (x.appareil.pret || x.appareil.modele || '?'))
           : (x.contenant ? x.contenant.nom : x.code));
@@ -6040,7 +6040,15 @@ const Inventaires = (() => {
     requestAnimationFrame(async () => {
       if (!lecteur.isConnected) return;
       document.body.append(mesure);
-      ajusterFeuille(feuille, null);
+      try {
+        ajusterFeuille(feuille, null);
+      } catch (e) {
+        // Erreur dans la mise en page : on le dit au lieu de rester sur « Préparation du PDF… ».
+        mesure.remove();
+        console.error('Synthèse IADE', e);
+        page.replaceChildren(el('p', { classe: 'synth-lecteur-attente', texte: `Synthèse impossible à préparer : ${(e && e.message) || e}` }));
+        return;
+      }
       try {
         rendu = await rendreSynthese(feuille);
         if (!page.isConnected) return;
