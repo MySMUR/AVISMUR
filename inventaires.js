@@ -5571,8 +5571,8 @@ const Inventaires = (() => {
           }
         } catch (e) { /* état du parc indisponible */ }
       }
-      return { p, fam, hors, position, lignes: lignesSynthese(p, ctx) };
-    });
+      return { p, fam, hors, position, lignes: hors === 'Désarmé' ? [] : lignesSynthese(p, ctx) };
+    }).filter((c) => c.hors !== 'Désarmé'); // Véhicules désarmés : absents de la synthèse.
     // Participants : tous ceux qui ont validé un inventaire retenu, et l'IADE du coffre des stupéfiants.
     const parts = new Map();
     const noter = (nom, quoi, date) => {
