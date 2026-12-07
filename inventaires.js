@@ -5365,9 +5365,11 @@ const Inventaires = (() => {
   }
 
   /** Sous-contenants retenus dans la synthèse : ni check-list ambulancier, ni pharmacie (péremptions seules). */
+  /** Contenant qui est ou renferme un inventaire libre (scan en vrac) : gardé même dans la pharmacie / réserve. */
+  const meneAuScan = (c) => estVrac(c) || descendants(c.id).some((d) => estVrac(d));
   function enfantsSynthese(id, ctx) {
     return Object.values(structure.contenants)
-      .filter((c) => !c.supprime && (c.parent || '') === id && !c.clAmbulancier && !estPharmacie(c))
+      .filter((c) => !c.supprime && (c.parent || '') === id && !c.clAmbulancier && (!estPharmacie(c) || meneAuScan(c)))
       .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'))
       // Emplacement conditionnel (pochette accessoires d'un Schiller…) : seulement s'il était attendu ce jour-là.
       .filter((f) => !(f.emplacement && f.emplacement.si) || (ctx.auj ? !enSommeil(f) : Boolean(resoudreSynthese(f, ctx).cont)));
@@ -5402,7 +5404,9 @@ const Inventaires = (() => {
   }
   /** N° affiché : appareils relevés (n° interne + n° biomed), sinon ce qui distingue le contenant identifié (« n°3 »). */
   /** N° interne SMUR d'un appareil (sans le modèle) ; matériel de prêt : sa référence (« PRÊT 03 »). */
-  const numAppareilSynthese = (app, val = '') => String(app.numInterne || app.pret || app.numSerie || val || '').trim();
+  // Jamais le n° biomed : seulement le n° interne (ou la référence d'un prêt).
+  const numAppareilSynthese = (app, val = '') => String(app.numInterne || app.pret || app.numSerie
+    || (app.numBiomed && String(val).trim() === String(app.numBiomed).trim() ? '' : val) || '').trim();
   /** Appareil lié à un contenant (Schiller vissé dans sa housse, scope de prêt…), s'il est seul à le désigner. */
   function appareilDuContenant(x) {
     const liens = lireJson(CLE_LIENS_APPAREILS, {});
@@ -5423,7 +5427,7 @@ const Inventaires = (() => {
       if (!brut) return;
       const interne = /^(n°|PR[ÊE]T)/i.test(brut) ? brut : `n°${brut}`;
       if (!interne || appareils.some((y) => y.interne === interne)) return;
-      appareils.push({ interne, biomed: app && app.numBiomed && String(app.numBiomed) !== interne ? `BM ${app.numBiomed}` : '' });
+      appareils.push({ interne });
     };
     aCocher(x).filter((a) => a.controle === 'materiel').forEach((a) => {
       const val = v && v.valeurs ? String(v.valeurs[a.id] || '').trim() : '';
@@ -5433,7 +5437,6 @@ const Inventaires = (() => {
       const app = appareilDuContenant(x);
       if (app) ajouter(app);
     }
-    if (appareils.length > 1) appareils.forEach((y) => { y.biomed = ''; });
     if (appareils.length) return { appareils };
     if (r.emplacement) {
       const n = String(x.nom).match(/n[°o]\s*\S+/i);
@@ -5452,7 +5455,7 @@ const Inventaires = (() => {
   function lignesSynthese(p, ctx) {
     const lignes = [];
     const ligne = (niveau, r, stop) => {
-      const l = { niveau, nom: r.nom, cont: r.cont, total: 0, faits: 0, scelles: 0, manquants: [], derniere: null, ident: identifiantSynthese(r, ctx) };
+      const l = { niveau, nom: r.nom, cont: r.cont, total: 0, faits: 0, scelles: 0, manquants: [], derniere: null, ident: identifiantSynthese(r, ctx), temps: [], vrac: [] };
       if (!r.cont) { l.total = 1; return l; }
       contenuSynthese(r.cont, ctx, stop).forEach((d) => {
         if (d.vide) { l.total += 1; return; }
@@ -5463,14 +5466,26 @@ const Inventaires = (() => {
         l.faits += 1;
         ctx.utilisees.push({ d, v, p });
         if (verifScellee(v)) l.scelles += 1;
+        // Températures relevées (frigos) : valeur affichée sur la ligne, en rouge hors de la plage.
+        aCocher(d).filter((a) => a.controle === 'temperature').forEach((a) => {
+          const val = v.valeurs ? String(v.valeurs[a.id] ?? '').trim() : '';
+          if (!val) return;
+          const n = Number(val.replace(',', '.'));
+          const hors = isFinite(n) && ((a.min !== undefined && n < Number(a.min)) || (a.max !== undefined && n > Number(a.max)));
+          l.temps.push({ texte: `${val.replace('.', ',')} °C`, hors });
+        });
+        // Inventaire libre (scan en vrac) : tout ce qui a été scanné, détaillé sous la ligne.
+        if (estVrac(d)) l.vrac.push(...itemsDeVerif(v));
         manquantsDe(d, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: d.id === r.cont.id ? '' : d.nom, chemin: cheminNoms(d.id), v }));
         if (!l.derniere || v.date > l.derniere.date) l.derniere = v;
       });
       return l;
     };
-    // Niveau 1 : les contenants posés dans le primaire. Dessous : seulement le matériel biomédical qu'ils renferment,
+    // Niveau 1 : les contenants posés dans le primaire. Dessous : seulement les appareils qu'ils renferment,
     // à quelque profondeur que ce soit (scope, PSE, Hémocue…) ; tout le reste compte dans la ligne de niveau 1.
-    const estMateriel = (c) => Boolean(c) && contenantBiomed(c);
+    // Appareil = contenant qui attend un « Matériel attendu » (n° à relever) ou auquel un appareil est lié (Schiller, prêt).
+    // Une pochette qui renferme seulement un petit article Biomed (saturomètre, thermomètre…) n'a pas sa propre ligne.
+    const estMateriel = (c) => Boolean(c) && (aCocher(c).some(appareilScanne) || (contenantBiomed(c) && Boolean(appareilDuContenant(c))));
     const attendMateriel = (f) => modelesEmplacement(f).some((m) => estMateriel(contenant(m)));
     const materielsDans = (cont) => {
       const out = [];
@@ -5539,7 +5554,7 @@ const Inventaires = (() => {
     const ctx = donneesSynthese(j);
     ctx.utilisees = [];
     const primaires = Object.values(structure.contenants)
-      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && !estPharmacie(c))
+      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)))
       .map((p) => ({ p, fam: famillePrimaire(p) }))
       .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam) || a.p.ordre - b.p.ordre || a.p.nom.localeCompare(b.p.nom, 'fr'));
     const cadres = primaires.map(({ p, fam }) => {
@@ -5605,9 +5620,10 @@ const Inventaires = (() => {
     else if (statut === 'sc') b.append(el('svg:svg', { viewBox: '0 0 10 12', 'aria-hidden': 'true' }, el('svg:rect', { x: '1', y: '5', width: '8', height: '6.5', rx: '1' }), el('svg:path', { d: 'M3 5V3.3a2 2 0 0 1 4 0V5', fill: 'none' })));
     return b;
   }
-  function celluleIdentifiant(id) {
+  function celluleIdentifiant(id, temps = []) {
     const td = el('td', { classe: 'synth-id' });
-    if (id.appareils) id.appareils.forEach((a, i) => td.append(i ? ' / ' : '', el('b', { texte: a.interne }), a.biomed ? el('small', { texte: ` ${a.biomed}` }) : ''));
+    temps.forEach((t) => td.append(el('span', { classe: `synth-temp${t.hors ? ' ko' : ''}`, texte: t.texte }), ' '));
+    if (id.appareils) id.appareils.forEach((a, i) => td.append(i ? ' / ' : '', el('b', { texte: a.interne })));
     else if (id.texte) td.append(el('b', { texte: id.texte }));
     else if (id.attendu) td.append(el('span', { classe: 'synth-vide' }));
     return td;
@@ -5618,10 +5634,18 @@ const Inventaires = (() => {
       const g = [el('tr', { classe: `n${l.niveau} ${l.statut}` },
         el('td', { classe: 'synth-st' }, caseSynthese(c.hors ? 'nc' : l.statut)),
         el('td', { classe: 'synth-nom', title: l.nom, texte: l.nom }),
-        celluleIdentifiant(c.hors ? {} : l.ident),
+        celluleIdentifiant(c.hors ? {} : l.ident, c.hors ? [] : l.temps),
         el('td', { classe: 'synth-h', texte: heureInit(s, l.derniere) }))];
       if (l.manquants.length && !c.hors) {
         g.push(el('tr', { classe: 'synth-det ko' }, el('td'), el('td', { colspan: '3', texte: l.manquants.map((m) => (m.ou ? `${m.ou} : ${m.nom}` : m.nom)).join(' ; ') })));
+      }
+      if (l.vrac.length && !c.hors) {
+        // Scan en vrac : par type, le nombre puis les n° internes (jamais le n° biomed).
+        const nomItem = (x) => (x.appareil ? (x.appareil.numInterne ? `n°${x.appareil.numInterne}` : (x.appareil.pret || x.appareil.modele || '?'))
+          : (x.contenant ? x.contenant.nom : x.code));
+        const td = el('td', { colspan: '3' });
+        compterVrac(l.vrac).forEach(([type, liste], i) => td.append(i ? ' · ' : '', el('b', { texte: `${liste.length} ${type}` }), ` : ${liste.map(nomItem).join(', ')}`));
+        g.push(el('tr', { classe: 'synth-det synth-vrac' }, el('td'), td));
       }
       return g;
     });
@@ -5762,7 +5786,7 @@ const Inventaires = (() => {
       el('div', { classe: 'synth-leg' },
         legendeCase('ok', 'conforme'), legendeCase('ko', 'manquant / anomalie'), legendeCase('sc', 'scellé, non ouvert'),
         legendeCase('pa', 'en partie fait'), legendeCase('af', 'non fait'), legendeCase('nc', 'rien à vérifier / hors service'),
-        el('span', {}, el('b', { texte: 'n° interne' }), el('small', { texte: ' BM n° biomed' })), el('span', { texte: 'heure + initiales de l\'agent (voir Participants)' })));
+        el('span', {}, el('b', { texte: 'n° interne' })), el('span', {}, el('span', { classe: 'synth-temp', texte: '°C' }), ' température (rouge : hors plage)'), el('span', { texte: 'heure + initiales de l\'agent (voir Participants)' })));
   }
   /** Police réduite tant qu'un cadre déborde (la feuille garde une page) ; puis mise à l'échelle de l'écran. */
   function ajusterFeuille(feuille, cadre) {
@@ -8104,7 +8128,7 @@ const Inventaires = (() => {
         v ? el('p', { classe: 'inv-vrac-quand', texte: `Relevé ${verifDuJour(c.id) ? 'aujourd\'hui' : `le ${new Date(v.date).toLocaleDateString('fr-FR')}`} à ${heure(v.date)}${v.agent ? ` par ${v.agent}` : ''}` })
           : el('p', { classe: 'consigne', texte: 'Aucun relevé pour l\'instant. Scannez tout ce qui est posé ici (matériel, sacs, contenants munis d\'un QR code ou d\'une puce NFC), sans vous soucier de ce que c\'est : les comptes par type se font tout seuls.' }),
         plan ? plan.noeud : null,
-        items.length ? comptesVrac(items) : (v ? el('p', { classe: 'consigne', texte: 'Aucun matériel au dernier relevé.' }) : null),
+        items.length ? comptesVrac(items, true) : (v ? el('p', { classe: 'consigne', texte: 'Aucun matériel au dernier relevé.' }) : null),
         inconnus ? el('p', { classe: 'aide-question', texte: `${pluriel(inconnus, 'code')} non reconnu${inconnus > 1 ? 's' : ''} : appareil absent du suivi du matériel (ou base pas encore chargée sur ce téléphone). Il sera compté dès qu'il y sera ajouté.` }) : null),
       lectureSeule ? null : el('div', { classe: 'inv-barre-bas' },
         el('p', { classe: 'message inv-message', role: 'alert', hidden: true }),

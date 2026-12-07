@@ -4347,3 +4347,9 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .synth-lecteur-attente { margin: 0; padding: 3rem 1rem; text-align: center; color: #556; }
 .synth-mesure { position: absolute; left: -100000px; top: 0; }
 @media (max-width: 40rem) { .synth-lecteur-nom { display: none; } }
+/* Synthèse : température relevée (frigos), détail du scan en vrac */
+.synth-veh .synth-temp { display: inline-block; padding: 0 0.6mm; border-radius: 0.6mm; background: #e6f1fb; color: #0b4f8a; font-weight: 700; white-space: nowrap; }
+.synth-veh .synth-temp.ko { background: #fde8e8; color: var(--synth-rouge); }
+.synth-leg .synth-temp { display: inline-block; padding: 0 0.6mm; border-radius: 0.6mm; background: #e6f1fb; color: #0b4f8a; font-weight: 700; }
+.synth-veh tr.synth-det.synth-vrac td { color: #334; font-weight: 400; }
+.synth-veh tr.synth-det.synth-vrac b { font-weight: 700; }
