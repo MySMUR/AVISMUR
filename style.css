@@ -4353,3 +4353,10 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .synth-leg .synth-temp { display: inline-block; padding: 0 0.6mm; border-radius: 0.6mm; background: #e6f1fb; color: #0b4f8a; font-weight: 700; }
 .synth-veh tr.synth-det.synth-vrac td { color: #334; font-weight: 400; }
 .synth-veh tr.synth-det.synth-vrac b { font-weight: 700; }
+/* Manquants / anomalies et remarques : texte entier (retour à la ligne), chemin court */
+.synth-enc.ko td, .synth-enc.synth-rem td { white-space: normal; height: auto; text-overflow: clip; overflow-wrap: anywhere; }
+.synth-enc.ko td:first-child, .synth-enc.synth-rem td:first-child { width: 22%; }
+.synth-enc.ko td:last-child, .synth-enc.synth-rem td:last-child { width: 12%; white-space: nowrap; vertical-align: top; }
+/* Scan en vrac : un appareil par ligne */
+.synth-veh .synth-vrac-type { margin-top: 0.3mm; }
+.synth-veh .synth-vrac-item { padding-left: 2.5mm; line-height: 1.15; }

@@ -5476,7 +5476,7 @@ const Inventaires = (() => {
         });
         // Inventaire libre (scan en vrac) : tout ce qui a été scanné, détaillé sous la ligne.
         if (estVrac(d)) l.vrac.push(...itemsDeVerif(v));
-        manquantsDe(d, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: d.id === r.cont.id ? '' : d.nom, chemin: cheminNoms(d.id), v }));
+        manquantsDe(d, v).forEach((m) => l.manquants.push({ nom: m.nom, ou: d.id === r.cont.id ? '' : d.nom, chemin: d.id === p.id ? p.nom : `${p.nom} › ${d.nom}`, v }));
         if (!l.derniere || v.date > l.derniere.date) l.derniere = v;
       });
       return l;
@@ -5556,7 +5556,9 @@ const Inventaires = (() => {
     const primaires = Object.values(structure.contenants)
       .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)))
       .map((p) => ({ p, fam: famillePrimaire(p) }))
-      .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam) || a.p.ordre - b.p.ordre || a.p.nom.localeCompare(b.p.nom, 'fr'));
+      .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam)
+        || Number(/\bPSM\b/i.test(a.p.nom)) - Number(/\bPSM\b/i.test(b.p.nom)) // PSM en bas de sa colonne
+        || a.p.ordre - b.p.ordre || a.p.nom.localeCompare(b.p.nom, 'fr'));
     const cadres = primaires.map(({ p, fam }) => {
       const v = vehiculeDuPrimaire(p);
       let hors = '';
@@ -5589,10 +5591,11 @@ const Inventaires = (() => {
     const initiales = initialesSynthese([...parts.keys()]);
     const remarques = [];
     const vues = new Set();
+    const cheminCourt = (d) => { const c = chemin(d.id); return c.length > 1 ? `${c[0].nom} › ${d.nom}` : d.nom; };
     ctx.utilisees.forEach(({ d, v }) => {
       if (!v.remarque || verifScellee(v) || vues.has(d.id)) return;
       vues.add(d.id);
-      remarques.push({ ou: cheminNoms(d.id), texte: v.remarque, v });
+      remarques.push({ ou: cheminCourt(d), texte: v.remarque, v });
     });
     const toutes = cadres.filter((c) => !c.hors).flatMap((c) => c.lignes);
     const manquants = toutes.flatMap((l) => l.manquants);
@@ -5644,7 +5647,8 @@ const Inventaires = (() => {
         const nomItem = (x) => (x.appareil ? (x.appareil.numInterne ? `n°${x.appareil.numInterne}` : (x.appareil.pret || x.appareil.modele || '?'))
           : (x.contenant ? x.contenant.nom : x.code));
         const td = el('td', { colspan: '3' });
-        compterVrac(l.vrac).forEach(([type, liste], i) => td.append(i ? ' · ' : '', el('b', { texte: `${liste.length} ${type}` }), ` : ${liste.map(nomItem).join(', ')}`));
+        compterVrac(l.vrac).forEach(([type, liste]) => td.append(el('div', { classe: 'synth-vrac-type' }, el('b', { texte: `${liste.length} ${type}` })),
+          ...liste.map((x) => el('div', { classe: 'synth-vrac-item', texte: nomItem(x) }))));
         g.push(el('tr', { classe: 'synth-det synth-vrac' }, el('td'), td));
       }
       return g;
@@ -5666,11 +5670,14 @@ const Inventaires = (() => {
       lignes.length ? el('table', {}, el('tbody')) : el('p', { classe: 'synth-rien', texte: 'Aucun sous-inventaire.' }));
   }
   /*
-   * Rangement des cadres en colonnes de hauteur fixe, dans l'ordre (de haut en bas, puis colonne suivante),
-   * sans jamais couper un cadre. Hauteurs mesurées une fois,
-   * puis rangement calculé. Renvoie false si tout ne tient pas dans `nb` colonnes.
+   * Rangement des cadres en 5 colonnes fixes, par famille, sans jamais couper un cadre :
+   * 1 = VML, 2 = hélico (hélicoptère, UMH en DZ), 3 et 4 = UMH et couveuse (équilibrées), 5 = locaux (pharmacie, PSM en bas).
+   * Hauteurs mesurées une fois, puis rangement calculé. Renvoie false si une colonne déborde.
+   * En dernier recours (force), un cadre qui ne tient pas va dans la colonne la moins remplie.
    */
-  function rangerCadres(feuille, nb, force = false) {
+  const COLONNE_FAMILLE = { VML: [0], HELICO: [1], AR: [2, 3], LOCAUX: [4] };
+  function rangerCadres(feuille, nb = 5, force = false) {
+    nb = 5;
     const grille = feuille.querySelector('.synth-grille');
     const { s } = grille.donneesSynthese;
     grille.style.gridTemplateColumns = `repeat(${nb}, minmax(0, 1fr))`;
@@ -5686,39 +5693,28 @@ const Inventaires = (() => {
       cols[0].append(sec);
       return { c, sec, tb, groupes };
     });
-    mesures.forEach((m) => {
-      m.hTete = m.sec.offsetHeight - (m.tb ? m.tb.offsetHeight : 0);
-      m.hG = m.groupes.map((g) => g.reduce((t, r) => t + r.offsetHeight, 0));
-    });
+    mesures.forEach((m) => { m.h = m.sec.offsetHeight; });
     cols[0].replaceChildren();
     const plan = cols.map(() => []);
-    let ci = 0;
-    let libre = H;
-    // Colonne suivante ; en dernier recours (force), tout le reste va dans la dernière, coupée en bas.
-    const suivante = () => {
-      if (ci + 1 >= nb) { if (!force) return false; libre = Infinity; return true; }
-      ci += 1;
-      libre = H;
-      return true;
-    };
-    // Un cadre n'est jamais coupé : s'il ne tient pas dans ce qui reste de la colonne, il passe en haut de la suivante.
-    for (const m of mesures) {
-      const hauteur = m.hTete + m.hG.reduce((t, h) => t + h, 0);
-      let besoin = hauteur + (plan[ci].length ? ecart : 0);
-      if (besoin > libre && plan[ci].length) {
-        if (!suivante()) return false;
-        besoin = hauteur;
+    const rempli = cols.map(() => 0);
+    const besoin = (k, m) => m.h + (plan[k].length ? ecart : 0);
+    const poser = (k, m) => { rempli[k] += besoin(k, m); plan[k].push(m); };
+    for (const [fam, ks] of Object.entries(COLONNE_FAMILLE)) {
+      const liste = mesures.filter((m) => (COLONNE_FAMILLE[m.c.fam] ? m.c.fam : 'LOCAUX') === fam);
+      // Deux colonnes (UMH) : la première jusqu'à la moitié de la hauteur totale, le reste dans la seconde.
+      const moitie = liste.reduce((t, m) => t + m.h + ecart, 0) / ks.length;
+      let n = 0;
+      for (const m of liste) {
+        if (n < ks.length - 1 && plan[ks[n]].length && (rempli[ks[n]] + besoin(ks[n], m) > H || rempli[ks[n]] >= moitie)) n += 1;
+        const k = ks[n];
+        if (rempli[k] + besoin(k, m) > H) {
+          if (!force) return false;
+          const libre = rempli.indexOf(Math.min(...rempli));
+          poser(libre, m);
+        } else poser(k, m);
       }
-      if (besoin > libre && !force) return false; // plus haut qu'une colonne entière
-      libre -= besoin;
-      plan[ci].push({ m, suite: false, groupes: m.groupes.map((g, i) => i) });
     }
-    plan.forEach((parts, k) => parts.forEach((p) => {
-      const sec = sectionCadre(p.m.c, p.suite);
-      const tb = sec.querySelector('tbody');
-      if (tb) p.groupes.forEach((i) => tb.append(...p.m.groupes[i]));
-      cols[k].append(sec);
-    }));
+    plan.forEach((liste, k) => liste.forEach((m) => cols[k].append(m.sec)));
     return true;
   }
   function encadreSynthese(titre, entetes, lignes, classe = '', vides = 6) {
@@ -5778,7 +5774,7 @@ const Inventaires = (() => {
       (() => { const g = el('div', { classe: 'synth-grille' }); g.donneesSynthese = { s }; return g; })(),
       el('div', { classe: 'synth-bas' },
         encadreSynthese('✗ Manquants / anomalies', null, s.manquants.map((m) => [m.chemin, m.nom, heureInit(s, m.v)]), 'ko'),
-        encadreSynthese('Remarques', null, s.remarques.map((r) => [r.ou, r.texte, heureInit(s, r.v)])),
+        encadreSynthese('Remarques', null, s.remarques.map((r) => [r.ou, r.texte, heureInit(s, r.v)]), 'synth-rem'),
         encadreStupefiants(s),
         encadreSynthese('Participants', ['Nom', 'Qualité', 'Init.', 'Inventaires', 'Heures'],
           s.participants.map((x) => [x.nom, s.ctx.qualites[x.nom] || '', el('b', { texte: s.initiales[x.nom] || '' }), [...x.quoi].join(' · '),
@@ -5796,9 +5792,9 @@ const Inventaires = (() => {
     for (let taille = 8; taille >= 5 && !range; taille -= 0.25) {
       feuille.style.setProperty('--synth-police', `${taille}pt`);
       if (encadresDebordent() && taille > 6.5) continue;
-      range = rangerCadres(feuille, 5) || rangerCadres(feuille, 6);
+      range = rangerCadres(feuille);
     }
-    if (!range) rangerCadres(feuille, 6, true);
+    if (!range) rangerCadres(feuille, 5, true);
     // Encadrés du bas trop remplis : dernières lignes remplacées par « + N autres ».
     feuille.querySelectorAll('.synth-enc:not(.synth-stup)').forEach((enc) => {
       const t = enc.querySelector('table');
