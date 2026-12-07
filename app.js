@@ -1093,7 +1093,7 @@ Profil.initialiser({
 });
 Materiel.demarrer({
   appeler, mettreEnFile, retirerDeFile, lireFile: () => fileAttente.lire(), estAdmin: () => aDroit('MATERIEL'), peutControler: () => !estEtudiant(),
-  estIade: () => profilIade() || /iade/i.test((session.lire() || appareil.lire() || {}).fonction || ''), agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',
+  estIade: () => profilIade() || Infos.metier() === 'iade', // administrateur IADE : métier renvoyé par le serveur (mur d'accueil) agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',
   // Matériel de prêt : tous ceux qui ont accès au suivi du matériel, sauf les étudiants (comme MaterielPrets.gs).
   peutPreter: () => aDroit('MATERIEL') || (horsAmbulancier() && !estEtudiant()),
   ouvrirVue: (vue) => ouvrirVue(vue),

@@ -1323,6 +1323,8 @@ const Infos = (() => {
 
   // ---------- API ----------
   return {
+    /** Métier de l'agent selon le serveur (iade, ambulancier, medical, encadrement), même pour un administrateur. */
+    metier: () => mur.metier || '',
     /** Publication depuis un autre module (ex. contenant mobile à retrouver) : formulaire pré-rempli. */
     publier(prerempli) { formulaire(prerempli); },
     /** Nombre d'informations non lues (clochette) ; relit le mur en ligne. */
