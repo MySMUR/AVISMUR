@@ -5679,12 +5679,18 @@ const Inventaires = (() => {
   const COLONNE_FAMILLE = { VML: [0], HELICO: [1], AR: [2, 3], LOCAUX: [4] };
   function rangerCadres(feuille, nb = 5, force = false) {
     nb = 5;
+    // Colonnes 1 à 4 dans la grille (au-dessus des encadrés du bas) ; la 5e (locaux) au-dessus des manquants, à droite.
     const grille = feuille.querySelector('.synth-grille');
+    const loc = feuille.querySelector('.synth-col.synth-loc');
     const { s } = grille.donneesSynthese;
-    grille.style.gridTemplateColumns = `repeat(${nb}, minmax(0, 1fr))`;
-    const cols = Array.from({ length: nb }, () => el('div', { classe: 'synth-col' }));
-    grille.replaceChildren(...cols);
+    const cols = [...Array.from({ length: 4 }, () => el('div', { classe: 'synth-col' })), loc];
+    grille.replaceChildren(...cols.slice(0, 4));
+    loc.replaceChildren();
     const H = cols[0].clientHeight;
+    // Colonne 5 : toute la hauteur de la page, moins une place minimale gardée aux manquants / anomalies.
+    const droite = feuille.querySelector('.synth-droite');
+    const H5 = droite.clientHeight - (parseFloat(getComputedStyle(droite).rowGap) || 0) - 40 * (96 / 25.4);
+    const hauteurCol = (k) => (k === 4 ? H5 : H);
     const ecart = parseFloat(getComputedStyle(cols[0]).rowGap) || 0;
     const mesures = s.cadres.map((c) => {
       const sec = sectionCadre(c, false);
@@ -5706,11 +5712,12 @@ const Inventaires = (() => {
       const moitie = liste.reduce((t, m) => t + m.h + ecart, 0) / ks.length;
       let n = 0;
       for (const m of liste) {
-        if (n < ks.length - 1 && plan[ks[n]].length && (rempli[ks[n]] + besoin(ks[n], m) > H || rempli[ks[n]] >= moitie)) n += 1;
+        if (n < ks.length - 1 && plan[ks[n]].length && (rempli[ks[n]] + besoin(ks[n], m) > hauteurCol(ks[n]) || rempli[ks[n]] >= moitie)) n += 1;
         const k = ks[n];
-        if (rempli[k] + besoin(k, m) > H) {
+        if (rempli[k] + besoin(k, m) > hauteurCol(k)) {
           if (!force) return false;
-          const libre = rempli.indexOf(Math.min(...rempli));
+          const restes = rempli.map((r, i) => hauteurCol(i) - r);
+          const libre = restes.indexOf(Math.max(...restes));
           poser(libre, m);
         } else poser(k, m);
       }
@@ -5772,14 +5779,18 @@ const Inventaires = (() => {
           kpi(s.ctx.stup ? (s.stupV ? (ecartsStup ? `✗ ${ecartsStup}` : '0') : '—') : '—', s.stupV ? 'écart stupéfiants' : 'coffre non vérifié', ecartsStup > 0),
           kpi(String(s.participants.length), 'participants'), kpi(String(ch.aFaire), ch.aFaire > 1 ? 'véhicules à faire' : 'véhicule à faire')),
         el('img', { src: 'img/logo-cha.png', alt: '' })),
-      (() => { const g = el('div', { classe: 'synth-grille' }); g.donneesSynthese = { s }; return g; })(),
+      el('div', { classe: 'synth-corps' },
+        (() => { const g = el('div', { classe: 'synth-grille' }); g.donneesSynthese = { s }; return g; })(),
+        // Colonne 5 : locaux (pharmacie, PSM), puis les manquants / anomalies jusqu'en bas de la page.
+        el('div', { classe: 'synth-droite' },
+          el('div', { classe: 'synth-col synth-loc' }),
+          encadreSynthese('✗ Manquants / anomalies', null, s.manquants.map((m) => [m.chemin, m.nom, heureInit(s, m.v)]), 'ko synth-manq', 12)),
       el('div', { classe: 'synth-bas' },
-        encadreSynthese('✗ Manquants / anomalies', null, s.manquants.map((m) => [m.chemin, m.nom, heureInit(s, m.v)]), 'ko'),
         encadreSynthese('Remarques', null, s.remarques.map((r) => [r.ou, r.texte, heureInit(s, r.v)]), 'synth-rem'),
         encadreStupefiants(s),
         encadreSynthese('Participants', ['Nom', 'Qualité', 'Init.', 'Inventaires', 'Heures'],
           s.participants.map((x) => [x.nom, s.ctx.qualites[x.nom] || '', el('b', { texte: s.initiales[x.nom] || '' }), [...x.quoi].join(' · '),
-            x.min === x.max ? heure(x.min) : `${heure(x.min)}–${heure(x.max)}`]), 'synth-part', 7)),
+            x.min === x.max ? heure(x.min) : `${heure(x.min)}–${heure(x.max)}`]), 'synth-part', 7))),
       el('div', { classe: 'synth-leg' },
         legendeCase('ok', 'conforme'), legendeCase('ko', 'manquant / anomalie'), legendeCase('sc', 'scellé, non ouvert'),
         legendeCase('pa', 'en partie fait'), legendeCase('af', 'non fait'), legendeCase('nc', 'rien à vérifier / hors service'),
