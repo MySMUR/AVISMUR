@@ -5644,7 +5644,8 @@ const Inventaires = (() => {
       }
       if (l.vrac && l.vrac.length && !c.hors) {
         // Scan en vrac : par type, le nombre puis les n° internes (jamais le n° biomed).
-        const nomItem = (x) => (x.appareil ? (x.appareil.numInterne ? `n°${x.appareil.numInterne}` : (x.appareil.pret || x.appareil.modele || '?'))
+        // Modèle puis n° interne (ou référence du prêt), jamais le n° biomed.
+        const nomItem = (x) => (x.appareil ? [x.appareil.modele, x.appareil.numInterne ? `n°${x.appareil.numInterne}` : x.appareil.pret].filter(Boolean).join(' ') || '?'
           : (x.contenant ? x.contenant.nom : x.code));
         const td = el('td', { colspan: '3' });
         compterVrac(l.vrac).forEach(([type, liste]) => td.append(el('div', { classe: 'synth-vrac-type' }, el('b', { texte: `${liste.length} ${type}` })),
@@ -8096,7 +8097,8 @@ const Inventaires = (() => {
       groupes.get(type).push(x);
     });
     const num = (x) => String((x.appareil && x.appareil.numInterne) || (x.contenant && x.contenant.nom) || x.code);
-    groupes.forEach((l) => l.sort((a, b) => num(a).localeCompare(num(b), 'fr', { numeric: true })));
+    const mod = (x) => String((x.appareil && x.appareil.modele) || '');
+    groupes.forEach((l) => l.sort((a, b) => mod(a).localeCompare(mod(b), 'fr') || num(a).localeCompare(num(b), 'fr', { numeric: true })));
     return [...groupes.entries()].sort(([a], [b]) => Number(a === NON_IDENTIFIE) - Number(b === NON_IDENTIFIE) || a.localeCompare(b, 'fr'));
   }
   /** Appareils du dernier relevé d'un contenant (recalculés : un appareil ajouté depuis à la base est reconnu). */
