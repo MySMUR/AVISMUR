@@ -1358,6 +1358,10 @@ body.connecte.parc-ouvert .feuille { max-width: 108rem; }
 .inv-lots-alerte[hidden] { display: none; }
 .inv-lots-alerte .inv-inversion-titre { display: block; margin-top: .4rem; }
 .inv-inversion { margin: .2rem 0 0; padding-left: 1.1rem; font-weight: 400; color: inherit; }
+.inv-inversion-ligne { margin: .15rem 0; }
+.inv-inversion-ligne > span { margin-right: .4rem; }
+.inv-permuter { padding: .15rem .55rem; font-size: .85rem; vertical-align: middle; }
+.inv-permutation-etapes { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; }
 .inv-lots-ecart.insuffisant { color: var(--erreur); font-weight: 600; }
 .inv-lots-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .inv-lot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }

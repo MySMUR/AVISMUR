@@ -1019,12 +1019,42 @@ const Inventaires = (() => {
       const x = contenant(idC);
       if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
-      if (a && suiviPeremption(a) && cleArticle(a) === cleRef) lieux.push({ ou: cheminNoms(x.id, ' › '), date: p.date });
+      if (a && suiviPeremption(a) && cleArticle(a) === cleRef) lieux.push({ ou: cheminNoms(x.id, ' › '), date: p.date, contenant: x, article: a });
     });
     return lieux.sort((x, y) => finDate(x.date) - finDate(y.date) || x.ou.localeCompare(y.ou, 'fr'));
   }
-  const listeInversion = (cleRef, datePharma) => el('ul', { classe: 'inv-inversion' },
-    ...lieuxInversion(cleRef, datePharma).map((l) => el('li', {}, `${l.ou} : ${afficherDate(l.date)}`)));
+  /** Liste des inventaires où faire l'inversion ; avec « permuter », chaque ligne a son bouton « Permuter ». */
+  const listeInversion = (cleRef, datePharma, permuter) => el('ul', { classe: 'inv-inversion' },
+    ...lieuxInversion(cleRef, datePharma).map((l) => el('li', { classe: permuter ? 'inv-inversion-ligne' : '' },
+      el('span', { texte: `${l.ou} : ${afficherDate(l.date)}` }),
+      permuter ? el('button', { type: 'button', classe: 'cfg-bouton secondaire inv-permuter', texte: 'Permuter',
+        'aria-label': `Permuter ${afficherDate(datePharma)} (pharmacie) et ${afficherDate(l.date)} (${l.ou})`, surclick: () => permuter(l) }) : null)));
+  /**
+   * Permutation pharmacie ↔ inventaire : l'agent met dans l'inventaire un produit de la pharmacie à la date la plus proche
+   * et rapporte en pharmacie celui de l'inventaire. Les quantités n'étant pas suivies, on demande s'il reste en pharmacie
+   * des produits à la date sortie. « fin(reste) » applique le changement ; rien n'est fait si l'agent annule.
+   */
+  function fenetrePermutation(a, datePharma, lieu, fin) {
+    const touche = (e) => { if (e.key === 'Escape') fermer(); };
+    const fermer = () => { document.removeEventListener('keydown', touche); voile.remove(); };
+    const choisir = (reste) => { fermer(); fin(reste); };
+    const dp = afficherDate(datePharma);
+    const dl = afficherDate(lieu.date);
+    const voile = el('div', { classe: 'inv-scan-voile inv-lot-fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Permuter les dates de ${nomArticle(a)}` },
+      el('div', { classe: 'inv-lot-fenetre-corps inv-permutation', tabindex: '-1' },
+        el('h2', { texte: nomArticle(a) }),
+        el('ol', { classe: 'inv-permutation-etapes' },
+          el('li', {}, 'Prenez en pharmacie un produit au ', el('strong', { texte: dp }), ' et placez-le dans ', el('strong', { texte: lieu.ou }), '.'),
+          el('li', {}, 'Rapportez en pharmacie celui au ', el('strong', { texte: dl }), '.')),
+        el('p', {}, 'Reste-t-il en pharmacie d\'autres produits au ', el('strong', { texte: dp }), ' ?'),
+        el('div', { classe: 'inv-lot-proposition-actions' },
+          el('button', { type: 'button', classe: 'cfg-bouton danger', texte: 'Annuler', surclick: fermer }),
+          el('button', { type: 'button', classe: 'cfg-bouton', texte: `Oui, il en reste`, surclick: () => choisir(true) }),
+          el('button', { type: 'button', classe: 'cfg-bouton', texte: `Non, c'était le dernier`, surclick: () => choisir(false) }))));
+    document.body.append(voile);
+    document.addEventListener('keydown', touche);
+    voile.firstElementChild.focus();
+  }
   /** Faut-il suivre cet article par lots ? Pharmacie, article à péremption. */
   const parLots = (c, a) => suiviPeremption(a) && estPharmacie(c);
   /** Lots déjà connus ou saisis pour cet article (sinon on garde la date unique d'avant). */
@@ -4196,7 +4226,7 @@ const Inventaires = (() => {
       const inv = magasin.inventaire ? magasin.inventaire() : '';
       const proche = dateProcheDesLots(lots);
       alerte.textContent = marcheEnArriere(proche, inv) ? `⚠ Marche en avant : la pharmacie a une date plus proche (${afficherDate(proche)}) que les inventaires (${afficherDate(inv)}). Ces produits doivent sortir en premier.` : '';
-      if (alerte.textContent) alerte.append(el('span', { classe: 'inv-inversion-titre', texte: 'Inversion possible dans :' }), listeInversion(cleArticle(a), proche));
+      if (alerte.textContent) alerte.append(el('span', { classe: 'inv-inversion-titre', texte: 'Inversion possible dans :' }), listeInversion(cleArticle(a), proche, (lieu) => permuter(proche, lieu)));
       alerte.hidden = !alerte.textContent;
       info.textContent = `${lots.length ? `${lots.length} date${lots.length > 1 ? 's' : ''} présente${lots.length > 1 ? 's' : ''}` : 'Aucune date notée'}${theorique !== null ? ` · stock théorique : ${theorique}` : ''}`;
     };
@@ -4206,6 +4236,17 @@ const Inventaires = (() => {
       resume();
       magasin.apres();
     };
+    /** Permutation avec un inventaire : sa date devient celle de la pharmacie, la sienne rejoint les dates de la pharmacie. */
+    const permuter = (datePharma, lieu) => fenetrePermutation(a, datePharma, lieu, (reste) => {
+      enregistrerPeremption(lieu.contenant, lieu.article, datePharma);
+      // Vérification en cours sur cet appareil pour cet inventaire : sa date suit, sinon la validation remettrait l'ancienne.
+      const bx = (brouillons.liste || {})[lieu.contenant.id];
+      if (bx && bx.dates && bx.dates[lieu.article.id] !== undefined) { bx.dates[lieu.article.id] = datePharma; sauverBrouillons(); }
+      lots = trierLots([...(reste ? lots : lots.filter((l) => l.date !== datePharma)), { date: lieu.date, qte: 1 }]);
+      message.textContent = `Permutation notée : ${afficherDate(datePharma)} dans ${lieu.ou}, ${afficherDate(lieu.date)} en pharmacie.`;
+      dessiner();
+      enregistrer();
+    });
     const dessiner = () => {
       liste.replaceChildren(...lots.map((l) => {
         const etat = etatPeremption(l.date);
