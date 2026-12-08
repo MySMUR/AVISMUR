@@ -4369,3 +4369,7 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .synth-droite > .synth-enc.synth-manq { flex: 1; min-height: 40mm; }
 .synth-enc.synth-manq td:first-child { width: 30%; }
 .synth-enc.synth-manq td:last-child { width: 16%; }
+/* Vue immersive sans WebGL : panorama à plat, défilement horizontal pour garder une hauteur lisible. */
+.inv-bloc-photo .inv-photo.inv-photo-plat { display: block; overflow-x: auto; touch-action: pan-x pan-y; }
+.inv-bloc-photo .inv-photo.inv-photo-plat .inv-photo-scene { max-width: none; }
+.inv-bloc-photo .inv-photo.inv-photo-plat .inv-photo-scene > img { width: auto; max-width: none; height: min(26rem, 60vh); max-height: none; }

@@ -2574,6 +2574,23 @@ const Inventaires = (() => {
     }
     return chargementPannellum;
   }
+  /**
+   * WebGL disponible ? Sans lui (accélération graphique désactivée, poste virtualisé, carte graphique bloquée),
+   * la vue immersive s'affiche à plat comme une photo classique, gommettes comprises.
+   */
+  let webglOk = null;
+  function webglDisponible() {
+    if (webglOk === null) {
+      try {
+        const cv = document.createElement('canvas');
+        const gl = cv.getContext('webgl') || cv.getContext('experimental-webgl');
+        webglOk = Boolean(gl);
+        const perte = gl && gl.getExtension('WEBGL_lose_context');
+        if (perte) perte.loseContext(); // libère ce contexte de test
+      } catch (e) { webglOk = false; }
+    }
+    return webglOk;
+  }
   let visionneuse = null; // { viewer, cle } : afficheur affiché (un seul à la fois)
   const orientations = new Map(); // « contenant#vue » → orientation gardée d'un affichage à l'autre
   /** Ferme l'afficheur immersif (avant chaque nouvel affichage), en gardant son orientation. */
@@ -2711,6 +2728,12 @@ const Inventaires = (() => {
           textureSizeError: 'Image trop grande pour cet appareil.', unknownError: 'Erreur d\'affichage.' },
       });
       visionneuse = { viewer, cle };
+      // Échec de WebGL à l'ouverture : on bascule sur l'affichage à plat.
+      viewer.on('error', () => {
+        if (webglOk === false) return;
+        webglOk = false;
+        if (cadre.isConnected) rendre({ garderPosition: true });
+      });
       if (zonesLibres.length) superposerZones(cadre, viewer, g, zonesLibres);
       // Gestion : un toucher bref (sans faire pivoter) pose la gommette ou la flèche en cours de placement.
       if (edition) {
@@ -2803,7 +2826,8 @@ const Inventaires = (() => {
         } }) : null);
       bloc.append(onglets);
     }
-    if (vc.photo && vc.immersif) {
+    const aPlat = Boolean(vc.photo && vc.immersif && !webglDisponible());
+    if (vc.photo && vc.immersif && !aPlat) {
       bloc.append(...consignesPlacement(c, vc, plusieurs));
       bloc.append(cadreImmersif(c, vc, fils, vues));
       if (edition && vues.length > 1) bloc.append(reglagesFleches(c, vc, vues));
@@ -2813,7 +2837,7 @@ const Inventaires = (() => {
       const attente = el('p', { classe: 'inv-photo-attente', texte: 'Chargement de la photo…' });
       // La scène (photo, gommettes, flèches) se zoome seule, sans zoomer la page.
       const scene = el('div', { classe: 'inv-photo-scene' }, img);
-      const cadre = el('div', { classe: `inv-photo${placement ? ' placement' : ''}` }, scene, attente);
+      const cadre = el('div', { classe: `inv-photo${placement ? ' placement' : ''}${aPlat ? ' inv-photo-plat' : ''}` }, scene, attente);
       const montrer = (donnees) => {
         if (donnees) { img.src = donnees; attente.remove(); } else {
           attente.textContent = 'Photo pas encore disponible hors ligne : passez par la liste ci-dessous.';
@@ -2866,6 +2890,7 @@ const Inventaires = (() => {
         if (fl) scene.append(fl);
       });
       bloc.append(...consignesPlacement(c, vc, plusieurs));
+      if (aPlat) bloc.append(el('p', { classe: 'aide-question', texte: '🌐 Vue immersive indisponible sur cet appareil (WebGL) : panorama affiché à plat. Zoomez pour le détail.' }));
       bloc.append(cadre);
       rendreZoomable(cadre, scene);
       if (edition && vues.length > 1) bloc.append(reglagesFleches(c, vc, vues));
