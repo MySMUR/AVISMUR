@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <!-- ?v= : à incrémenter à chaque mise à jour, avec CACHE dans sw.js -->
-  <link rel="stylesheet" href="style.css?v=173">
+  <link rel="stylesheet" href="style.css?v=174">
   <!-- Palette adaptée aux daltoniens (choix par appareil, réglé dans Mon profil) : posée avant l'affichage -->
   <script>try { if (localStorage.getItem('avismur_palette') === 'dalto') document.documentElement.dataset.palette = 'dalto'; } catch (e) { /* stockage indisponible */ }</script>
   <title>Check-lists SMUR Avignon</title>
@@ -296,7 +296,7 @@
           <li><button type="button" class="tiroir-lien" data-vue="materiel-prets"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 10h11l-3-3M17 14H6l3 3"/></svg><span class="tiroir-texte">Matériel de prêt<small>10 références : prêts en cours et retours</small></span></button></li>
           <li><button type="button" class="tiroir-lien" data-vue="materiel-monnal"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="12" height="13" rx="2"/><circle cx="9" cy="10" r="2.5"/><path d="M9 10l1.2-1.2M6 15h6"/><path d="M15 9h2.5a3 3 0 0 1 3 3v5a2 2 0 0 1-2 2H15"/></svg><span class="tiroir-texte">Maintenance Monnal<small>Contrôle hebdomadaire des respirateurs</small></span></button></li>
           <li><button type="button" class="tiroir-lien" data-vue="materiel-glycemie"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2.5s6 6.2 6 11a6 6 0 0 1-12 0c0-4.8 6-11 6-11z" fill="#D32F2F" stroke="#D32F2F"/><path d="M9.5 14a2.5 2.5 0 0 0 2 2.4" stroke="#fff"/></svg><span class="tiroir-texte">Contrôle appareil glycémie<small>Contrôle semestriel : lots, péremptions, valeurs</small></span></button></li>
-          <li><button type="button" class="tiroir-lien a-venir" aria-disabled="true"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/><path d="M10 14.5l1.5 1.5 3-3"/></svg><span class="tiroir-texte">Stérilisation<span class="etiquette">À venir</span></span></button></li>
+          <li><button type="button" class="tiroir-lien" data-vue="sterilisation"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/><path d="M10 14.5l1.5 1.5 3-3"/></svg><span class="tiroir-texte">Stérilisation<small>Kits stériles : péremptions, envois et retours</small></span></button></li>
           </ul>
         </section>
 
@@ -305,13 +305,6 @@
           <ul id="liste-rubrique-peremptions" hidden>
           <li><button type="button" class="tiroir-lien" data-vue="peremptions-pharmacie"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="tiroir-texte">Pharmacie / réserve<small>Toutes les dates de chaque référence, avec les quantités</small></span></button></li>
           <li><button type="button" class="tiroir-lien" data-vue="peremptions-terrain"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 16V8a1 1 0 0 1 1-1h10v9"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/></svg><span class="tiroir-texte">Sur le terrain<small>Produits placés dans les sacs, véhicules et tiroirs</small></span></button></li>
-          </ul>
-        </section>
-
-        <section id="rubrique-sterilisation" class="rubrique" aria-labelledby="titre-rubrique-sterilisation">
-          <h2 id="titre-rubrique-sterilisation"><button type="button" class="rubrique-titre" aria-expanded="false" aria-controls="liste-rubrique-sterilisation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8 7V5h8v2"/><path d="M12 10v6M9 13h6"/></svg>Stérilisation<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></button></h2>
-          <ul id="liste-rubrique-sterilisation" hidden>
-          <li><button type="button" class="tiroir-lien" data-vue="sterilisation"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4v16"/><path d="M7 4v16"/><path d="M11 4v16"/><path d="M14 4v16"/><path d="M18 4v16"/><path d="M20 4v16"/></svg><span class="tiroir-texte">Kits stériles<small>Péremptions, envois et retours de la stérilisation</small></span></button></li>
           </ul>
         </section>
 
@@ -370,12 +363,12 @@
   <script src="lib/qrcode.js?v=1"></script>
   <script src="traceurs.js?v=1"></script>
   <script src="inventaires.js?v=149"></script>
-  <script src="infos.js?v=16"></script>
+  <script src="infos.js?v=17"></script>
   <script src="materiel.js?v=47"></script>
   <script src="profil.js?v=7"></script>
   <script src="annuaire.js?v=4"></script>
   <script src="fluides.js?v=2"></script>
-  <script src="sterilisation.js?v=2"></script>
+  <script src="sterilisation.js?v=3"></script>
   <script src="stupefiants.js?v=3"></script>
   <script src="desarmement.js?v=8"></script>
   <script src="regulation.js?v=16"></script>
@@ -391,6 +384,6 @@
       <button type="button" id="barre-notifications" aria-label="Notifications" title="Notifications"><span class="barre-cloche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><b class="barre-compteur" hidden></b></span><span>Notifications</span></button>
     </div>
   </nav>
-  <script src="app.js?v=86"></script>
+  <script src="app.js?v=87"></script>
 </body>
 </html>

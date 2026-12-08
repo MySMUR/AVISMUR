@@ -170,8 +170,20 @@ const Infos = (() => {
     // Consigne de commande (détecteur de CO) : étapes déjà validées sur cet appareil, pas encore envoyées.
     const etapesMois = {};
     file.filter((e) => e.action === 'avancerConsigneMois').forEach((e) => { etapesMois[e.donnees.id] = e; });
+    // Kit stérile périmé : envoi et réception faits sur cet appareil, pas encore envoyés.
+    const steril = {};
+    file.filter((e) => e.action === 'enregistrerSterilisation' && e.donnees && ['envoi', 'reception'].includes(e.donnees.operation))
+      .forEach((e) => { steril[e.donnees.kit] = e; });
     return mur.infos.concat(locales).map((i0) => {
       let i = i0;
+      const es = i.kit && steril[i.kit];
+      if (es && ORDRE_STERIL.indexOf(i.suivi) !== -1) {
+        const cibleS = es.donnees.operation === 'reception' ? 'steril-recupere' : 'steril-en-cours';
+        if (ORDRE_STERIL.indexOf(i.suivi) < ORDRE_STERIL.indexOf(cibleS)) {
+          i = { ...i, suivi: cibleS, suiviEnAttente: true };
+          if (cibleS === 'steril-recupere' && !i.terminee) i.terminee = es.date;
+        }
+      }
       const em = etapesMois[i.id];
       if (em && ORDRE_MOIS.indexOf(i.suivi) !== -1) {
         const cibleMois = em.donnees.etape === 'recu' ? 'mois-recu' : 'mois-commandee';
@@ -199,7 +211,10 @@ const Infos = (() => {
   const LIBELLES_SUIVI = {
     'a-amener': 'À amener au service biomédical', 'au-biomed': 'Au service biomédical', recupere: 'Récupéré du service biomédical',
     'mois-a-commander': 'À commander', 'mois-commandee': 'Commande effectuée', 'mois-recu': 'Détecteur reçu',
+    'steril-a-amener': 'À amener à la stérilisation', 'steril-en-cours': 'En stérilisation', 'steril-recupere': 'Récupéré de la stérilisation',
   };
+  // Kit stérile périmé (Sterilisation.gs côté serveur) : à amener → en stérilisation → récupéré (clos).
+  const ORDRE_STERIL = ['steril-a-amener', 'steril-en-cours', 'steril-recupere'];
   // Consigne « Commander un détecteur de CO » (article à 2 mois ou moins, SuiviMois.gs côté serveur) : à commander → commandé → reçu (clos).
   const ORDRE_MOIS = ['mois-a-commander', 'mois-commandee', 'mois-recu'];
   const TITRE_MOIS_COMMANDEE = 'Commande effectuée, en attente de réception du détecteur de CO';
@@ -663,6 +678,19 @@ const Infos = (() => {
     if (info.suivi === 'mois-commandee') {
       return el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => avancerMois(info, 'recu') },
         el('span', { 'aria-hidden': 'true', texte: '✅ ' }), 'Détecteur CO reçu');
+    }
+    if (info.kit && info.suivi === 'steril-a-amener') {
+      return el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => {
+        const ok = Sterilisation.envoyerKit(info.kit);
+        avis = ok ? { texte: 'Envoi à la stérilisation enregistré.', classe: 'succes' } : { texte: 'Impossible d\'enregistrer sur cet appareil.', classe: 'erreur' };
+        rendre();
+      } }, el('span', { 'aria-hidden': 'true', texte: '🚚 ' }), 'Envoyé à la stérilisation');
+    }
+    if (info.kit && info.suivi === 'steril-en-cours') {
+      return el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => Sterilisation.recupererKit(info.kit, () => {
+        avis = { texte: `« ${info.titre} » est close : kit récupéré stérile.`, classe: 'succes' };
+        rendre();
+      }) }, el('span', { 'aria-hidden': 'true', texte: '✅ ' }), 'Récupéré');
     }
     if (!info.materiel) return null;
     if (info.suivi === 'a-amener') {

@@ -733,7 +733,7 @@ function enregistrerAmbulancier() {
 // Véhicules : « checklist-ambulancier » (tableau de bord du parc sur ordinateur, cases sinon),
 //   « carburant », « carrosserie », « nettoyage », « mecanique » (mêmes cases ; toucher un véhicule ouvre directement l'écran voulu).
 // « profil » : Mon compte (profil.js) ; « annuaire » : annuaire du personnel (annuaire.js). Pour tous les agents.
-// « sterilisation » : kits stériles, péremptions et allers-retours à la stérilisation (sterilisation.js). Pour tous les agents.
+// « sterilisation » (Suivi du matériel) : kits stériles, péremptions et allers-retours à la stérilisation (sterilisation.js). Pour tous les agents.
 // Inventaires : « inventaires » (inventaires.js), « stupefiants » (stupefiants.js). Suivi du matériel : « suivi-materiel », « materiel-prets », « materiel-monnal », « materiel-glycemie » (materiel.js). Administration : « utilisateurs », « configuration », « base-articles ».
 let roleCourant = '';
 let vueCourante = 'accueil';
@@ -778,8 +778,11 @@ function majMenuAdmin() {
     g.hidden = !g.querySelector('[data-droits]:not([hidden])');
   });
   $('rubrique-admin').hidden = !visibles;
-  // Rubrique Suivi du matériel : comme ses vues (vueAutorisee), pour les non-ambulanciers ou avec le droit MATERIEL.
-  $('rubrique-materiel').hidden = !(horsAmbulancier() || aDroit('MATERIEL'));
+  // Rubrique Suivi du matériel : ouverte à tous pour la Stérilisation ; ses autres vues (vueAutorisee) pour les
+  // non-ambulanciers ou avec le droit MATERIEL.
+  const accesMateriel = horsAmbulancier() || aDroit('MATERIEL');
+  $('rubrique-materiel').hidden = false;
+  document.querySelectorAll('#liste-rubrique-materiel [data-vue]:not([data-vue="sterilisation"])').forEach((b) => { b.closest('li').hidden = !accesMateriel; });
 }
 // Vues d'administration et droit(s) nécessaire(s).
 const DROITS_VUES = {

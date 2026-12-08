@@ -390,7 +390,7 @@ const Sterilisation = (() => {
   }
 
   /** Lecture de l'étiquette (caméra ou douchette) puis fenêtre de réception. kitPrevu : kit dont on réceptionne le retour. */
-  async function receptionner(kitPrevu = null) {
+  async function receptionner(kitPrevu = null, apres = null) {
     let lu = {};
     if (Scannette.ordinateur()) {
       const code = await lireDouchette();
@@ -401,7 +401,7 @@ const Sterilisation = (() => {
       if (r === null) return;
       lu = r;
     }
-    fenetreReception(lu, kitPrevu);
+    fenetreReception(lu, kitPrevu, apres);
   }
 
   // ---------- Fenêtres ----------
@@ -425,7 +425,7 @@ const Sterilisation = (() => {
   }));
 
   /** Fenêtre de réception : champs lus, modifiables ; kit existant ou nouveau. */
-  function fenetreReception(lu, kitPrevu) {
+  function fenetreReception(lu, kitPrevu, apres = null) {
     const kits = kitsAffiches();
     const deja = lu.numEmb && kits.find((k) => k.etat === 'sterile' && k.numEmb === lu.numEmb);
     if (deja) {
@@ -482,6 +482,7 @@ const Sterilisation = (() => {
       fermer();
       message = { texte: `${choixKit.value ? kits.find((k) => k.id === choixKit.value).nom : op.nom} : réceptionné stérile (${libelleEmplacement(op.emplacement)}).`, classe: 'succes' };
       rendre();
+      if (apres) apres(op);
       if (suivant) receptionner();
     };
     fenetre('Réception d\'un kit stérile', corps, (fermer) => [
@@ -536,7 +537,7 @@ const Sterilisation = (() => {
       k.etat === 'sterile' ? action('Utilisé / à envoyer', () => fenetreUtilise(k)) : null,
       k.etat === 'sterile' ? action('Déplacer', () => fenetreDeplacer(k)) : null,
       k.etat !== 'en-sterilisation' ? action('Envoyer à la stérilisation', () => fenetreEnvoi([k.id])) : null,
-      k.etat === 'en-sterilisation' ? action('Réceptionner (scanner l\'étiquette)', () => receptionner(k)) : null,
+      k.etat === 'en-sterilisation' ? action('Récupéré (scanner l\'étiquette)', () => receptionner(k)) : null,
       estAdmin() ? action('Modifier', () => fenetreModifier(k), 'cfg-bouton secondaire') : null,
       el('button', { type: 'button', classe: 'cfg-bouton secondaire', texte: 'Fermer', surclick: fermer })]);
   }
@@ -698,6 +699,15 @@ const Sterilisation = (() => {
     masquer() { if (zone) zone.hidden = true; },
     /** Synchronisation entre appareils (synchro.js). */
     actualiser() { return zone && !zone.hidden ? charger() : null; },
+    /** Mur d'informations : consigne d'un kit périmé. « Envoyé à la stérilisation » (renvoie vrai si enregistré). */
+    envoyerKit(id) { return envoyer({ operation: 'envoi', kit: id }); },
+    /** Mur : « Récupéré » → lecture de l'étiquette puis fenêtre de réception ; apres(op) une fois enregistré. */
+    async recupererKit(id, apres) {
+      if (!donnees) donnees = lire(CLE);
+      if (!donnees) await charger();
+      const k = kitsAffiches().find((x) => x.id === id) || { id, nom: '', emplacement: '' };
+      receptionner(k, apres);
+    },
     // Pour les tests : lecture du texte d'une étiquette.
     analyserEtiquette,
   };
