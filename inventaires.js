@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 35;
+  const VERSION_SERVEUR = 36;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -448,6 +448,89 @@ const Inventaires = (() => {
   }
   /** Pharmacie : niveau à signaler par un pictogramme dans la gommette d'un tiroir ou d'une case ('' sinon). */
   const alertePharmacie = (c, b) => (estPharmacie(c) ? (b.perimes ? 'perime' : b.proches ? 'proche' : '') : '');
+
+  // ---------- Repères d'articles sur la photo (pharmacie) ----------
+  // Un article suivi en péremption peut avoir 1 ou 2 repères posés sur la photo de son tiroir ou de sa case
+  // (a.reperes : [{ vue, x, y }], vue '' = vue principale). En check-list, un repère n'apparaît que si l'article
+  // est périmé (triangle rouge) ou bientôt périmé (sablier orange) ; le toucher amène à l'article dans la liste.
+  const MAX_REPERES_ARTICLE = 2;
+  const peutAvoirReperes = (c, a) => Boolean(c && a) && estPharmacie(c) && !a.separateur && !estControle(a) && suiviPeremption(a);
+  const reperesDe = (a) => (Array.isArray(a.reperes) ? a.reperes : []);
+  /** Niveau de péremption affiché par les repères d'un article ('perime', 'proche' ou '' : rien à signaler). */
+  function niveauRepereArticle(c, a) {
+    const n = etatPeremption(dateCourante(c, a, brouillon(c))).niveau;
+    return n === 'perime' || n === 'proche' ? n : '';
+  }
+  /** Repères des articles de `c` sur la vue `vc` : [{ a, n, r }] (n = rang du repère dans a.reperes). */
+  function reperesArticlesVue(c, vc) {
+    const liste = [];
+    c.articles.forEach((a) => {
+      if (!peutAvoirReperes(c, a)) return;
+      reperesDe(a).forEach((r, n) => { if ((r.vue || '') === vc.cle) liste.push({ a, n, r }); });
+    });
+    return liste;
+  }
+  /** Pose (ou repose) un repère de l'article `id` : `n` = rang du repère à déplacer, absent = nouveau repère. */
+  function poserRepereArticle(c, vc, id, n, pos) {
+    const a = c.articles.find((x) => x.id === id);
+    if (!a) return;
+    const liste = reperesDe(a).slice();
+    const r = { vue: vc.cle, x: Math.round(pos.x * 10000) / 10000, y: Math.round(pos.y * 10000) / 10000 };
+    if (n !== undefined && liste[n]) liste[n] = r;
+    else if (liste.length < MAX_REPERES_ARTICLE) liste.push(r);
+    else liste[liste.length - 1] = r;
+    a.reperes = liste;
+  }
+  /** Amène à l'article dans la liste de la check-list (section dépliée, date affichée). */
+  function allerArticle(id) {
+    const li = zone && zone.querySelector(`.inv-articles li.inv-article[data-article="${id}"]`);
+    if (!li) return;
+    if (!li.offsetParent) {
+      // Article d'une section repliée : on ouvre sa section.
+      let x = li.previousElementSibling;
+      while (x && !x.classList.contains('inv-separation-repliable')) x = x.previousElementSibling;
+      const titre = x && x.querySelector('.inv-sep-titre');
+      if (titre && titre.getAttribute('aria-expanded') !== 'true') titre.click();
+    }
+    const cible = zone.querySelector(`.inv-articles li.inv-article[data-article="${id}"]`) || li;
+    const repere = cible.querySelector('.inv-repere-date');
+    if (repere && !cible.classList.contains('date-ouverte') && !repere.hidden) repere.click();
+    cible.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    cible.classList.remove('inv-article-signale');
+    void cible.offsetWidth; // relance l'animation
+    cible.classList.add('inv-article-signale');
+  }
+  /** Repère d'un article sur la photo. Gestion : toujours visible, appui = le déplacer. Check-list : seulement en alerte. */
+  function creerRepereArticle(c, a, n, position) {
+    const nom = nomArticle(a);
+    if (edition) {
+      return el('button', { type: 'button', classe: `inv-repere-art en-gestion${placement === `art:${a.id}:${n}` ? ' deplace' : ''}`, style: position, 'data-article': a.id,
+        title: `${nom} — toucher pour déplacer ce repère`, 'aria-label': `Repère de ${nom} : toucher pour le déplacer`,
+        texte: String(n + 1),
+        surclick: (e) => { e.stopPropagation(); placement = `art:${a.id}:${n}`; rendre({ garderPosition: true }); } });
+    }
+    const niveau = niveauRepereArticle(c, a);
+    const texte = niveau === 'perime' ? 'périmé' : 'péremption proche';
+    const bouton = el('button', { type: 'button', classe: `inv-repere-art per-${niveau || 'ok'}`, style: position, 'data-article': a.id,
+      hidden: !niveau, title: `${nom} : ${texte}`, 'aria-label': `${nom} : ${texte}. Voir l'article`,
+      surclick: (e) => { e.stopPropagation(); allerArticle(a.id); } });
+    if (niveau) bouton.append(logoPeremption(niveau));
+    return bouton;
+  }
+  /** Met à jour les repères d'un article sur la photo après un changement de date dans la liste. */
+  function majReperesArticle(c, a) {
+    if (!zone || edition || !peutAvoirReperes(c, a)) return;
+    const niveau = niveauRepereArticle(c, a);
+    const nom = nomArticle(a);
+    const texte = niveau === 'perime' ? 'périmé' : 'péremption proche';
+    zone.querySelectorAll(`.inv-repere-art[data-article="${a.id}"]`).forEach((r) => {
+      r.hidden = !niveau;
+      r.className = `inv-repere-art per-${niveau || 'ok'}`;
+      r.title = `${nom} : ${texte}`;
+      r.setAttribute('aria-label', `${nom} : ${texte}. Voir l'article`);
+      r.replaceChildren(...(niveau ? [logoPeremption(niveau)] : []));
+    });
+  }
   /** Classes d'affichage d'une gommette selon son texte (vide, texte long). */
   const classesTexte = (t) => (t === '' ? ' vierge' : Array.from(t).length > 1 ? ` long${Array.from(t).length > 2 ? ' tres-long' : ''}${Array.from(t).length > 3 ? ' quatre' : ''}` : '');
 
@@ -2502,6 +2585,9 @@ const Inventaires = (() => {
         flecheChoisie = `${vc.cle}#${liste.length - 1}`;
       } else if (liste[Number(n)]) liste[Number(n)] = { ...liste[Number(n)], ...pos };
       majVue(c, vc.cle, { fleches: liste });
+    } else if (placement.startsWith('art:')) {
+      const [, id, n] = placement.split(':');
+      poserRepereArticle(c, vc, id, n === undefined ? undefined : Number(n), pos);
     } else poserGommette(c, vc, placement, pos);
     placement = '';
     marquer(c.id);
@@ -2560,6 +2646,15 @@ const Inventaires = (() => {
     if (placement && placement.startsWith('fleche:')) {
       sortie.push(el('p', { classe: 'inv-consigne-placement', role: 'status' }, 'Touchez la photo à l\'endroit de la flèche. ',
         el('button', { type: 'button', classe: 'lien', texte: 'Annuler', surclick: () => { placement = ''; rendre({ garderPosition: true }); } })));
+    }
+    if (placement && placement.startsWith('art:')) {
+      const [, id, n] = placement.split(':');
+      const a = c.articles.find((x) => x.id === id);
+      if (a) {
+        sortie.push(el('p', { classe: 'inv-consigne-placement', role: 'status' },
+          `Touchez la photo${plusieurs ? ` « ${vc.nom} »` : ''} à l'endroit de « ${nomArticle(a)} »${n === undefined ? '' : ` (repère ${Number(n) + 1})`}. `,
+          el('button', { type: 'button', classe: 'lien', texte: 'Annuler', surclick: () => { placement = ''; rendre({ garderPosition: true }); } })));
+      }
     }
     if (placement && contenant(placement)) {
       sortie.push(el('p', { classe: 'inv-consigne-placement', role: 'status' },
@@ -2734,6 +2829,10 @@ const Inventaires = (() => {
         if (edition) appuiLong(pastille, () => { placement = p.cible; rendre({ garderPosition: true }); });
         hotSpots.push({ ...versAngles(p, g), cssClass: 'inv-hs', createTooltipFunc: (div) => div.append(pastille) });
       });
+      reperesArticlesVue(c, vc).forEach(({ a, n, r }) => {
+        const rep = creerRepereArticle(c, a, n, 'left:0;top:0;');
+        hotSpots.push({ ...versAngles(r, g), cssClass: 'inv-hs', createTooltipFunc: (div) => div.append(rep) });
+      });
       vc.fleches.forEach((f, n) => {
         const fl = creerFleche(c, vc, vues, f, n, 'left:0;top:0;');
         if (fl) hotSpots.push({ ...versAngles(f, g), cssClass: 'inv-hs', createTooltipFunc: (div) => div.append(fl) });
@@ -2876,7 +2975,7 @@ const Inventaires = (() => {
       if (placement) {
         // Aperçu de la gommette qui suit la souris : on voit où elle sera posée, même sur une photo sombre.
         const rang = fils.findIndex((f) => f.id === placement);
-        const texteApercu = rang === -1 ? (placement.startsWith('fleche:') ? '➜' : '') : texteGommette(c, placement, rang);
+        const texteApercu = rang === -1 ? (placement.startsWith('fleche:') ? '➜' : placement.startsWith('art:') ? '•' : '') : texteGommette(c, placement, rang);
         const dejaPose = vc.points.find((p) => p.cible === placement);
         const taillesVue = [...new Set(vc.points.map(tailleGommette))];
         const tailleApercu = dejaPose ? tailleGommette(dejaPose) : taillesVue.length === 1 ? taillesVue[0] : 1;
@@ -2908,6 +3007,8 @@ const Inventaires = (() => {
         if (edition) glisserPastille(pastille, img, c, vc, p.cible);
         scene.append(pastille);
       });
+      // Pharmacie : repères des articles (triangle / sablier en check-list).
+      reperesArticlesVue(c, vc).forEach(({ a, n, r }) => scene.append(creerRepereArticle(c, a, n, `left:${r.x * 100}%;top:${r.y * 100}%;`)));
       // Flèches vers les autres vues : un rond transparent à toucher pour changer d'angle.
       vc.fleches.forEach((f, n) => {
         const fl = creerFleche(c, vc, vues, f, n, `left:${f.x * 100}%;top:${f.y * 100}%;`);
@@ -4355,6 +4456,7 @@ const Inventaires = (() => {
           repere.setAttribute('aria-label', `${nomArticle(a)} : ${p.texte}. Afficher sa date de péremption`);
           li.classList.toggle('date-ouverte', datesOuvertes.has(a.id));
           repere.title = p.texte;
+          majReperesArticle(c, a);
         };
         ligne.insertBefore(repere, ligne.querySelector('.inv-qte-zone, .inv-qte-attendue'));
         if (parLots(c, a)) {
@@ -6535,6 +6637,21 @@ const Inventaires = (() => {
         champCommentaire(c, a)),
       el('div', { classe: 'cfg-ligne inv-edition-outils' }, ...reglages, caseFacultatif(c, a), ...outils));
   }
+  /** Gestion (pharmacie) : poser jusqu'à 2 repères de l'article sur la photo affichée, ou les retirer. */
+  function outilsReperes(c, a) {
+    if (!peutAvoirReperes(c, a)) return null;
+    const vc = vueCourante(c);
+    const nb = reperesDe(a).length;
+    const ici = reperesDe(a).filter((r) => (r.vue || '') === vc.cle).length;
+    const aller = () => { const ph = zone.querySelector('.inv-photo, .inv-immersif'); if (ph) ph.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    return el('span', { classe: 'inv-outils-reperes' },
+      vc.photo && nb < MAX_REPERES_ARTICLE ? el('button', { type: 'button', classe: `cfg-mini${placement === `art:${a.id}` ? ' inv-actif' : ''}`,
+        title: 'Poser un repère de cet article sur la photo (2 au plus) : il affichera le triangle ou le sablier en check-list',
+        texte: nb ? '📍 2ᵉ repère' : '📍 Repère sur la photo',
+        surclick: () => { placement = `art:${a.id}`; rendre({ garderPosition: true }); aller(); } }) : null,
+      nb ? el('small', { classe: 'inv-repere-aide', texte: `${nb} repère${nb > 1 ? 's' : ''}${ici < nb ? ` (${nb - ici} sur une autre vue)` : ''}` }) : null,
+      nb ? el('button', { type: 'button', classe: 'lien', texte: 'Retirer', title: 'Retirer les repères de cet article', surclick: () => { delete a.reperes; marquer(c.id); rendre({ garderPosition: true }); } }) : null);
+  }
   function blocArticles(c) {
     const liste = el('div', { classe: 'inv-edition-articles' });
     const dansLaListe = new Set(c.articles.filter((a) => a.ref).map((a) => a.ref));
@@ -6581,7 +6698,7 @@ const Inventaires = (() => {
             if (e.target.value === 'min') a.quantiteMin = true; else delete a.quantiteMin;
             marquer(c.id);
           } }, el('option', { value: 'exact', selected: !estMinimum(a), texte: '=' }), el('option', { value: 'min', selected: estMinimum(a), texte: '≥' })),
-          qte), caseFacultatif(c, a), caseMois(c, a)), retirer));
+          qte), caseFacultatif(c, a), caseMois(c, a), outilsReperes(c, a)), retirer));
     });
 
     triable(liste, (cles) => {
@@ -7471,7 +7588,7 @@ const Inventaires = (() => {
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
   const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || reperePhotoPerdu(a) || undefined }
     : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, batterieChangee: a.batterieChangee === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
-      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined });
+      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined, reperes: Array.isArray(a.reperes) && a.reperes.length ? a.reperes.map((r) => ({ vue: r.vue || '', x: r.x, y: r.y })) : undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
   const sigPoint = (p) => ({ cible: p.cible, x: p.x, y: p.y, ...(typeof p.texte === 'string' ? { texte: p.texte } : {}), ...(iconeValide(p.icone) ? { icone: p.icone } : {}), ...(Number(p.taille) > 0 && Number(p.taille) !== 1 ? { taille: Number(p.taille) } : {}) });
   /** Instantané d'un contenant du modèle : ce que ses exemplaires doivent reproduire. */
@@ -7635,6 +7752,7 @@ const Inventaires = (() => {
           if (!mm.moisRestants) delete a.moisRestants; // suivi des mois retiré du modèle
           if (!mm.quantiteMin) delete a.quantiteMin; // redevenue exacte dans le modèle
           if (!mm.commentaire) delete a.commentaire; // commentaire retiré du modèle
+          if (!mm.reperes) delete a.reperes; // repères sur la photo retirés du modèle
           resultat.push(a);
         }
         else { resultat.push(i); if (!egal(sigArticle(i), sigArticle(mm))) conserves += 1; }

@@ -4377,3 +4377,25 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 /* Pharmacie : triangle « attention » (périmé) ou sablier (péremption proche) dans les gommettes et devant les articles. */
 .inv-repere-date { display: inline-flex; align-items: center; justify-content: center; }
 .inv-repere-date .inv-repere-date-icone { width: 1.15rem; height: 1.15rem; pointer-events: none; }
+
+/* Pharmacie : repères d'articles posés sur la photo d'un tiroir ou d'une case (1 ou 2 par article).
+   Check-list : visibles seulement en alerte — triangle blanc sur rouge (périmé), sablier blanc sur orange (proche). */
+.inv-repere-art {
+  position: absolute; transform: translate(-50%, -50%); z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+  width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 2px solid #fff; color: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45); -webkit-tap-highlight-color: transparent;
+}
+.inv-repere-art[hidden] { display: none; }
+.inv-repere-art.per-perime { background: #c62828; }
+.inv-repere-art.per-proche { background: #ef8a00; }
+.inv-repere-art svg { width: 64%; height: 64%; pointer-events: none; }
+/* Gestion : petit losange numéroté, toujours visible. */
+.inv-repere-art.en-gestion { width: 1.6rem; height: 1.6rem; border-radius: 4px; background: #5b6470; font: 700 0.8rem/1 system-ui, sans-serif; }
+.inv-repere-art.en-gestion.deplace { background: var(--orange); animation: inv-battement 1s ease-in-out infinite alternate; }
+.inv-immersif .inv-hs > .inv-repere-art { position: absolute; left: 0; top: 0; }
+.inv-outils-reperes { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+/* Article atteint depuis un repère de la photo : bref surlignage. */
+@keyframes inv-signale { from { background: #FFF3E0; } to { background: transparent; } }
+.inv-article.inv-article-signale { animation: inv-signale 2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .inv-repere-art.en-gestion.deplace, .inv-article.inv-article-signale { animation: none; } }
