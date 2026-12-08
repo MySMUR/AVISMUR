@@ -5,7 +5,7 @@
  *   - péremptions des kits stériles rangés (réserve, véhicules) : ✓ à jour, ⏳ bientôt, ⚠ périmé (jamais la couleur seule).
  *
  * Réception d'un kit : la caméra lit le code-barres de l'étiquette (N° d'emballage) et, en même temps, le texte de
- * l'étiquette (péremption, date de stérilisation, Id article, cycle, stérilisateur, nom) ; tout est proposé dans une
+ * l'étiquette (péremption, date de stérilisation, Id article, nom) ; tout est proposé dans une
  * fenêtre modifiable avant d'enregistrer. Sur ordinateur : douchette pour le code-barres, dates écrites à la main.
  *
  * Hors ligne : kits gardés sur l'appareil, opérations envoyées par la file d'attente et appliquées tout de suite
@@ -70,12 +70,12 @@ const Sterilisation = (() => {
       if (op.nom) k.nom = op.nom;
       if (op.idArticle) k.idArticle = op.idArticle;
       if (op.validite) k.validite = Number(op.validite);
-      Object.assign(k, { numEmb: op.numEmb || '', cycle: op.cycle || '', sterilisateur: op.sterilisateur || '', dateSte: op.dateSte || '',
+      Object.assign(k, { numEmb: op.numEmb || '', dateSte: op.dateSte || '',
         peremption: op.peremption, emplacement: op.emplacement || 'RESERVE', etat: 'sterile', motif: '', depuis: quand });
     } else if (op.operation === 'utilise') Object.assign(k, { etat: 'a-envoyer', motif: op.motif || 'utilise', depuis: quand });
     else if (op.operation === 'envoi') {
       const perime = k.peremption && k.peremption < jourIso();
-      Object.assign(k, { etat: 'en-sterilisation', motif: k.motif || (perime ? 'perime' : ''), numEmb: '', cycle: '', sterilisateur: '', dateSte: '', peremption: '', emplacement: '', depuis: quand });
+      Object.assign(k, { etat: 'en-sterilisation', motif: k.motif || (perime ? 'perime' : ''), numEmb: '', dateSte: '', peremption: '', emplacement: '', depuis: quand });
     } else if (op.operation === 'deplacement') Object.assign(k, { emplacement: op.emplacement, depuis: quand });
     else if (op.operation === 'modification') {
       if (op.nom) k.nom = op.nom;
@@ -208,10 +208,6 @@ const Sterilisation = (() => {
     if (id) r.idArticle = id[1];
     const emb = plat.match(/emb\w*\s?[:.;]?\s?(\d{5,10})/);
     if (emb) r.numEmb = emb[1];
-    const cycle = plat.match(/cycle\s?n?\W{0,3}\s?(\d{3,8})/);
-    if (cycle) r.cycle = cycle[1];
-    const steri = plat.match(/ster[i1l]\s?(\d{1,3})\b/);
-    if (steri) r.sterilisateur = `STERI ${steri[1].padStart(2, '0')}`;
     // Nom : les lignes entre « <CH AVIGNON> » et « UNITÉS DE SOINS ».
     const lignes = texte.split('\n').map((l) => l.trim()).filter(Boolean);
     const iDebut = lignes.findIndex((l) => /avignon/i.test(l));
@@ -365,7 +361,7 @@ const Sterilisation = (() => {
               voter('dateSte', r.dateSte, r.coherent ? 1 : 2);
               voter('idArticle', r.idArticle, 2);
               if (r.numEmb) numEmbTexte = r.numEmb; // lu en texte (4 et 1 confondus) : seulement si le code-barres ne passe pas
-              ['cycle', 'sterilisateur', 'nom', 'validite'].forEach((c) => { if (r[c] && !lu[c]) lu[c] = r[c]; });
+              ['nom', 'validite'].forEach((c) => { if (r[c] && !lu[c]) lu[c] = r[c]; });
             } catch (e) { /* image pas exploitable */ }
           } else await new Promise((r) => setTimeout(r, 250));
           if (fini) return;
@@ -454,8 +450,6 @@ const Sterilisation = (() => {
     const numEmb = el('input', { type: 'text', inputmode: 'numeric', maxlength: '12', valeur: lu.numEmb || '' });
     const dateSte = el('input', { type: 'date', valeur: lu.dateSte || '' });
     const peremption = el('input', { type: 'date', valeur: lu.peremption || '' });
-    const cycle = el('input', { type: 'text', maxlength: '20', valeur: lu.cycle || '' });
-    const sterilisateur = el('input', { type: 'text', maxlength: '20', valeur: lu.sterilisateur || '' });
     const emplacement = choixEmplacement((kitPrevu && kitPrevu.emplacement) || (propose && propose.etat === 'en-sterilisation' ? '' : propose && propose.emplacement) || 'RESERVE');
     const erreurTexte = el('p', { classe: 'inv-lots-message', role: 'alert' });
     // Péremption manquante : date de stérilisation + validité du kit (3 mois par défaut).
@@ -470,7 +464,6 @@ const Sterilisation = (() => {
       champ('Kit', choixKit), blocNouveau,
       champ('N° d\'emballage', numEmb, 'Le numéro du code-barres.'),
       el('div', { classe: 'ste-deux' }, champ('Date de stérilisation', dateSte), champ('Péremption', peremption)),
-      el('div', { classe: 'ste-deux' }, champ('Cycle', cycle), champ('Stérilisateur', sterilisateur)),
       champ('Rangé', emplacement), erreurTexte);
     const valider = (fermer, suivant) => {
       if (!peremption.value) { erreurTexte.textContent = 'La date de péremption est obligatoire.'; peremption.focus(); return; }
@@ -483,7 +476,7 @@ const Sterilisation = (() => {
         kit = meme ? meme.id : (idA || nouvelId());
       }
       const op = { operation: 'reception', kit, numEmb: numEmb.value.replace(/\D/g, ''), dateSte: dateSte.value, peremption: peremption.value,
-        cycle: cycle.value.trim(), sterilisateur: sterilisateur.value.trim(), emplacement: emplacement.value };
+        emplacement: emplacement.value };
       if (!choixKit.value) Object.assign(op, { nom: nom.value.trim(), idArticle: idA, validite: lu.validite || 3 });
       if (!envoyer(op)) return;
       fermer();
@@ -531,7 +524,7 @@ const Sterilisation = (() => {
     const histo = ((donnees && donnees.mouvements) || []).filter((m) => m.kit === id).slice(0, 15);
     const infos = el('dl', { classe: 'ste-infos' }, [
       ['État', k.etat === 'sterile' ? `${e.symbole} ${e.texte}` : k.etat === 'en-sterilisation' ? `En stérilisation depuis le ${dateFr(k.depuis)}` : `À envoyer : ${MOTIFS[k.motif] || '—'}`],
-      ...(k.etat === 'sterile' ? [['Rangé', libelleEmplacement(k.emplacement)], ['N° d\'emballage', k.numEmb || '—'], ['Stérilisé le', `${dateFr(k.dateSte) || '—'}${k.cycle ? ` · cycle ${k.cycle}` : ''}${k.sterilisateur ? ` · ${k.sterilisateur}` : ''}`]] : []),
+      ...(k.etat === 'sterile' ? [['Rangé', libelleEmplacement(k.emplacement)], ['N° d\'emballage', k.numEmb || '—'], ['Stérilisé le', dateFr(k.dateSte) || '—']] : []),
       ['Id article', k.idArticle || '—'], ['Validité', k.validite ? `${k.validite} mois` : '—'],
     ].flatMap(([t, d]) => [el('dt', { texte: t }), el('dd', { texte: d })]));
     const corps = el('div', { classe: 'ste-formulaire' }, infos,
