@@ -4373,3 +4373,7 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .inv-bloc-photo .inv-photo.inv-photo-plat { display: block; overflow-x: auto; touch-action: pan-x pan-y; }
 .inv-bloc-photo .inv-photo.inv-photo-plat .inv-photo-scene { max-width: none; }
 .inv-bloc-photo .inv-photo.inv-photo-plat .inv-photo-scene > img { width: auto; max-width: none; height: min(26rem, 60vh); max-height: none; }
+
+/* Pharmacie : triangle « attention » (périmé) ou sablier (péremption proche) dans les gommettes et devant les articles. */
+.inv-repere-date { display: inline-flex; align-items: center; justify-content: center; }
+.inv-repere-date .inv-repere-date-icone { width: 1.15rem; height: 1.15rem; pointer-events: none; }

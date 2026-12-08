@@ -431,6 +431,23 @@ const Inventaires = (() => {
     const def = ICONES_GOMMETTE[icone];
     return el('svg:svg', { viewBox: '0 0 24 24', classe: 'inv-point-icone', 'aria-hidden': 'true' }, ...def.dessin());
   }
+  /**
+   * Pictogramme de péremption (pharmacie) : triangle « attention » si une date est dépassée, sablier si elle approche.
+   * Dessiné en `currentColor` : blanc sur la gommette rouge ou orange, couleur du texte ailleurs.
+   */
+  function logoPeremption(niveau, classe = 'inv-point-icone') {
+    const trait = { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    const dessin = niveau === 'perime'
+      ? [el('svg:path', { d: 'M12 3 22 20.5H2Z', ...trait }),
+        el('svg:path', { d: 'M12 9.5v5', ...trait, 'stroke-width': '2.4' }),
+        el('svg:circle', { cx: '12', cy: '17.6', r: '1.35', fill: 'currentColor' })]
+      : [el('svg:path', { d: 'M6 2.8h12M6 21.2h12', ...trait }),
+        el('svg:path', { d: 'M7.2 2.8v2.6c0 2.6 4.8 4.4 4.8 6.6s-4.8 4-4.8 6.6v2.6M16.8 2.8v2.6c0 2.6-4.8 4.4-4.8 6.6s4.8 4 4.8 6.6v2.6', ...trait, 'stroke-width': '1.8' }),
+        el('svg:path', { d: 'M9.3 19.6q2.7-2.6 5.4 0z', fill: 'currentColor' })];
+    return el('svg:svg', { viewBox: '0 0 24 24', classe, 'aria-hidden': 'true' }, ...dessin);
+  }
+  /** Pharmacie : niveau à signaler par un pictogramme dans la gommette d'un tiroir ou d'une case ('' sinon). */
+  const alertePharmacie = (c, b) => (estPharmacie(c) ? (b.perimes ? 'perime' : b.proches ? 'proche' : '') : '');
   /** Classes d'affichage d'une gommette selon son texte (vide, texte long). */
   const classesTexte = (t) => (t === '' ? ' vierge' : Array.from(t).length > 1 ? ` long${Array.from(t).length > 2 ? ' tres-long' : ''}${Array.from(t).length > 3 ? ' quatre' : ''}` : '');
 
@@ -1822,8 +1839,11 @@ const Inventaires = (() => {
     if (!gestion && !numero && c.categorie === 'primaire' && vehiculeDesarme(c)) return carteDesarme(c);
     const b = bilan(c.id);
     const t = numero ? (texte === undefined ? String(numero) : texte) : '';
-    const repere = el('span', { classe: `inv-repere ${b.classe}${gestion || !numero ? '' : classePeremption(c, b)}${numero ? (icone ? ' avec-icone' : classesTexte(t)) : ''}`, 'aria-hidden': 'true', texte: icone ? '' : t });
-    if (numero && icone) repere.append(logoGommette(icone));
+    // Pharmacie : périmé ou bientôt périmé → triangle ou sablier à la place du numéro.
+    const alerte = numero && !gestion ? alertePharmacie(c, b) : '';
+    const repere = el('span', { classe: `inv-repere ${b.classe}${gestion || !numero ? '' : classePeremption(c, b)}${numero ? (icone || alerte ? ' avec-icone' : classesTexte(t)) : ''}`, 'aria-hidden': 'true', texte: icone || alerte ? '' : t });
+    if (alerte) repere.append(logoPeremption(alerte));
+    else if (numero && icone) repere.append(logoGommette(icone));
     // Vignette : image choisie pour la liste (ex. photo du véhicule), sinon la photo d'inventaire.
     const imageCarte = numero ? '' : (c.vignette || c.photo);
     if (imageCarte) {
@@ -2497,9 +2517,11 @@ const Inventaires = (() => {
     const t = texteGommette(c, p.cible, rang);
     // Icône choisie (poumon, cœur-éclair) : elle remplace le texte, la couleur de la gommette dit l'état ; le cadenas garde la priorité.
     const icone = scelle ? undefined : iconeChoisie(c, p.cible);
-    const affiche = icone ? '' : edition ? t : scelle ? '' : (b.complet ? '✓' : t);
+    // Pharmacie : triangle (périmé) ou sablier (péremption proche) dans la gommette du tiroir ou de la case.
+    const alerte = edition || scelle ? '' : alertePharmacie(fils[rang], b);
+    const affiche = icone || alerte ? '' : edition ? t : scelle ? '' : (b.complet ? '✓' : t);
     const commun = {
-      classe: `inv-point ${b.classe}${edition ? '' : classePeremption(fils[rang], b)}${scelle ? ' scelle' : ''}${icone ? ' avec-icone' : ''}${placement === p.cible ? ' deplace' : ''}${scelle || icone ? '' : classesTexte(affiche)}`, style: `${position}--t:${tailleGommette(p)}`,
+      classe: `inv-point ${b.classe}${edition ? '' : classePeremption(fils[rang], b)}${scelle ? ' scelle' : ''}${icone || alerte ? ' avec-icone' : ''}${placement === p.cible ? ' deplace' : ''}${scelle || icone || alerte ? '' : classesTexte(affiche)}`, style: `${position}--t:${tailleGommette(p)}`,
       'aria-label': `${fils[rang].nom} : ${b.texte}`, title: fils[rang].nom,
     };
     const pastille = edition
@@ -2510,8 +2532,10 @@ const Inventaires = (() => {
         ? el('button', { type: 'button', ...commun, 'aria-haspopup': 'dialog', texte: affiche, surclick: () => voirOxygene(fils[rang]) })
         : el('a', { href: lien(p.cible), ...commun, texte: affiche });
     if (scelle) pastille.append(logoCadenas());
-    if (icone) pastille.append(logoGommette(icone));
-    if (!edition) { const pe = badgePeremption(b); if (pe) pastille.append(pe); }
+    if (alerte) pastille.append(logoPeremption(alerte));
+    else if (icone) pastille.append(logoGommette(icone));
+    // Le pictogramme dit déjà l'essentiel : pas de second badge au bord.
+    if (!edition && !alerte) { const pe = badgePeremption(b); if (pe) pastille.append(pe); }
     return pastille;
   }
   /** Flèche vers une autre vue : un rond transparent à toucher pour changer d'angle. */
@@ -4326,7 +4350,8 @@ const Inventaires = (() => {
           li.className = `inv-article ${p.niveau}`;
           // Repère visible même dates masquées : seulement quand il y a quelque chose à voir.
           repere.hidden = p.niveau === 'ok';
-          repere.textContent = p.niveau === 'perime' ? '!' : (p.niveau === 'proche' ? '⏳' : '?');
+          if (p.niveau === 'perime' || p.niveau === 'proche') repere.replaceChildren(logoPeremption(p.niveau, 'inv-repere-date-icone'));
+          else repere.textContent = '?';
           repere.setAttribute('aria-label', `${nomArticle(a)} : ${p.texte}. Afficher sa date de péremption`);
           li.classList.toggle('date-ouverte', datesOuvertes.has(a.id));
           repere.title = p.texte;
