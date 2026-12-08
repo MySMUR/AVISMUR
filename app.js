@@ -733,6 +733,7 @@ function enregistrerAmbulancier() {
 // Véhicules : « checklist-ambulancier » (tableau de bord du parc sur ordinateur, cases sinon),
 //   « carburant », « carrosserie », « nettoyage », « mecanique » (mêmes cases ; toucher un véhicule ouvre directement l'écran voulu).
 // « profil » : Mon compte (profil.js) ; « annuaire » : annuaire du personnel (annuaire.js). Pour tous les agents.
+// « sterilisation » : kits stériles, péremptions et allers-retours à la stérilisation (sterilisation.js). Pour tous les agents.
 // Inventaires : « inventaires » (inventaires.js), « stupefiants » (stupefiants.js). Suivi du matériel : « suivi-materiel », « materiel-prets », « materiel-monnal », « materiel-glycemie » (materiel.js). Administration : « utilisateurs », « configuration », « base-articles ».
 let roleCourant = '';
 let vueCourante = 'accueil';
@@ -880,6 +881,10 @@ function ouvrirVue(demandee) {
   if (fluides) Fluides.ouvrir();
   else Fluides.masquer();
 
+  const sterilisation = vue === 'sterilisation';
+  if (sterilisation) Sterilisation.ouvrir();
+  else Sterilisation.masquer();
+
   const stupefiants = vue === 'stupefiants';
   if (stupefiants) Stupefiants.ouvrir();
   else Stupefiants.masquer();
@@ -894,7 +899,7 @@ function ouvrirVue(demandee) {
   else Infos.masquer();
   cibleInfo = '';
 
-  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides && !stupefiants && !audience;
+  const vehicules = !parc && !inventaires && !config && !utilisateurs && !infos && !materiel && !monProfil && !annuaire && !regulation && !fluides && !sterilisation && !stupefiants && !audience;
   $('zone-ambulancier').hidden = !vehicules;
   if (vehicules) {
     const def = VUES_VEHICULES[vue] || VUES_VEHICULES['checklist-ambulancier'];
@@ -1069,6 +1074,7 @@ Desarmement.initialiser({
 });
 Regulation.initialiser({ appeler, mettreEnFile, ouvrirVue: (v) => ouvrirVue(v), vignette: (id, classe) => (Ambulancier.vignette ? Ambulancier.vignette(id, classe) : null), fileAttente: () => fileAttente.lire() });
 Fluides.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire(), vignette: (id, classe) => (Ambulancier.vignette ? Ambulancier.vignette(id, classe) : null) });
+Sterilisation.initialiser({ appeler, mettreEnFile, aDroit, vibrer: () => Scannette.vibrer(), agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire() });
 Stupefiants.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() || appareil.lire() || {}).identifiant || '', fileAttente: () => fileAttente.lire() });
 ConfigAdmin.initialiser({ appeler, surEnregistrement: majConfig });
 Utilisateurs.initialiser({ appeler, aDroit, estPrincipal: () => roleCourant === 'admin' });
@@ -1296,6 +1302,7 @@ Synchro.demarrer({
     materiel: { zones: ['zone-materiel'], rafraichir: () => (horsAmbulancier() || aDroit('MATERIEL') ? Materiel.actualiser() : null) },
     regulation: { zones: ['zone-regulation'], rafraichir: () => (accesVehicules() ? Regulation.actualiser() : null) },
     fluides: { zones: ['zone-fluides'], seulementAffiche: true, rafraichir: () => Fluides.actualiser() },
+    sterilisation: { zones: ['zone-sterilisation'], seulementAffiche: true, rafraichir: () => Sterilisation.actualiser() },
     stupefiants: { zones: ['zone-stupefiants'], seulementAffiche: true, rafraichir: () => Stupefiants.actualiser() },
     utilisateurs: { zones: ['zone-utilisateurs'], seulementAffiche: true, rafraichir: () => Utilisateurs.actualiser() },
     annuaire: { zones: ['zone-annuaire'], seulementAffiche: true, rafraichir: () => Annuaire.actualiser() },

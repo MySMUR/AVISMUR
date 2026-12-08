@@ -4403,3 +4403,50 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 @keyframes inv-signale { from { background: #FFF3E0; } to { background: transparent; } }
 .inv-article.inv-article-signale { animation: inv-signale 2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .inv-repere-art.en-gestion.deplace, .inv-article.inv-article-signale { animation: none; } }
+
+/* ---------- Stérilisation (sterilisation.js) ---------- */
+.ste-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.8rem 0; }
+.ste-actions .cfg-bouton { flex: 1 1 12rem; min-height: 3rem; }
+.ste-principal { color: #fff; background: var(--bleu); border-color: var(--bleu); }
+.ste-barre { display: flex; gap: 0.5rem; margin-bottom: 0.6rem; }
+.ste-recherche { flex: 1; min-width: 0; min-height: 2.6rem; padding: 0 0.6rem; font: inherit; border: 2px solid var(--trait); border-radius: 8px; }
+.ste-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.ste-kit { display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.55rem 0.7rem; text-align: left; font: inherit; color: inherit; background: #fff; border: 1px solid var(--trait); border-left: 6px solid var(--trait); border-radius: 8px; cursor: pointer; }
+.ste-kit-texte { display: flex; flex-direction: column; min-width: 0; }
+.ste-kit-texte small { color: var(--gris); }
+.ste-symbole { flex: 0 0 2rem; height: 2rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 700; background: var(--ciel); }
+.ste-ok { border-left-color: var(--rhone); }
+.ste-ok .ste-symbole { color: #fff; background: var(--rhone); }
+.ste-proche { border-left-color: #e08a00; }
+.ste-proche .ste-symbole { background: #ffe2b0; color: #7a4a00; }
+.ste-perime { border-left-color: var(--erreur); }
+.ste-perime .ste-symbole { color: #fff; background: var(--erreur); }
+.ste-envoyer { border-left-color: var(--bleu); }
+.ste-parti { border-left-color: var(--gris); border-style: dashed; border-left-style: solid; }
+.ste-inconnu .ste-symbole { background: #ddd; }
+.ste-vide { margin: 0.3rem 0; color: var(--gris); font-size: 0.9rem; }
+.ste-puces { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.ste-puce { padding: 0.3rem 0.8rem; font: inherit; font-size: 0.9rem; color: var(--bleu); background: #fff; border: 2px solid var(--bleu); border-radius: 999px; }
+.ste-puce.actif { color: #fff; background: var(--bleu); }
+.ste-puce.actif::before { content: '✓ '; }
+.ste-journal { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
+.ste-journal li { margin: 0.25rem 0; }
+.ste-fenetre { max-height: 90vh; overflow-y: auto; }
+.ste-formulaire { display: flex; flex-direction: column; gap: 0.6rem; }
+.ste-champ { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.9rem; }
+.ste-champ input, .ste-champ select { min-height: 2.6rem; padding: 0 0.5rem; font: inherit; border: 2px solid var(--trait); border-radius: 8px; background: #fff; }
+.ste-champ small { color: var(--gris); }
+.ste-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.ste-note { margin: 0; font-size: 0.9rem; color: var(--gris); }
+.ste-case { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--trait); }
+.ste-case input { width: 1.3rem; height: 1.3rem; flex: 0 0 auto; margin-top: 0.15rem; }
+.ste-case small { color: var(--gris); }
+.ste-infos { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.8rem; margin: 0; }
+.ste-infos dt { font-weight: 700; }
+.ste-infos dd { margin: 0; }
+.ste-danger { color: var(--erreur); border-color: var(--erreur); }
+.ste-lecture .inv-scan-cadre-video { position: relative; }
+.ste-cadre { position: absolute; inset: 8% 12%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 10px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
+.ste-lus { list-style: none; margin: 0.4rem 0; padding: 0 1rem; color: #fff; font-size: 0.95rem; }
+.ste-lus li { margin: 0.15rem 0; opacity: 0.8; }
+.ste-lus li.ste-lu { opacity: 1; }

@@ -45,6 +45,14 @@ Liens connexes à prévoir (fonctionnalités non encore développées) :
 | Maintenance | Fiche véhicule ; Matériel ; Aujourd'hui (échéances) |
 | Pilotage (cadre, chef d'unité) | Menu (rubrique à créer) ; historiques par véhicule et par agent |
 
+## Stérilisation (`sterilisation.js`)
+
+Menu > Stérilisation > Kits stériles, pour tous les agents (IADE, élèves IADE, ambulanciers…). Suit les kits et plateaux stérilisés par la stérilisation centrale (ex. « SAMU- KIT ACCOUCHEMENT N°2 ») : **allers-retours** (kit utilisé, ouvert ou abîmé → « À envoyer » → « En stérilisation » → réceptionné stérile) et **péremptions** des kits rangés (✓ à jour, ⏳ dans les 14 jours, ⚠ périmé : symbole et texte, jamais la couleur seule). Un kit stérile périmé passe de lui-même dans « À envoyer ».
+
+Réception : la caméra lit en même temps le **code-barres** de l'étiquette (Code 128 = N° d'emballage) et son **texte** (péremption, date de stérilisation, Id article, cycle, stérilisateur, nom ; moteur `lib/ocr`). Les deux dates se contrôlent l'une l'autre (péremption = stérilisation + validité, 3 mois), ce qui corrige les confusions de lecture du gras de l'étiquette (1 lu 4, 0 lu 9). Tout est proposé dans une fenêtre modifiable (Annuler / Valider / Valider et scanner le suivant). Sur ordinateur : douchette pour le code-barres, dates écrites à la main. Le kit est identifié par son **Id article** (il ne change pas d'un cycle à l'autre) ; le N° d'emballage change à chaque stérilisation. « ▥ Scanner » retrouve un kit par son étiquette. Fiche d'un kit : utilisé / à envoyer, déplacer, envoyer, réceptionner, historique ; modifier ou supprimer (droit INVENTAIRES).
+
+Hors ligne : kits gardés sur l'appareil, opérations envoyées par la file d'attente (`enregistrerSterilisation`) et appliquées tout de suite à l'affichage. Emplacements et délai d'alerte : `Sterilisation.gs` du backend.
+
 ## Stupéfiants (`stupefiants.js`)
 
 Menu > Inventaires > Stupéfiants, pour les IADE, médecins, internes, encadrement et administrateurs (jamais les ambulanciers ni les étudiants, contrôlé aussi par le serveur). Reprend la fiche papier « Traçabilité des produits stupéfiants » : pour chaque produit, l'agent saisit les unités **pleines** du coffre et les **identifiées** (consommées, tracées sur papier) ; les **manquantes** se calculent (dotation du coffre − pleines − identifiées) et tout écart est signalé (symbole et texte, pas seulement la couleur). Puis les contrôles (plein fait, stock conforme à la dotation, relevé nominatif conforme, tampon du service, clé IADE, clé du PSM) et la **signature au doigt** (toile, image PNG envoyée avec la vérification). Tout est obligatoire ; les éléments manquants sont entourés en rouge.
