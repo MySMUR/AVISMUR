@@ -200,10 +200,26 @@ const Infos = (() => {
           if (cible === 'recupere' && !i.terminee) i.terminee = e.date;
         }
       }
+      i = selonSuivi(i);
       return fins[i.id] && !i.terminee
         ? { ...i, terminee: fins[i.id].date, termineePar: fins[i.id].agent || agent(), finEnAttente: true }
         : i;
     });
+  }
+
+  /**
+   * Le titre et le texte d'une information d'appareil en panne sont écrits à la publication (« — à amener au biomed »,
+   * « À amener au service biomédical. ») : on les fait suivre l'étape réelle du suivi pour qu'ils ne contredisent pas la pastille.
+   */
+  const SUIVI_TITRE = { 'au-biomed': ' — au biomed', recupere: ' — récupéré du biomed' };
+  const SUIVI_TEXTE = { 'au-biomed': 'Au service biomédical.', recupere: 'Récupéré du service biomédical.' };
+  function selonSuivi(i) {
+    if (!i.materiel || !SUIVI_TITRE[i.suivi]) return i;
+    return {
+      ...i,
+      titre: (i.titre || '').replace(/ — à amener au biomed$/, SUIVI_TITRE[i.suivi]),
+      texte: (i.texte || '').replace(/^À amener au service biomédical\.$/m, SUIVI_TEXTE[i.suivi]),
+    };
   }
 
   // Suivi d'un appareil en panne publié sur le mur : à amener → au biomédical → récupéré (SuiviBiomed.gs côté serveur).
