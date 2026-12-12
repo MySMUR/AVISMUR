@@ -4770,6 +4770,7 @@ const Inventaires = (() => {
       const c = contenant(e.contenant);
       if (c && c.desaffecte && !c.parent && !c.desaffecte.ignore) c.desaffecte.ignore = { le: e.date, par: App.agent() };
     });
+    App.fileAttente().filter((e) => e.action === 'supprimerCaisse').forEach((e) => supprimerCaisseLocal(e.contenant));
   }
   /*
    * Réparation (administrateur, gestion des inventaires) : avant le correctif, rouvrir un emplacement déjà pointé
@@ -4823,6 +4824,58 @@ const Inventaires = (() => {
     sauverStructure();
     avis = `Alerte ignorée : « ${c.nom} » reste désaffecté (noté sur sa fiche) jusqu'à ce qu'on l'identifie quelque part.`;
     rendre({ garderPosition: true });
+  }
+  // ----- Caisses d'un véhicule désarmé : clôture quand le contenu a été replacé, rendu ou jeté -----
+  const estCaisse = (c) => Boolean(c) && c.categorie === 'primaire' && Boolean(c.stock) && !c.parent && !c.supprime;
+  /** Articles de la caisse dont une date est encore suivie : « Glucose 5 % 100 mL (Tiroir › Casier 2, 03/2028) ». */
+  function datesDeCaisse(c) {
+    return descendants(c.id).flatMap((x) => (x.articles || []).filter((a) => !a.separateur && !a.controle && datePeremption(x.id, a.id))
+      .map((a) => {
+        const d = datePeremption(x.id, a.id);
+        const ou = chemin(x.id).filter((y) => y.id !== c.id).map((y) => y.nom).join(' › ');
+        return `${a.nom} (${[ou, /^\d{4}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : d].filter(Boolean).join(', ')})`;
+      }));
+  }
+  /** En tête de la page d'une caisse (hors gestion) : ce qu'il reste, et le bouton pour la clore. */
+  function blocCaisse(c) {
+    if (gestion || !estCaisse(c)) return null;
+    const restes = datesDeCaisse(c);
+    let confirme = false;
+    const bouton = el('button', {
+      type: 'button', classe: 'cfg-bouton danger', texte: 'Contenu replacé : supprimer la caisse',
+      surclick: () => {
+        if (!confirme) {
+          confirme = true;
+          bouton.textContent = restes.length
+            ? `Confirmer : supprimer la caisse et ${pluriel(restes.length, 'date')} de péremption`
+            : 'Confirmer la suppression de la caisse';
+          return;
+        }
+        supprimerCaisse(c);
+      },
+    });
+    return el('div', { classe: 'note-parc inv-note-caisse' },
+      el('p', {}, el('strong', { texte: 'Caisse d\'un véhicule désarmé. ' }),
+        restes.length ? `Dates encore suivies ici, sans place dans le véhicule réarmé : ${restes.join(' ; ')}.`
+          : 'Plus aucune date suivie dans cette caisse.'),
+      el('p', { classe: 'aide-question', texte: 'Une fois ce contenu replacé (dans un véhicule, en pharmacie) ou jeté, supprimez la caisse. Pensez à reporter les dates là où les produits ont été rangés.' }),
+      bouton);
+  }
+  function supprimerCaisse(c) {
+    const ok = App.mettreEnFile({ action: 'supprimerCaisse', contenant: c.id });
+    if (!ok) { messageVue('Non enregistré : la mémoire de l\'appareil est pleine.', 'erreur'); return; }
+    supprimerCaisseLocal(c.id);
+    avis = navigator.onLine ? `« ${c.nom} » supprimée.` : `« ${c.nom} » supprimée sur cet appareil : envoi au retour du réseau.`;
+    aller('');
+  }
+  function supprimerCaisseLocal(id) {
+    const c = contenant(id);
+    if (!estCaisse(c)) return;
+    descendants(id).forEach((x) => {
+      x.supprime = true;
+      Object.keys(etat.peremptions).filter((k) => k.startsWith(`${x.id}/`)).forEach((k) => { delete etat.peremptions[k]; });
+    });
+    sauverStructure();
   }
   // ----- Désarmement des véhicules (desarmement.js, Desarmement.gs) -----
   /** Véhicule désarmé dont le contenu des tiroirs et placards n'a pas été localisé : question posée aux IADE. */
@@ -10002,6 +10055,7 @@ const Inventaires = (() => {
       barreContenant(c, { h1: !(c.categorie === 'primaire' && !gestion) }),
       bandeauGestion(c),
       ligneSynchro(), ligneAvis(),
+      blocCaisse(c),
       blocModele(c),
       c.emplacement ? (() => {
         const type = contenant(c.emplacement.modele);

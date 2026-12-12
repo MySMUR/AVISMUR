@@ -470,7 +470,7 @@ async function envoyerFileAttente() {
         envoyees += 1;
         if (rep.avertissement) avertissement = rep.avertissement;
         // Désarmement / réarmement : péremptions déplacées sur le serveur → inventaires rechargés, bilan affiché.
-        if (['changerArmement', 'contenuDesarme'].includes(suivante.action)) {
+        if (['changerArmement', 'contenuDesarme', 'supprimerCaisse'].includes(suivante.action)) {
           armementEnvoye = true;
           if (rep.message) messagesArmement.push(rep.message);
         }
@@ -490,7 +490,7 @@ async function envoyerFileAttente() {
     $('statut').className = 'message succes';
     if (Inventaires.bilanArmement) Inventaires.bilanArmement(messagesArmement.join(' '));
   }
-  const refusArmement = fileAttente.lire().filter((e) => ['changerArmement', 'contenuDesarme'].includes(e.action) && refusees.has(e.id));
+  const refusArmement = fileAttente.lire().filter((e) => ['changerArmement', 'contenuDesarme', 'supprimerCaisse'].includes(e.action) && refusees.has(e.id));
   if (refusArmement.length && Inventaires.bilanArmement) Inventaires.bilanArmement(`Désarmement / réarmement refusé par le serveur : ${refusees.get(refusArmement[0].id)}`, true);
   if (armementEnvoye && Inventaires.synchroniser) Inventaires.synchroniser();
   Regulation.surFile({ refusees, horsLigne });
