@@ -201,6 +201,7 @@ function afficher(idEcran, erreur = '') {
   $('utilisateur').hidden = !connecte;
   $('bouton-bandeau').hidden = !connecte;
   $('bouton-menu').hidden = !connecte;
+  $('bouton-personnel').hidden = !connecte;
   if (!connecte) fermerMenu();
   document.body.classList.toggle('connecte', connecte);
   if (!connecte) Inventaires.masquer(); // au prochain agent connecté, les inventaires seront relus sur le serveur
@@ -1077,6 +1078,7 @@ function ouvrirAppareilDuLien(lien) {
   if (vueCourante === 'suivi-materiel') Materiel.ouvrirAppareil(id);
 }
 Parc.initialiser({ appeler });
+Personnel.initialiser({ appeler });
 Desarmement.initialiser({
   mettreEnFile,
   agent: () => (session.lire() || appareil.lire() || {}).identifiant || '',

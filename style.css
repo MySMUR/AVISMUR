@@ -4456,3 +4456,26 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 /* Caisses d'un véhicule désarmé : ce qu'il reste et clôture */
 .inv-note-caisse p { margin: 0 0 0.5rem; }
 .inv-note-caisse .cfg-bouton { margin-top: 0.2rem; }
+
+/* Personnel du jour (personnel.js) : bouton rond dans le bandeau, à côté de la météo. */
+.bouton-personnel {
+  display: inline-grid; place-items: center; flex: none;
+  width: 2.6rem; height: 2.6rem; margin-left: 0.4rem; padding: 0;
+  color: #fff; background: rgb(255 255 255 / 0.12);
+  border: 2px solid rgb(255 255 255 / 0.35); border-radius: 50%;
+}
+.bouton-personnel[hidden] { display: none; }
+.bouton-personnel svg { width: 1.4rem; height: 1.4rem; }
+.bouton-personnel:hover { background: rgb(255 255 255 / 0.22); }
+.meteo[hidden] ~ .bouton-personnel { margin-left: auto; }
+.bouton-personnel:not([hidden]) ~ .hors-ligne,
+.bouton-personnel:not([hidden]) ~ .bouton-menu { margin-left: 0.4rem; }
+.pers-groupe h3 { margin: 0.9rem 0 0.35rem; font-size: 1rem; }
+.pers-liste { list-style: none; margin: 0; padding: 0; }
+.pers-liste li {
+  display: grid; grid-template-columns: 1.6rem 1fr; column-gap: 0.4rem;
+  padding: 0.45rem 0; border-bottom: 1px solid rgb(0 0 0 / 0.08);
+}
+.pers-moment { grid-row: span 2; font-size: 1.1rem; line-height: 1.4; }
+.pers-nom { font-weight: 700; }
+.pers-detail { font-size: 0.85rem; opacity: 0.8; }
