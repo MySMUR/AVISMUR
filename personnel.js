@@ -32,7 +32,8 @@ const Personnel = (() => {
   ];
   /** Heure de début (« 8h-20h », « 20h00 - 8h00 »…) pour ranger le jour avant la nuit. */
   const debut = (h) => { const m = String(h).match(/(\d{1,2})\s*[h:]/i); return m ? Number(m[1]) : 99; };
-  const estNuit = (h) => { const d = debut(h); return d !== 99 && (d >= 18 || d < 5); };
+  // Comme periodeBip_ (PlanningJour.gs) : nuit = prise de poste entre 17 h et 5 h, pour les ambulanciers et IADE seulement.
+  const estNuit = (p) => { const d = debut(p.horaires); return /^(ade|iade)$/.test(p.categorie) && d !== 99 && (d >= 17 || d < 5); };
 
   function contenu(corps, rep, horsLigne) {
     corps.replaceChildren();
@@ -50,8 +51,8 @@ const Personnel = (() => {
       if (!membres.length) return;
       corps.append(el('section', { classe: 'pers-groupe' },
         el('h3', { texte: `${titre} (${membres.length})` }),
-        el('ul', { classe: 'pers-liste' }, ...membres.map((p) => el('li', { classe: estNuit(p.horaires) ? 'pers-nuit' : 'pers-jour' },
-          el('span', { classe: 'pers-moment', 'aria-hidden': 'true', texte: estNuit(p.horaires) ? '🌙' : '☀️' }),
+        el('ul', { classe: 'pers-liste' }, ...membres.map((p) => el('li', { classe: estNuit(p) ? 'pers-nuit' : 'pers-jour' },
+          el('span', { classe: 'pers-moment', 'aria-hidden': 'true', texte: estNuit(p) ? '🌙' : '☀️' }),
           el('span', { classe: 'pers-nom', texte: p.nom }),
           el('span', { classe: 'pers-detail', texte: [p.horaires, p.affectation.replace(/\s*-?\s*\d{2}([.\s]\d{2}){2,4}\s*-?\s*/g, ' ').trim()].filter(Boolean).join(' · ') }))))));
     });
