@@ -5488,8 +5488,8 @@ const Inventaires = (() => {
     const f = enfants(id);
     return f.length ? 1 + Math.max(...f.map((x) => profondeur(x.emplacement ? ((gestion ? enfants(x.id)[0] : occupantDuJour(x)) || {}).id || '' : x.id, vus))) : 0;
   }
-  /** Largeur automatique (en colonnes) d'une carte de niveau 1 : d'après le nombre de tuiles qu'elle contient. */
-  function largeurAuto(nbFils) { return nbFils <= 2 ? 1 : (nbFils <= 6 ? 2 : 3); }
+  /** Largeur automatique (en colonnes) d'une carte de niveau 1 : d'après le nombre de lignes qu'elle contient. */
+  function largeurAuto(nbLignes) { return nbLignes <= 14 ? 1 : (nbLignes <= 30 ? 2 : 3); }
   const LIBELLES_LARGEUR = { 0: 'Auto', 1: '1', 2: '2', 3: '3', 4: 'Ligne' };
   /** Mode « Disposer » : poignée de déplacement et choix de largeur d'une carte de niveau 1 (`rang` = contenant rangé sous le primaire). */
   function outilsDisposition(rang) {
@@ -5506,13 +5506,51 @@ const Inventaires = (() => {
             rendre({ garderPosition: true });
           } }))));
   }
+  /** Ce qu'il y a dans un emplacement : le contenant qui l'occupe (aujourd'hui, ou celui de l'inventaire en gestion). */
+  const occupantTb = (f) => (gestion ? enfants(f.id)[0] : occupantDuJour(f));
+  /** Appareil biomédical rangé dans un autre (ex. le Tempus LS dans son Tempus Pro) : visible même au-delà des niveaux affichés. */
+  const estAppareilFils = (f) => { const o = f.emplacement ? occupantTb(f) : f; return Boolean(o) && contenantBiomed(o); };
+  /**
+   * Contenu d'une carte de niveau 1 : une ligne par contenant, décalée selon sa profondeur (pas de cadre dans le
+   * cadre). Repère de couleur, nom, appareils et pictogrammes comme sur les cartes ; un appui ouvre le détail.
+   */
+  function lignesTableau(c, niveau, vus, place = '', max = 0) {
+    if (vus.has(c.id)) return [];
+    vus.add(c.id);
+    const prof = { style: `--prof: ${Math.max(0, niveau - 2)}` };
+    if (c.emplacement) {
+      const occupant = occupantTb(c);
+      if (occupant) return lignesTableau(occupant, niveau, vus, c.nom, max);
+      return [el('li', { classe: 'inv-tb-ligne avide', ...prof },
+        el('button', { type: 'button', classe: 'inv-tb-tete', surclick: () => aller(c.id) },
+          el('span', { classe: 'inv-tb-marque', 'aria-hidden': 'true' }),
+          el('span', { classe: 'inv-tb-nom', texte: c.nom }),
+          el('span', { classe: 'inv-tb-pictos' }, picto('identifier', 'À identifier', 'orange'))))];
+    }
+    const r = resumeTableau(c);
+    const replie = max > 0 && niveau >= max;
+    const enf = enfants(c.id);
+    const caches = replie ? enf.filter((f) => !estAppareilFils(f)).length : 0;
+    const ligne = el('li', { classe: `inv-tb-ligne ${r.classe}`, ...prof },
+      el('button', { type: 'button', classe: 'inv-tb-tete', 'aria-haspopup': 'dialog', title: place && cle(place) !== cle(c.nom) ? `Emplacement : ${place}` : null, surclick: () => { if (!dispositionTb) detailTableau(c, place); } },
+        el('span', { classe: 'inv-tb-marque', 'aria-hidden': 'true' }),
+        el('span', { classe: `inv-tb-nom${r.biomed ? ' inv-tb-biomed' : ''}`, texte: c.nom }),
+        ...r.detail.appareils.filter((x) => !x.ou).map((x) => el('span', { classe: `inv-tb-appareil${x.ok ? '' : ' ko'}`, texte: x.nom })),
+        caches ? el('span', { classe: 'inv-tb-replie', title: `${pluriel(caches, 'sous-inventaire')} non affichés`, texte: `+${caches}` }) : null,
+        el('span', { classe: 'inv-tb-pictos' }, ...r.pictos)));
+    return [ligne, ...(replie ? enf.filter(estAppareilFils) : enf).flatMap((f) => lignesTableau(f, niveau + 1, vus, '', max))];
+  }
+  /**
+   * Contenant primaire (niveau 0) : un en-tête, puis ses sous-inventaires de niveau 1 en cartes côte à côte.
+   * Seules ces cartes sont encadrées ; ce qu'elles renferment est listé dedans (lignesTableau).
+   */
   function tuileTableau(c, niveau = 0, vus = new Set(), place = '', max = 0, rang = null) {
     if (vus.has(c.id)) return null;
     vus.add(c.id);
     // Sous-inventaire de niveau 1 : c'est lui (l'emplacement, pas son occupant) qui porte la place et la largeur.
     if (niveau === 1 && !rang) rang = c;
     if (c.emplacement) {
-      const occupant = gestion ? enfants(c.id)[0] : occupantDuJour(c);
+      const occupant = occupantTb(c);
       if (occupant) return tuileTableau(occupant, niveau, vus, c.nom, max, rang);
       const disposer = dispositionTb && niveau === 1;
       return el('div', { classe: 'inv-tb-tuile avide', ...(niveau === 1 ? { 'data-cle': rang.id, 'data-largeur': String(rang.largeurTb || 1) } : {}) },
@@ -5523,34 +5561,39 @@ const Inventaires = (() => {
     }
     const disposer = dispositionTb && niveau === 1;
     const r = resumeTableau(c);
-    // Au-delà du nombre de niveaux choisi, le contenant reste un carré (son contenu n'est pas déplié).
+    // Au-delà du nombre de niveaux choisi, le contenu n'est pas déplié (sauf les appareils biomédicaux).
     const replie = niveau > 0 && max > 0 && niveau >= max;
-    // Un appareil biomédical rangé dans un autre (ex. le Tempus LS choisi dans son Tempus Pro) reste visible même au-delà du nombre de niveaux : il fait partie du matériel.
-    const estAppareilFils = (f) => { const o = f.emplacement ? (gestion ? enfants(f.id)[0] : occupantDuJour(f)) : f; return Boolean(o) && contenantBiomed(o); };
     const enf = enfants(c.id);
-    const nbFils = replie ? enf.filter((f) => !estAppareilFils(f)).length : enf.length;
-    const fils = (replie ? enf.filter(estAppareilFils) : enf).map((f) => tuileTableau(f, niveau + 1, vus, '', max)).filter(Boolean);
-    const attrsRang = niveau === 1 ? { 'data-cle': rang.id, 'data-largeur': String(rang.largeurTb || largeurAuto(fils.length)) } : {};
-    return el('div', { classe: `inv-tb-tuile ${r.classe}${fils.length ? ' parent' : ''}${niveau === 0 ? ' inv-tb-primaire' : ''}${niveau === 0 && dispositionTb ? ' inv-tb-disposition' : ''}`, ...attrsRang },
-      disposer ? outilsDisposition(rang) : null,
-      el('button', { type: 'button', classe: 'inv-tb-tete', 'aria-haspopup': 'dialog', title: place && cle(place) !== cle(c.nom) ? `Emplacement : ${place}` : null, surclick: () => { if (!dispositionTb) detailTableau(c, place); } },
-        fils.length || niveau === 0 ? null : miniature(c),
-        replie && nbFils ? el('span', { classe: 'inv-tb-replie', title: `${pluriel(nbFils, 'sous-inventaire')} non affichés`, texte: `+${nbFils}` }) : null,
-        el('span', { classe: `inv-tb-nom${r.biomed ? ' inv-tb-biomed' : ''}`, texte: c.nom }),
-        // Matériel biomédical relevé dans ce contenant : en gras, avec son n° interne SMUR (« Scope Corpuls3 n° 2 »).
+    const montres = replie ? enf.filter(estAppareilFils) : enf;
+    const caches = replie ? enf.length - montres.length : 0;
+    const tete = el('button', { type: 'button', classe: 'inv-tb-tete', 'aria-haspopup': 'dialog', title: place && cle(place) !== cle(c.nom) ? `Emplacement : ${place}` : null, surclick: () => { if (!dispositionTb) detailTableau(c, place); } });
+    if (niveau === 0) {
+      tete.append(el('span', { classe: `inv-tb-nom${r.biomed ? ' inv-tb-biomed' : ''}`, texte: c.nom }),
         ...r.detail.appareils.filter((x) => !x.ou).map((x) => el('span', { classe: `inv-tb-appareil${x.ok ? '' : ' ko'}`, texte: x.nom })),
-        el('span', { classe: 'inv-tb-pictos' }, ...r.pictos)),
-      fils.length ? (() => {
-        const grille = el('div', { classe: 'inv-tb-grille' }, ...fils);
-        // Mode « Disposer » : les cartes de niveau 1 se déplacent par leur poignée (ordre commun à tous les appareils).
-        if (niveau === 0 && dispositionTb) {
-          triable(grille, (cles) => {
-            cles.forEach((id, n) => { const x = contenant(id); if (x && x.ordre !== n) { x.ordre = n; marquer(x.id); } });
-            rendre({ garderPosition: true });
-          });
-        }
-        return grille;
-      })() : null);
+        el('span', { classe: 'inv-tb-pictos' }, ...r.pictos));
+      const cartes = montres.map((f) => tuileTableau(f, 1, vus, '', max)).filter(Boolean);
+      const grille = cartes.length ? el('div', { classe: 'inv-tb-grille' }, ...cartes) : null;
+      // Mode « Disposer » : les cartes de niveau 1 se déplacent par leur poignée (ordre commun à tous les appareils).
+      if (grille && dispositionTb) {
+        triable(grille, (cles) => {
+          cles.forEach((id, n) => { const x = contenant(id); if (x && x.ordre !== n) { x.ordre = n; marquer(x.id); } });
+          rendre({ garderPosition: true });
+        });
+      }
+      return el('div', { classe: `inv-tb-primaire ${r.classe}${dispositionTb ? ' inv-tb-disposition' : ''}` }, tete, grille);
+    }
+    // Carte de niveau 1 : son contenu en lignes, à plat.
+    const lignes = montres.flatMap((f) => lignesTableau(f, 2, vus, '', max));
+    tete.append(lignes.length ? null : miniature(c),
+      caches ? el('span', { classe: 'inv-tb-replie', title: `${pluriel(caches, 'sous-inventaire')} non affichés`, texte: `+${caches}` }) : null,
+      el('span', { classe: `inv-tb-nom${r.biomed ? ' inv-tb-biomed' : ''}`, texte: c.nom }),
+      // Matériel biomédical relevé dans ce contenant : en gras, avec son n° interne SMUR (« Scope Corpuls3 n° 2 »).
+      ...r.detail.appareils.filter((x) => !x.ou).map((x) => el('span', { classe: `inv-tb-appareil${x.ok ? '' : ' ko'}`, texte: x.nom })),
+      el('span', { classe: 'inv-tb-pictos' }, ...r.pictos));
+    return el('div', { classe: `inv-tb-tuile ${r.classe}${lignes.length ? ' parent' : ''}`, 'data-cle': rang.id, 'data-largeur': String(rang.largeurTb || largeurAuto(lignes.length)) },
+      disposer ? outilsDisposition(rang) : null,
+      tete,
+      lignes.length ? el('ul', { classe: 'inv-tb-liste' }, ...lignes) : null);
   }
   // ---------- Synthèse A3 de la check-list IADE d'un jour (tableau de bord > « Synthèse du jour ») ----------
   /*

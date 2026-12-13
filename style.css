@@ -4478,3 +4478,49 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .pers-liste li:last-child { border-bottom: 0; }
 .pers-nom { font-weight: 700; }
 .pers-detail { font-size: 0.85rem; opacity: 0.8; }
+
+/* ---------- Tableau de bord des contenants, sans cadres emboîtés (13/12/2026) ----------
+   Le contenant primaire n'est plus un cadre : un simple en-tête. Seuls les sous-inventaires de niveau 1 sont
+   des cartes ; ce qu'ils renferment est listé dedans, une ligne par contenant, décalée selon sa profondeur. */
+.inv-tb-primaire { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.inv-tb-primaire > .inv-tb-tete { padding: 0.2rem 0 0.4rem; border-bottom: 2px solid var(--trait); border-radius: 0; margin-bottom: 0.3rem; }
+.inv-tb-tuile.parent { background: color-mix(in srgb, var(--tb-fond) 55%, #fff); }
+.inv-tb-tuile.parent > .inv-tb-tete .inv-tb-replie { position: static; }
+.inv-tb-liste {
+  list-style: none; margin: 0.45rem 0 0; padding: 0.15rem 0; background: #fff; border: 1px solid var(--tb-bord); border-radius: 8px;
+  columns: 17rem; column-gap: 0.8rem;
+}
+.inv-tb-ligne {
+  --tb-fond: #F3F6FA; --tb-bord: #C9D4E3;
+  break-inside: avoid; border-bottom: 1px solid #EDF1F6;
+  /* Filet vertical qui relie les lignes d'un même parent */
+  background-image: linear-gradient(#D9E2EE, #D9E2EE); background-repeat: no-repeat;
+  background-size: 1px 100%; background-position: calc(var(--prof, 0) * 1.15rem - 0.35rem) 0;
+}
+.inv-tb-ligne[style*="--prof: 0"] { background-image: none; }
+.inv-tb-ligne:last-child { border-bottom: 0; }
+.inv-tb-ligne > .inv-tb-tete {
+  flex-wrap: nowrap; align-items: center; gap: 0.45rem; min-height: 2.2rem;
+  padding: 0.3rem 0.45rem 0.3rem calc(0.45rem + var(--prof, 0) * 1.15rem); border-radius: 6px;
+}
+.inv-tb-ligne > .inv-tb-tete:hover { background: #F3F7FC; }
+.inv-tb-ligne .inv-tb-nom { flex: 1; min-width: 0; font-size: 0.92rem; font-weight: 400; -webkit-line-clamp: 2; }
+.inv-tb-ligne .inv-tb-nom.inv-tb-biomed { font-weight: 800; }
+.inv-tb-ligne .inv-tb-appareil { flex-shrink: 0; max-width: 40%; font-size: 0.82rem; }
+.inv-tb-ligne .inv-tb-pictos { flex-shrink: 0; flex-wrap: nowrap; gap: 0.2rem; }
+.inv-tb-ligne .inv-tb-pictos .inv-picto, .inv-tb-ligne .inv-tb-pictos .inv-tb-cadenas { width: 1.15rem; height: 1.15rem; }
+.inv-tb-ligne .inv-tb-replie { position: static; flex-shrink: 0; font-size: 0.72rem; }
+/* Repère d'état en début de ligne (la forme du bord double la couleur, pour les daltoniens) */
+.inv-tb-marque { flex-shrink: 0; width: 0.7rem; height: 0.7rem; border-radius: 3px; background: var(--tb-fond); border: 2px solid var(--tb-bord); }
+.inv-tb-ligne.fait { --tb-fond: #9ED3C8; --tb-bord: #17695F; }
+.inv-tb-ligne.afaire { --tb-fond: #EAF1FB; --tb-bord: #5B86C4; }
+.inv-tb-ligne.afaire .inv-tb-marque, .inv-tb-ligne.encours .inv-tb-marque { border-style: dotted; }
+.inv-tb-ligne.encours { --tb-fond: #FFF1DE; --tb-bord: #C77A2B; }
+.inv-tb-ligne.anomalie { --tb-fond: #F0A9A1; --tb-bord: var(--erreur); background-color: #FDF1EF; }
+.inv-tb-ligne.anomalie .inv-tb-marque { border-width: 3px; border-radius: 50%; }
+.inv-tb-ligne.avide { --tb-fond: #FFF8F0; --tb-bord: #C77A2B; }
+.inv-tb-ligne.avide .inv-tb-marque { border-style: dashed; }
+.inv-tb-ligne.avide .inv-tb-nom { font-style: italic; color: #8A4B00; }
+html[data-palette="dalto"] .inv-tb-ligne.fait { --tb-fond: #8DB8DE; --tb-bord: #0B5A94; }
+html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bord: #8E2C64; background-color: #FBF0F6; }
+@media print { .inv-tb-ligne { break-inside: avoid; } }
