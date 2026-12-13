@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <!-- ?v= : à incrémenter à chaque mise à jour, avec CACHE dans sw.js -->
-  <link rel="stylesheet" href="style.css?v=175">
+  <link rel="stylesheet" href="style.css?v=176">
   <!-- Palette adaptée aux daltoniens (choix par appareil, réglé dans Mon profil) : posée avant l'affichage -->
   <script>try { if (localStorage.getItem('avismur_palette') === 'dalto') document.documentElement.dataset.palette = 'dalto'; } catch (e) { /* stockage indisponible */ }</script>
   <title>Check-lists SMUR Avignon</title>
@@ -33,13 +33,6 @@
         <span class="meteo-temp"></span>
         <span class="meteo-vent"></span>
       </p>
-      <!-- Personnel du jour (personnel.js) : visible une fois connecté -->
-      <button id="bouton-personnel" class="bouton-personnel" type="button" aria-haspopup="dialog" title="Personnel du jour" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c2.9.2 5 2.3 5 5.3"/>
-        </svg>
-        <span class="invisible">Personnel du jour</span>
-      </button>
       <p id="hors-ligne" class="hors-ligne" role="status" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
           <path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>
@@ -370,7 +363,7 @@
   <script src="lib/qrcode.js?v=1"></script>
   <script src="traceurs.js?v=1"></script>
   <script src="inventaires.js?v=150"></script>
-  <script src="infos.js?v=17"></script>
+  <script src="infos.js?v=18"></script>
   <script src="materiel.js?v=47"></script>
   <script src="profil.js?v=7"></script>
   <script src="annuaire.js?v=4"></script>
@@ -378,7 +371,7 @@
   <script src="sterilisation.js?v=3"></script>
   <script src="stupefiants.js?v=3"></script>
   <script src="desarmement.js?v=8"></script>
-  <script src="personnel.js?v=2"></script>
+  <script src="personnel.js?v=3"></script>
   <script src="regulation.js?v=16"></script>
   <script src="meteo.js?v=1"></script>
   <script src="synchro.js?v=1"></script>
@@ -392,6 +385,6 @@
       <button type="button" id="barre-notifications" aria-label="Notifications" title="Notifications"><span class="barre-cloche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><b class="barre-compteur" hidden></b></span><span>Notifications</span></button>
     </div>
   </nav>
-  <script src="app.js?v=89"></script>
+  <script src="app.js?v=90"></script>
 </body>
 </html>

@@ -4457,19 +4457,17 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 .inv-note-caisse p { margin: 0 0 0.5rem; }
 .inv-note-caisse .cfg-bouton { margin-top: 0.2rem; }
 
-/* Personnel du jour (personnel.js) : bouton rond dans le bandeau, à côté de la météo. */
+/* Personnel du jour (personnel.js) : bouton à droite de « Publier une nouvelle information ». */
+.mur-haut { display: flex; align-items: stretch; gap: 0.6rem; margin: 0 0 1rem; }
+.mur-haut .mur-publier { flex: 1; min-width: 0; width: auto; margin: 0; }
 .bouton-personnel {
   display: inline-grid; place-items: center; flex: none;
-  width: 2.6rem; height: 2.6rem; margin-left: 0.4rem; padding: 0;
-  color: #fff; background: rgb(255 255 255 / 0.12);
-  border: 2px solid rgb(255 255 255 / 0.35); border-radius: 50%;
+  width: 3.6rem; padding: 0;
+  color: var(--bleu); background: #fff;
+  border: 2px solid var(--bleu); border-radius: var(--rayon);
 }
-.bouton-personnel[hidden] { display: none; }
-.bouton-personnel svg { width: 1.4rem; height: 1.4rem; }
-.bouton-personnel:hover { background: rgb(255 255 255 / 0.22); }
-.meteo[hidden] ~ .bouton-personnel { margin-left: auto; }
-.bouton-personnel:not([hidden]) ~ .hors-ligne,
-.bouton-personnel:not([hidden]) ~ .bouton-menu { margin-left: 0.4rem; }
+.bouton-personnel svg { width: 1.7rem; height: 1.7rem; }
+.bouton-personnel:hover { background: rgb(0 0 0 / 0.04); }
 .pers-groupe h3 { margin: 0.9rem 0 0.35rem; font-size: 1rem; }
 .pers-liste { list-style: none; margin: 0; padding: 0; }
 .pers-liste li {

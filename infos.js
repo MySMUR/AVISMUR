@@ -372,8 +372,11 @@ const Infos = (() => {
     zone.innerHTML = '';
     ajouter(
       // En haut du mur (le bas de l'écran est pris par la barre d'actions rapide).
-      el('button', { type: 'button', classe: 'principal mur-publier', surclick: () => formulaire() },
-        el('span', { 'aria-hidden': 'true', texte: '+' }), 'Publier une nouvelle information'),
+      el('div', { classe: 'mur-haut' },
+        el('button', { type: 'button', classe: 'principal mur-publier', surclick: () => formulaire() },
+          el('span', { 'aria-hidden': 'true', texte: '+' }), 'Publier une nouvelle information'),
+        // Personnel du jour (personnel.js) : fenêtre « qui travaille aujourd'hui »
+        typeof Personnel !== 'undefined' ? Personnel.bouton() : null),
       blocNotifications(),
       blocRappelsCommandes(),
       blocRappelsMaintenance(),

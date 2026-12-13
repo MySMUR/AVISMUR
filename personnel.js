@@ -1,5 +1,5 @@
 /**
- * Personnel du jour : bouton dans le bandeau de la page d'accueil, fenêtre listant qui travaille aujourd'hui.
+ * Personnel du jour : bouton sur la page d'accueil (à côté de « Publier »), fenêtre listant qui travaille aujourd'hui.
  * Source : fiche régulation du matin (backend : personnelDuJour, FicheRegulation.gs).
  * Hors ligne : dernière liste reçue aujourd'hui sur cet appareil (jamais celle d'un jour précédent).
  */
@@ -85,10 +85,14 @@ const Personnel = (() => {
     }
   }
 
-  function initialiser(app) {
-    App = app;
-    const b = document.getElementById('bouton-personnel');
-    if (b) b.addEventListener('click', ouvrir);
+  /** Bouton de la page d'accueil (à droite de « Publier une nouvelle information », infos.js). */
+  function bouton() {
+    const b = el('button', { type: 'button', classe: 'bouton-personnel', 'aria-haspopup': 'dialog', title: 'Personnel du jour', 'aria-label': 'Personnel du jour', surclick: ouvrir });
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+      + '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c2.9.2 5 2.3 5 5.3"/></svg>';
+    return b;
   }
-  return { initialiser, ouvrir };
+
+  function initialiser(app) { App = app; }
+  return { initialiser, ouvrir, bouton };
 })();

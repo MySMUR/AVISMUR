@@ -201,7 +201,6 @@ function afficher(idEcran, erreur = '') {
   $('utilisateur').hidden = !connecte;
   $('bouton-bandeau').hidden = !connecte;
   $('bouton-menu').hidden = !connecte;
-  $('bouton-personnel').hidden = !connecte;
   if (!connecte) fermerMenu();
   document.body.classList.toggle('connecte', connecte);
   if (!connecte) Inventaires.masquer(); // au prochain agent connecté, les inventaires seront relus sur le serveur
