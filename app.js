@@ -434,6 +434,12 @@ async function envoyerFileAttente() {
           rep = await appeler('deplacerContenant', {
             contenant: suivante.contenant, place: suivante.place, dans: suivante.dans, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
+        } else if (suivante.action === 'supprimerCaisse') { // sans ce cas, partait comme une check-list → « Requête invalide »
+          rep = await appeler('supprimerCaisse', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
+        } else if (suivante.action === 'lierAppareilContenant') {
+          rep = await appeler('lierAppareilContenant', {
+            appareil: suivante.appareil, contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date,
+          });
         } else if (suivante.action === 'ignorerDesaffectation') {
           rep = await appeler('ignorerDesaffectation', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
         } else if (suivante.action === 'majPeremption' || suivante.action === 'majLots') {
@@ -444,6 +450,10 @@ async function envoyerFileAttente() {
           rep = await appeler('verifierInventaire', {
             contenant: suivante.contenant, detail: suivante.detail, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
+        } else if (suivante.action && suivante.action !== 'enregistrerEvenement' && suivante.action !== 'saveChecklist') {
+          // Filet de sécurité : une action nommée sans cas dédié part telle quelle, jamais comme une check-list.
+          const { id, date, action, agent, ...reste } = suivante;
+          rep = await appeler(action, { ...reste, idSaisie: id, dateSaisie: date });
         } else rep = suivante.action === 'enregistrerEvenement'
           ? await appeler('enregistrerEvenement', {
             type: suivante.type, vehicule: suivante.vehicule, detail: suivante.detail, idSaisie: suivante.id, dateSaisie: suivante.date,
