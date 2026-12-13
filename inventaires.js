@@ -2346,7 +2346,7 @@ const Inventaires = (() => {
       panneau, ajout,
       ligneSynchro(), ligneAvis(),
     ];
-    noeuds.push(encadreARetrouver());
+    // Encadré « contenants mobiles à retrouver » retiré de l'accueil des inventaires (jugé inutile) ; encadreARetrouver() reste disponible.
     if (!gestion) noeuds.push(encadreContenuALocaliser());
     if (!tous.length) {
       noeuds.push(el('p', { classe: 'consigne', texte: estAdmin()
