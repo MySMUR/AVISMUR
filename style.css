@@ -4468,12 +4468,13 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 }
 .bouton-personnel svg { width: 1.7rem; height: 1.7rem; }
 .bouton-personnel:hover { background: rgb(0 0 0 / 0.04); }
-.pers-groupe h3 { margin: 0.9rem 0 0.35rem; font-size: 1rem; }
+.pers-periode { margin-top: 0.9rem; padding: 0.2rem 0.8rem 0.5rem; border-radius: var(--rayon); }
+.pers-periode h3 { margin: 0.4rem 0 0.2rem; font-size: 1.1rem; }
+.pers-jour { background: #fff8e6; border-left: 4px solid #e0a100; }
+.pers-nuit { background: #eef0fa; border-left: 4px solid #3b4a9c; }
+.pers-groupe h4 { margin: 0.6rem 0 0.2rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.75; }
 .pers-liste { list-style: none; margin: 0; padding: 0; }
-.pers-liste li {
-  display: grid; grid-template-columns: 1.6rem 1fr; column-gap: 0.4rem;
-  padding: 0.45rem 0; border-bottom: 1px solid rgb(0 0 0 / 0.08);
-}
-.pers-moment { grid-row: span 2; font-size: 1.1rem; line-height: 1.4; }
+.pers-liste li { display: flex; flex-direction: column; padding: 0.4rem 0; border-bottom: 1px solid rgb(0 0 0 / 0.08); }
+.pers-liste li:last-child { border-bottom: 0; }
 .pers-nom { font-weight: 700; }
 .pers-detail { font-size: 0.85rem; opacity: 0.8; }

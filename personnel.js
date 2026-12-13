@@ -46,15 +46,21 @@ const Personnel = (() => {
     if (rep && !liste.length) {
       corps.append(el('p', { classe: 'consigne', texte: 'Personne n\'est encore inscrit : la fiche régulation du jour n\'a pas été remplie.' }));
     }
-    GROUPES.forEach(([cat, titre]) => {
-      const membres = liste.filter((p) => p.categorie === cat).sort((a, b) => debut(a.horaires) - debut(b.horaires));
-      if (!membres.length) return;
-      corps.append(el('section', { classe: 'pers-groupe' },
-        el('h3', { texte: `${titre} (${membres.length})` }),
-        el('ul', { classe: 'pers-liste' }, ...membres.map((p) => el('li', { classe: estNuit(p) ? 'pers-nuit' : 'pers-jour' },
-          el('span', { classe: 'pers-moment', 'aria-hidden': 'true', texte: estNuit(p) ? '🌙' : '☀️' }),
-          el('span', { classe: 'pers-nom', texte: p.nom }),
-          el('span', { classe: 'pers-detail', texte: [p.horaires, p.affectation.replace(/\s*-?\s*\d{2}([.\s]\d{2}){2,4}\s*-?\s*/g, ' ').trim()].filter(Boolean).join(' · ') }))))));
+    // D'abord jour puis nuit, et dans chaque partie par métier.
+    [['jour', '☀️ Jour'], ['nuit', '🌙 Nuit']].forEach(([periode, titrePeriode]) => {
+      const dePeriode = liste.filter((p) => (estNuit(p) ? 'nuit' : 'jour') === periode);
+      if (!dePeriode.length) return;
+      const partie = el('section', { classe: `pers-periode pers-${periode}` }, el('h3', { texte: `${titrePeriode} (${dePeriode.length})` }));
+      GROUPES.forEach(([cat, titre]) => {
+        const membres = dePeriode.filter((p) => p.categorie === cat).sort((a, b) => debut(a.horaires) - debut(b.horaires));
+        if (!membres.length) return;
+        partie.append(el('div', { classe: 'pers-groupe' },
+          el('h4', { texte: titre }),
+          el('ul', { classe: 'pers-liste' }, ...membres.map((p) => el('li', {},
+            el('span', { classe: 'pers-nom', texte: p.nom }),
+            el('span', { classe: 'pers-detail', texte: [p.horaires, p.affectation.replace(/\s*-?\s*\d{2}([.\s]\d{2}){2,4}\s*-?\s*/g, ' ').trim()].filter(Boolean).join(' · ') }))))));
+      });
+      corps.append(partie);
     });
     if (rep && rep.dernierEnvoi && rep.dernierEnvoi.date) {
       const e = rep.dernierEnvoi;
