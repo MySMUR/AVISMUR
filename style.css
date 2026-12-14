@@ -805,6 +805,26 @@ body:has(.tiroir[open]) { overflow: hidden; }
 .tiroir-nom { margin: 0; font-size: 1.1rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .tiroir-fonction { margin: 0.15rem 0 0; font-size: 0.9rem; opacity: 0.9; }
 .tiroir-fonction:empty { display: none; }
+/* Bandeau du menu : nom, fonction et photo forment un bouton qui ouvre « Mon compte ». */
+.tiroir-profil {
+  display: flex; align-items: center; gap: 0.75rem; flex: 1 1 auto; min-width: 0;
+  margin: -0.4rem 0 -0.4rem -0.5rem; padding: 0.4rem 0.5rem;
+  font: inherit; text-align: left; color: inherit; background: none; border: 0; border-radius: 12px; cursor: pointer;
+}
+.tiroir-profil:hover, .tiroir-profil[aria-current="page"] { background: rgb(255 255 255 / 0.14); }
+.tiroir-profil:focus-visible { outline: 3px solid var(--orange); outline-offset: 0; }
+.tiroir-profil .tiroir-nom, .tiroir-profil .tiroir-fonction { display: block; }
+.tiroir-profil .tiroir-fonction:empty { display: none; }
+.tiroir-moncompte {
+  display: inline-flex; align-items: center; gap: 0.3rem; margin-top: 0.4rem; padding: 0.15rem 0.55rem 0.15rem 0.45rem;
+  font-size: 0.82rem; font-weight: 700; background: rgb(255 255 255 / 0.16); border-radius: 999px;
+}
+.tiroir-moncompte svg { width: 0.95rem; height: 0.95rem; flex: none; }
+.tiroir-profil[aria-current="page"] .tiroir-moncompte { background: #fff; color: var(--bleu); }
+/* Grande rubrique « Suivi quotidien » : regroupe les rubriques en accordéon. */
+.tiroir-section { margin-top: 0.5rem; }
+.tiroir-section-titre { margin: 0.5rem 0.5rem 0.25rem; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bleu); }
+.tiroir-section .rubrique { margin-left: 0.35rem; padding-left: 0.35rem; border-left: 3px solid var(--ciel); }
 .tiroir-fermer {
   display: inline-grid; place-items: center; flex: none;
   width: 2.75rem; height: 2.75rem; padding: 0;
