@@ -5584,12 +5584,13 @@ const Inventaires = (() => {
     }
     // Carte de niveau 1 : son contenu en lignes, à plat.
     const lignes = montres.flatMap((f) => lignesTableau(f, 2, vus, '', max));
-    tete.append(lignes.length ? null : miniature(c),
+    // append() natif écrit « null » en texte : on retire les éléments absents (miniature, compteur « +N »).
+    tete.append(...[lignes.length ? null : miniature(c),
       caches ? el('span', { classe: 'inv-tb-replie', title: `${pluriel(caches, 'sous-inventaire')} non affichés`, texte: `+${caches}` }) : null,
       el('span', { classe: `inv-tb-nom${r.biomed ? ' inv-tb-biomed' : ''}`, texte: c.nom }),
       // Matériel biomédical relevé dans ce contenant : en gras, avec son n° interne SMUR (« Scope Corpuls3 n° 2 »).
       ...r.detail.appareils.filter((x) => !x.ou).map((x) => el('span', { classe: `inv-tb-appareil${x.ok ? '' : ' ko'}`, texte: x.nom })),
-      el('span', { classe: 'inv-tb-pictos' }, ...r.pictos));
+      el('span', { classe: 'inv-tb-pictos' }, ...r.pictos)].filter(Boolean));
     return el('div', { classe: `inv-tb-tuile ${r.classe}${lignes.length ? ' parent' : ''}`, 'data-cle': rang.id, 'data-largeur': String(rang.largeurTb || largeurAuto(lignes.length)) },
       disposer ? outilsDisposition(rang) : null,
       tete,
