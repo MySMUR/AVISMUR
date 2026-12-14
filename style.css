@@ -825,6 +825,11 @@ body:has(.tiroir[open]) { overflow: hidden; }
 .tiroir-section { margin-top: 0.5rem; }
 .tiroir-section-titre { margin: 0.5rem 0.5rem 0.25rem; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bleu); }
 .tiroir-section-liste { list-style: none; margin: 0; padding: 0; }
+/* Sous-rubrique dépliante présentée comme un lien du menu (NRBCe) ; ses liens sont en retrait. */
+.rubrique-titre.tiroir-lien { font-size: inherit; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--encre); padding: 0.55rem 0.75rem; border-radius: 0 10px 10px 0; }
+.rubrique-titre.tiroir-lien .tiroir-icone { width: 1.3rem; height: 1.3rem; color: var(--bleu); }
+.tiroir-section .rubrique.rubrique-sous { margin: 0; padding: 0; border-left: 0; }
+.rubrique-sous > ul { margin-left: 1.4rem; padding-left: 0.2rem; border-left: 2px solid #E1E8F2; }
 .tiroir-section .rubrique { margin-left: 0.35rem; padding-left: 0.35rem; border-left: 3px solid var(--ciel); }
 .tiroir-fermer {
   display: inline-grid; place-items: center; flex: none;
