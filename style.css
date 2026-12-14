@@ -3741,6 +3741,8 @@ body.mode-simulation .feuille { box-shadow: inset 0 0 0 3px #F0A43C; }
 .glyc-tableau th, .glyc-tableau td { border: 1px solid #c5cdd9; padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; }
 .glyc-tableau th { background: #eef2f8; white-space: nowrap; }
 .glyc-tableau tr.glyc-anomalie td { background: #fde8e8; font-weight: 700; }
+/* Commentaires (dernière colonne) : colonne large pour que le texte ne s'étire pas sur dix lignes. */
+.glyc-tableau th:last-child, .glyc-tableau td:last-child { min-width: 22rem; }
 #glyc-impression { display: none; }
 @page { size: A4 landscape; margin: 10mm; }
 @media print {
@@ -3759,6 +3761,8 @@ body.mode-simulation .feuille { box-shadow: inset 0 0 0 3px #F0A43C; }
   .glyc-tableau.glyc-imp th { background: #e6e6e6; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .glyc-tableau.glyc-imp tr { break-inside: avoid; }
   .glyc-tableau.glyc-imp thead { display: table-header-group; }
+  .glyc-tableau.glyc-imp th { white-space: normal; }
+  .glyc-tableau.glyc-imp th:last-child, .glyc-tableau.glyc-imp td:last-child { min-width: 0; width: 28%; }
 }
 
 /* Valider un inventaire incomplet : le champ à renseigner est entouré en rouge. */
