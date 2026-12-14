@@ -769,7 +769,8 @@ const accesVehicules = () => !profilIade();
 
 // ---------- Droits d'administration ----------
 // Administrateur principal (rôle « admin », propriété ADMINS du backend) : tous les droits.
-// Sinon, droits délégués (Droits.gs) : GRANT, UTILISATEURS, ETUDIANTS, VEHICULES, INVENTAIRES, ARTICLES, MATERIEL, COMMUNICATION, EXPORT.
+// Sinon, droits délégués (Droits.gs) : GRANT, UTILISATEURS, ETUDIANTS, VEHICULES, INVENTAIRES, ARTICLES, MATERIEL, COMMUNICATION, EXPORT,
+// et les qualifications SSE_REFERENT, SSE_ADMIN (rubrique Situation sanitaire exceptionnelle).
 let droitsCourants = [];
 const aDroit = (code) => roleCourant === 'admin' || droitsCourants.includes(code);
 const aUnDroit = (...codes) => codes.some(aDroit);
@@ -788,6 +789,8 @@ function majMenuAdmin() {
     g.hidden = !g.querySelector('[data-droits]:not([hidden])');
   });
   $('rubrique-admin').hidden = !visibles;
+  // Situation sanitaire exceptionnelle : qualifications Référent SSE / Administrateur SSE, encadrement, administrateur principal.
+  $('section-sse').hidden = !(aUnDroit('SSE_REFERENT', 'SSE_ADMIN') || ['cadre', 'chef', 'encadrement'].includes(roleCourant));
   // Rubrique Suivi du matériel : ouverte à tous pour la Stérilisation ; ses autres vues (vueAutorisee) pour les
   // non-ambulanciers ou avec le droit MATERIEL.
   const accesMateriel = horsAmbulancier() || aDroit('MATERIEL');

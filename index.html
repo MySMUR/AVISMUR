@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <!-- ?v= : à incrémenter à chaque mise à jour, avec CACHE dans sw.js -->
-  <link rel="stylesheet" href="style.css?v=180">
+  <link rel="stylesheet" href="style.css?v=181">
   <!-- Palette adaptée aux daltoniens (choix par appareil, réglé dans Mon profil) : posée avant l'affichage -->
   <script>try { if (localStorage.getItem('avismur_palette') === 'dalto') document.documentElement.dataset.palette = 'dalto'; } catch (e) { /* stockage indisponible */ }</script>
   <title>Check-lists SMUR Avignon</title>
@@ -315,6 +315,17 @@
           </section>
         </div>
 
+        <!-- Rubrique « Situation sanitaire exceptionnelle (SSE) » : référents SSE, administrateurs SSE (droits SSE_REFERENT, SSE_ADMIN),
+             encadrement (cadre, chef) et administrateur principal. Affichée par majMenuAdmin() dans app.js. -->
+        <div id="section-sse" class="tiroir-section" role="group" aria-labelledby="titre-sse" hidden>
+          <p id="titre-sse" class="tiroir-section-titre">Situation sanitaire exceptionnelle (SSE)</p>
+          <ul class="tiroir-section-liste">
+          <li><button type="button" class="tiroir-lien a-venir" aria-disabled="true"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="18" height="13" rx="1.5"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M12 10.5v6M9 13.5h6"/></svg><span class="tiroir-texte">PSM <span class="etiquette">En cours d'élaboration</span><small>Poste sanitaire mobile</small></span></button></li>
+          <li><button type="button" class="tiroir-lien a-venir" aria-disabled="true"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 20l9-15 9 15z"/><path d="M12 11v6M9 14h6"/><path d="M2 20h20"/></svg><span class="tiroir-texte">PMA <span class="etiquette">En cours d'élaboration</span><small>Poste médical avancé</small></span></button></li>
+          <li><button type="button" class="tiroir-lien a-venir" aria-disabled="true"><svg class="tiroir-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="1.6"/><path d="M12 10.4V4a8 8 0 0 0-6.9 4l5.5 3.2"/><path d="M13.4 12.8l5.5 3.2A8 8 0 0 0 20 12h0a8 8 0 0 0-1.1-4l-5.5 3.2"/><path d="M10.6 12.8L5.1 16a8 8 0 0 0 13.8 0"/></svg><span class="tiroir-texte">NRBCe <span class="etiquette">En cours d'élaboration</span><small>Nucléaire, radiologique, biologique, chimique, explosif</small></span></button></li>
+          </ul>
+        </div>
+
         <section id="rubrique-admin" class="rubrique rubrique-admin" aria-labelledby="titre-rubrique-admin" hidden>
           <h2 id="titre-rubrique-admin"><button type="button" class="rubrique-titre" aria-expanded="false" aria-controls="liste-rubrique-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9.5 12l1.8 1.8 3.2-3.6"/></svg>Administration<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></button></h2>
           <ul id="liste-rubrique-admin" hidden>
@@ -392,6 +403,6 @@
       <button type="button" id="barre-notifications" aria-label="Notifications" title="Notifications"><span class="barre-cloche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><b class="barre-compteur" hidden></b></span><span>Notifications</span></button>
     </div>
   </nav>
-  <script src="app.js?v=90"></script>
+  <script src="app.js?v=91"></script>
 </body>
 </html>

@@ -824,6 +824,7 @@ body:has(.tiroir[open]) { overflow: hidden; }
 /* Grande rubrique « Suivi quotidien » : regroupe les rubriques en accordéon. */
 .tiroir-section { margin-top: 0.5rem; }
 .tiroir-section-titre { margin: 0.5rem 0.5rem 0.25rem; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--bleu); }
+.tiroir-section-liste { list-style: none; margin: 0; padding: 0; }
 .tiroir-section .rubrique { margin-left: 0.35rem; padding-left: 0.35rem; border-left: 3px solid var(--ciel); }
 .tiroir-fermer {
   display: inline-grid; place-items: center; flex: none;
