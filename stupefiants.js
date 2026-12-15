@@ -353,51 +353,174 @@ const Stupefiants = (() => {
   const JOURS = ['LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI', 'DIMANCHE'];
   const decaler = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
   const lundiDe = (iso) => decaler(iso, 1 - (new Date(`${iso}T12:00:00Z`).getUTCDay() || 7));
-  const REPONSE_PAPIER = { oui: '✓ OUI', non: '✗ NON', 'sans-objet': 'Sans objet' };
-
   /** Produits dans l'ordre de la fiche : voie orale, injectable, autres. */
   const ordreProduits = (produits) => ['orale', 'injectable'].flatMap((v) => produits.filter((p) => p.voie === v))
     .concat(produits.filter((p) => p.voie !== 'orale' && p.voie !== 'injectable'));
 
-  function enteteSemaine(produits) {
-    const orales = produits.filter((p) => p.voie === 'orale').length;
-    const injectables = produits.filter((p) => p.voie === 'injectable').length;
-    return el('table', { classe: 'stup-sem-table' },
-      el('thead', {},
-        el('tr', {}, el('th'), orales ? el('th', { colspan: String(orales), texte: 'ORALE' }) : null, injectables ? el('th', { colspan: String(injectables), texte: 'INJECTABLE' }) : null),
-        el('tr', {}, el('th', { texte: 'ADMINISTRATION' }), produits.map((p) => el('th', { scope: 'col', texte: p.libelle })))),
-      el('tbody', {},
-        el('tr', {}, el('th', { scope: 'row', texte: 'STOCK SERVICE' }), produits.map((p) => el('td', { texte: String(p.dotationService) }))),
-        el('tr', {}, el('th', { scope: 'row', texte: 'STOCK COFFRE' }), produits.map((p) => el('td', { texte: String(p.dotationCoffre) })))));
+  /**
+   * Fiche de la semaine en un seul dessin SVG au format A4 (595 × 842 points) : même rendu à l'écran, à l'impression et
+   * en PDF, toujours sur une page, quels que soient le navigateur et la taille de l'écran.
+   */
+  const FICHE = { l: 595, h: 842, x0: 28, x1: 567, bloc: 88.5, ecart: 4, rang: 12.2 };
+  const COULEUR = { bleu: '#1c4587', fond: '#c9daf8', vert: '#38761d', rouge: '#cc0000', gris: '#767676', noir: '#000' };
+  const LOGOS = ['img/logo-cha-complet.png', 'img/logo-smur.png'];
+
+  function svg(balise, attributs = {}, ...enfants) {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', balise);
+    Object.entries(attributs).forEach(([k, v]) => n.setAttribute(k, v));
+    n.append(...enfants.flat().filter((e) => e !== null && e !== undefined));
+    return n;
+  }
+  /** « Méthadone 20 mg » → « MÉTHADONE 20mg », comme sur le papier (les unités gardent leur casse). */
+  const libellePapier = (t) => String(t).replace(/(\d) (?=\p{L})/gu, '$1').replace(/^\p{L}+/u, (m) => m.toUpperCase());
+  /** Texte découpé en lignes d'au plus `max` caractères. */
+  function enLignes(texteLong, max) {
+    const lignes = [''];
+    String(texteLong).split(/\s+/).flatMap((m) => m.match(new RegExp(`.{1,${max}}`, 'gu')) || []).forEach((mot) => {
+      const l = lignes[lignes.length - 1];
+      if (l && l.length + 1 + mot.length > max) lignes.push(mot);
+      else lignes[lignes.length - 1] = l ? `${l} ${mot}` : mot;
+    });
+    return lignes;
   }
 
-  /** Bloc d'un jour : PLEINES, Nom et IDENTIFIÉES, MANQUANTES, puis relevé, signature, plein, clés et tampon. */
-  function blocJour(produits, jour, v, nbCeJour) {
-    const valeur = (p, cle) => (v && v.comptes[p.id] ? v.comptes[p.id][cle] : null);
-    const cellules = (cle, ecartMarque) => produits.map((p) => {
-      const x = valeur(p, cle);
-      if (x === null) return el('td');
-      return el('td', { classe: ecartMarque && x !== 0 ? 'stup-ecart' : '', texte: ecartMarque && x !== 0 ? `⚠ ${x}` : String(x) });
+  function dessinerFiche(produits, lundi, verifications) {
+    const { x0, x1, bloc, ecart, rang } = FICHE;
+    const racine = svg('svg', { viewBox: `0 0 ${FICHE.l} ${FICHE.h}`, class: 'stup-fiche', role: 'group', 'font-family': 'Arial, Helvetica, Roboto, sans-serif',
+      'aria-label': `Fiche hebdomadaire de contrôle des stupéfiants, semaine du ${dateFr(lundi)} au ${dateFr(decaler(lundi, 6))}` });
+    const nb = Math.max(produits.length, 1);
+    const largeur = Math.min(21.5, 260 / nb);
+    const xp = x1 - nb * largeur; // début des colonnes de produits
+    const xl = xp - 72; // début des libellés PLEINES, IDENTIFIÉES…
+    const centre = (i) => xp + (i + 0.5) * largeur;
+    const ajouter = (...n) => racine.append(...n);
+    const t = (x, y, contenu, o = {}) => ajouter(svg('text', { x, y, 'font-size': o.taille || 8, fill: o.couleur || COULEUR.noir, 'text-anchor': o.ancre || 'start',
+      ...(o.gras ? { 'font-weight': 700 } : {}), ...(o.italique ? { 'font-style': 'italic' } : {}), ...(o.tourne ? { transform: `rotate(-90 ${x} ${y})` } : {}) }, contenu));
+    const trait = (xa, ya, xb, yb, e = 0.6) => ajouter(svg('line', { x1: xa, y1: ya, x2: xb, y2: yb, stroke: '#000', 'stroke-width': e }));
+    const cadre = (x, y, l, h, o = {}) => ajouter(svg('rect', { x, y, width: l, height: h, fill: 'none', stroke: '#000', 'stroke-width': 0.6, ...o }));
+    const image = (href, x, y, l, h, alt) => ajouter(svg('image', { href, x, y, width: l, height: h, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': alt }));
+    const nbOrales = produits.filter((p) => p.voie === 'orale').length;
+    const nbInjectables = produits.filter((p) => p.voie === 'injectable').length;
+    // Colonnes bleues en alternance ; double trait entre voie orale et voie injectable.
+    const colonnes = (y, h) => {
+      produits.forEach((p, i) => { if (i % 2 === 0) cadre(xp + i * largeur, y, largeur, h, { fill: COULEUR.fond, stroke: 'none' }); });
+      for (let i = 0; i <= nb; i += 1) trait(xp + i * largeur, y, xp + i * largeur, y + h, 0.4);
+      if (nbOrales && nbOrales < nb) {
+        const x = xp + nbOrales * largeur;
+        cadre(x - 1.1, y, 2.2, h, { fill: '#fff', stroke: 'none' });
+        trait(x - 1.1, y, x - 1.1, y + h); trait(x + 1.1, y, x + 1.1, y + h);
+      }
+    };
+    const caseACocher = (x, y, rep) => {
+      if (rep === 'oui') {
+        cadre(x, y, 8, 8, { rx: 1.2, fill: COULEUR.vert, stroke: COULEUR.vert });
+        ajouter(svg('path', { d: `M${x + 1.8} ${y + 4}l1.7 1.7l3 -3.6`, fill: 'none', stroke: '#fff', 'stroke-width': 1.3 }));
+      } else {
+        cadre(x, y, 8, 8, { rx: 1.2, stroke: rep === 'non' ? COULEUR.rouge : '#777', 'stroke-width': 1 });
+        if (rep === 'non') ajouter(svg('path', { d: `M${x + 2} ${y + 2}l4 4m0 -4l-4 4`, stroke: COULEUR.rouge, 'stroke-width': 1.2 }));
+      }
+    };
+
+    // ----- En-tête -----
+    image(LOGOS[0], x0 + 2, 24, 132, 46, 'Centre hospitalier d\'Avignon');
+    image(LOGOS[1], x0 + 33, 74, 72, 72, 'SAMU 84, SMUR Avignon');
+    const xt = x0 + 142;
+    const lt = xp - 12 - xt;
+    cadre(xt, 26, lt, 94, { rx: 10, stroke: COULEUR.bleu, 'stroke-width': 1.8 });
+    [[['FICHE HEBDOMADAIRE', 1]], [['DE CONTRÔLE QUOTIDIEN', 1], [' de', 0]], [['la DOTATION en PRODUITS', 0]], [['STUPÉFIANTS', 1], [', DÉRIVÉS et', 0]], [['PRODUITS INJECTABLES', 0]], [['CLASSÉS COMME TELS.', 0]]]
+      .forEach((ligne, i) => ajouter(svg('text', { x: xt + lt / 2, y: 43 + i * 13.6, 'font-size': i ? 10 : 11.5, fill: COULEUR.bleu, 'text-anchor': 'middle', 'xml:space': 'preserve' },
+        ligne.map(([m, gras]) => svg('tspan', { 'font-weight': gras ? 700 : 400 }, m)))));
+    t((xt + xl) / 2, 138, 'Semaine du', { couleur: COULEUR.bleu, ancre: 'middle' });
+    t((xt + xl) / 2, 149, `${dateFr(lundi).slice(0, 5)} au ${dateFr(decaler(lundi, 6))}`, { couleur: COULEUR.bleu, ancre: 'middle', gras: true, taille: 8.5 });
+    const bas = 153;
+    colonnes(39, bas - 39);
+    cadre(xp, 27, x1 - xp, 12);
+    t((xp + x1) / 2, 36, 'ADMINISTRATION', { gras: true, ancre: 'middle', taille: 8.5 });
+    // Les titres des voies couvrent leurs colonnes.
+    const voie = (debut, n, nom) => {
+      if (!n) return;
+      const gauche = xp + debut * largeur + (nbOrales && debut === nbOrales ? 1.1 : 0); // laisse voir le double trait
+      const droite = xp + (debut + n) * largeur - (debut === 0 && n < nb && nbOrales ? 1.1 : 0);
+      cadre(gauche, 39, droite - gauche, 12, { fill: '#fff' });
+      t(xp + (debut + n / 2) * largeur, 48, nom, { ancre: 'middle', taille: n < 3 ? 5.5 : 8 });
+    };
+    voie(0, nbOrales, 'ORALE');
+    voie(nbOrales, nbInjectables, 'INJECTABLE');
+    voie(nbOrales + nbInjectables, nb - nbOrales - nbInjectables, 'AUTRE');
+    produits.forEach((p, i) => {
+      const nom = libellePapier(p.libelle);
+      t(centre(i) + 2.3, 127, nom, { tourne: true, taille: Math.min(6.3, 74 / (nom.length * 0.6)) });
+      t(centre(i), 138, String(p.dotationService), { ancre: 'middle', taille: 8.5 });
+      t(centre(i), 150, String(p.dotationCoffre), { ancre: 'middle', taille: 8.5, gras: true });
     });
-    const rep = (id) => (v && v.controles[id] ? REPONSE_PAPIER[v.controles[id]] : '');
-    const champ = (libelle, valeurTexte, classe) => el('span', { classe: `stup-sem-champ${classe ? ` ${classe}` : ''}` }, el('b', { texte: `${libelle} : ` }), valeurTexte);
-    const non = (id) => (v && v.controles[id] === 'non' ? 'stup-ecart' : '');
-    const numero = (new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7;
-    return el('table', { classe: `stup-sem-table stup-sem-jour${v && !v.conforme ? ' non-conforme' : ''}` },
-      el('tbody', {},
-        el('tr', {}, el('th', { scope: 'row', texte: `${JOURS[numero]} ${dateFr(jour)}${v && !v.conforme ? ' ⚠' : ''} PLEINES :` }), cellules('pleines', false)),
-        el('tr', {}, el('th', { scope: 'row', texte: `Nom : ${v ? (v.signataire || v.par) : ''} IDENTIFIÉES :` }), cellules('identifiees', false)),
-        el('tr', {}, el('th', { scope: 'row', texte: 'MANQUANTES :' }), cellules('manquantes', true)),
-        el('tr', {}, el('td', { colspan: String(produits.length + 1), classe: 'stup-sem-pied' },
-          champ('Relevé nominatifs conformes aux quantités consommées', rep('releve'), non('releve')),
-          el('span', { classe: 'stup-sem-champ' }, el('b', { texte: 'Signature : ' }), v && v.signature ? el('img', { src: v.signature, alt: `Signature de ${v.signataire || v.par}`, classe: 'stup-sem-signature' }) : ''),
-          champ('Plein fait', rep('plein'), non('plein')),
-          champ('Plein stock conforme à la dotation stock du coffre', rep('stock'), non('stock')),
-          champ('Clé IADE', rep('cle-iade'), non('cle-iade')),
-          champ('Clé PSM', rep('cle-psm'), non('cle-psm')),
-          champ('Tampon service', rep('tampon'), non('tampon')),
-          nbCeJour > 1 ? el('span', { classe: 'stup-sem-champ stup-sem-note', texte: `${nbCeJour} vérifications ce jour : la dernière est affichée.` }) : null,
-          v && v.commentaire ? el('span', { classe: 'stup-sem-champ stup-sem-note', texte: `Commentaire : ${v.commentaire}` }) : null))));
+    t(xp - 3, 138, 'STOCK SERVICE', { ancre: 'end', taille: 7.8 });
+    t(xp - 3, 150, 'STOCK COFFRE', { ancre: 'end', taille: 7.8, gras: true });
+    [129, 141].forEach((y) => trait(xl, y, x1, y));
+    trait(xl, 129, xl, bas);
+
+    // ----- Un bloc par jour -----
+    JOURS.forEach((nomJour, n) => {
+      const jour = decaler(lundi, n);
+      const duJour = verifications.filter((x) => x.jour === jour);
+      const v = duJour[duJour.length - 1] || null;
+      const haut = bas + 1 + n * (bloc + ecart);
+      const milieu = haut + 3 * rang;
+      const fin = haut + bloc;
+      colonnes(haut, 3 * rang);
+      t(x0 + 4, haut + 9.5, nomJour, { gras: true, taille: 8.5 });
+      t(x0 + 78, haut + 9.5, dateFr(jour), { gras: true, taille: 8.5 });
+      if (v && !v.conforme) t(xl - 4, haut + 9.5, '⚠ NON CONFORME', { gras: true, couleur: COULEUR.rouge, ancre: 'end' });
+      t(x0 + 4, haut + 25, 'Nom :');
+      const nom = v ? String(v.signataire || v.par || '') : '';
+      if (nom) t((x0 + xl) / 2, haut + 27, nom, { gras: true, couleur: COULEUR.bleu, ancre: 'middle', taille: Math.min(12, 330 / nom.length) });
+      [['PLEINES :', 'pleines'], ['IDENTIFIÉES :', 'identifiees'], ['MANQUANTES :', 'manquantes']].forEach(([libelle, cle], k) => {
+        const y = haut + (k + 1) * rang - 3.5;
+        t(xp - 4, y, libelle, { ancre: 'end', taille: 7.8 });
+        produits.forEach((p, i) => {
+          const x = v && v.comptes[p.id] ? v.comptes[p.id][cle] : null;
+          if (x === null || x === undefined) return;
+          const alerte = cle === 'manquantes' && x !== 0;
+          t(centre(i), y, alerte ? `⚠${x}` : String(x), { gras: true, ancre: 'middle', taille: 8.5, couleur: alerte ? COULEUR.rouge : COULEUR.noir });
+        });
+      });
+      trait(x0, milieu, x1, milieu);
+      trait(xl, milieu, xl, fin);
+      const h = (bloc - 3 * rang) / 4;
+      const rep = (id) => (v ? v.controles[id] : undefined);
+      const reponse = (y, r) => {
+        if (r) t(xl - 6, y, { oui: 'OUI', non: '✗ NON', 'sans-objet': 'Sans objet' }[r] || r, { ancre: 'end', gras: r !== 'sans-objet', italique: r === 'sans-objet', couleur: { oui: COULEUR.vert, non: COULEUR.rouge }[r] });
+      };
+      [['Relevés nominatifs conformes aux quantités consommées :', 'releve'], ['Plein fait :', 'plein'], ['Plein stock conforme à la dotation stock du coffre :', 'stock']].forEach(([libelle, id], k) => {
+        const y = milieu + (k + 1) * h;
+        t(x0 + 4, y - 4, libelle, { taille: 7.8 });
+        trait(x0, y, xl, y, 0.4);
+        if (id === 'plein' && rep(id) !== 'sans-objet') caseACocher(xl - 16, y - 10.6, rep(id));
+        else reponse(y - 4, rep(id));
+      });
+      [['Clé IADE :', 'cle-iade', 4, 45], ['Clé PSM :', 'cle-psm', 92, 132], ['Tampon service :', 'tampon', 170, 233]].forEach(([libelle, id, x, xc]) => {
+        t(x0 + x, fin - 4, libelle, { taille: 7.8 });
+        caseACocher(x0 + xc, fin - 10.6, rep(id));
+      });
+      t(xl + 12, (milieu + fin) / 2, 'Signature', { tourne: true, italique: true, couleur: COULEUR.gris, ancre: 'middle' });
+      // Remarques (commentaire, plusieurs vérifications) à droite de la signature, en entier : la taille s'adapte.
+      const notes = [duJour.length > 1 ? `${duJour.length} vérifications ce jour : la dernière est affichée.` : '', v && v.commentaire ? `Commentaire : ${v.commentaire}` : ''].filter(Boolean);
+      const xs = xl + 22;
+      const ls = (x1 - xs - 4) * (notes.length ? 0.42 : 1);
+      if (v && v.signature) image(v.signature, xs, milieu + 2, ls, fin - milieu - 4, `Signature de ${nom}`);
+      if (notes.length) {
+        const xn = xs + ls + 4;
+        const ln = x1 - 4 - xn;
+        let taille = 7;
+        let lignes;
+        do {
+          taille -= 0.25;
+          lignes = notes.flatMap((m) => enLignes(m, Math.floor(ln / (taille * 0.54))));
+        } while (lignes.length * taille * 1.12 > fin - milieu - 5 && taille > 3);
+        lignes.forEach((l, i) => t(xn, milieu + 3 + (i + 0.85) * taille * 1.12, l, { taille, italique: true }));
+      }
+      cadre(x0, haut, x1 - x0, bloc, { 'stroke-width': 1.8 });
+    });
+    return racine;
   }
 
   function remplirSemaine() {
@@ -407,13 +530,7 @@ const Stupefiants = (() => {
     const rep = donneesSemaine;
     if (!rep || !rep.semaine) { if (!erreurSemaine) conteneurSemaine.append(el('p', { classe: 'message', texte: 'Chargement…' })); return; }
     const produits = ordreProduits(rep.produits);
-    const feuille = el('div', { classe: 'stup-sem-feuille' }, el('h2', { classe: 'stup-sem-titre', texte: 'TRAÇABILITÉ DES PRODUITS STUPÉFIANTS' }), enteteSemaine(produits));
-    for (let i = 0; i < 7; i += 1) {
-      const jour = decaler(rep.semaine.lundi, i);
-      const duJour = rep.semaine.verifications.filter((x) => x.jour === jour);
-      feuille.append(blocJour(produits, jour, duJour[duJour.length - 1] || null, duJour.length));
-    }
-    conteneurSemaine.append(feuille);
+    conteneurSemaine.append(el('div', { classe: 'stup-sem-feuille' }, dessinerFiche(produits, rep.semaine.lundi, rep.semaine.verifications)));
   }
 
   async function chargerSemaine() {
@@ -430,17 +547,31 @@ const Stupefiants = (() => {
     remplirSemaine();
   }
 
-  /** Impression de la fiche (PDF possible) : seule la fiche est imprimée, comme le papier. */
-  function imprimerSemaine() {
-    const feuille = conteneurSemaine && conteneurSemaine.querySelector('.stup-sem-feuille');
-    if (!feuille) return;
-    const page = el('div', { id: 'stup-impression' }, feuille.cloneNode(true));
+  /** Impression de la fiche (PDF possible) : une page A4 en portrait, comme le papier. */
+  async function imprimerSemaine() {
+    const fiche = conteneurSemaine && conteneurSemaine.querySelector('.stup-fiche');
+    if (!fiche) return;
+    const { lundi } = donneesSemaine.semaine;
+    document.querySelectorAll('#stup-impression, #stup-page').forEach((n) => n.remove());
+    const page = el('div', { id: 'stup-impression' }, fiche.cloneNode(true));
+    // Logos et signatures chargés avant d'ouvrir l'impression, sinon ils peuvent manquer sur le PDF.
+    await Promise.all([...page.querySelectorAll('image')].map((n) => { const i = new Image(); i.src = n.getAttribute('href'); return i.decode().catch(() => {}); }));
+    const regle = el('style', { id: 'stup-page', texte: '@page { size: A4 portrait; margin: 0; }' });
+    document.head.append(regle);
     document.body.append(page);
     document.body.classList.add('impression-stup');
-    const fin = () => { document.body.classList.remove('impression-stup'); page.remove(); window.removeEventListener('afterprint', fin); };
+    const titre = document.title; // nom proposé pour le fichier PDF
+    document.title = `Fiche stupefiants ${lundi} au ${decaler(lundi, 6)}`;
+    const fin = () => {
+      if (!document.body.contains(page)) return;
+      document.title = titre;
+      document.body.classList.remove('impression-stup');
+      page.remove(); regle.remove();
+      window.removeEventListener('afterprint', fin);
+    };
     window.addEventListener('afterprint', fin);
     window.print();
-    setTimeout(() => { if (document.body.contains(page) && !matchMedia('print').matches) fin(); }, 60000);
+    setTimeout(() => { if (!matchMedia('print').matches) fin(); }, 60000);
   }
 
   function rendreSemaine() {
