@@ -287,6 +287,36 @@ const Regulation = (() => {
     return null;
   }
 
+  // ---------- Un agent ne tient qu'un seul bip ----------
+  const cleNom = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  /** Choix proposés pour un bip : la liste du métier, sans les agents déjà inscrits sur un autre bip. */
+  function optionsNom(b) {
+    const actuel = (saisie.bips[b.id] || {}).nom || '';
+    const pris = new Set(donnees.bips.filter((x) => x.id !== b.id).map((x) => cleNom((saisie.bips[x.id] || {}).nom)).filter(Boolean));
+    const liste = ((donnees.listes || {})[b.categorie] || []).filter((n) => n === actuel || !pris.has(cleNom(n)));
+    return [el('option', { valeur: '', texte: '— personne —' }),
+      ...[...new Set([actuel, ...liste].filter(Boolean))].map((n) => el('option', { valeur: n, texte: n, selected: n === actuel }))];
+  }
+  /** Après un choix : listes des autres bips remises à jour sur place (ni défilement ni perte du focus). */
+  function majListesNoms(saufId) {
+    zone.querySelectorAll('select.reg-nom').forEach((liste) => {
+      const b = donnees.bips.find((x) => x.id === liste.dataset.bip);
+      if (b && b.id !== saufId) liste.replaceChildren(...optionsNom(b));
+    });
+  }
+  /** Agents inscrits sur plusieurs bips (fiche remplie dans le Sheet, saisie libre…) : [{ nom, bips }]. */
+  function doublons() {
+    const parNom = new Map();
+    donnees.bips.forEach((b) => {
+      const nom = (saisie.bips[b.id] || {}).nom;
+      const cle = cleNom(nom);
+      if (!cle) return;
+      if (!parNom.has(cle)) parNom.set(cle, { nom, bips: [] });
+      parNom.get(cle).bips.push(b.affectation.replace(/^[\d.\s]+-\s*/, ''));
+    });
+    return [...parNom.values()].filter((x) => x.bips.length > 1);
+  }
+
   function ligneBip(b) {
     const s = saisie.bips[b.id] || (saisie.bips[b.id] = { nom: '', horaires: '' });
     const liste = (donnees.listes || {})[b.categorie] || [];
@@ -295,13 +325,12 @@ const Regulation = (() => {
         el('small', { texte: (/^([\d.]{14})/.exec(b.affectation) || [])[1] || '' })),
       // Liste déroulante des utilisateurs de l'appli (métier du bip) ; saisie libre si aucune liste (élève ambulancier).
       liste.length ? el('select', {
-        classe: 'reg-nom', 'aria-label': `Nom ${b.affectation}`,
-        surchange: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); },
-      }, el('option', { valeur: '', texte: '— personne —' }),
-      [...new Set([s.nom, ...liste].filter(Boolean))].map((n) => el('option', { valeur: n, texte: n, selected: n === s.nom })))
+        classe: 'reg-nom', 'aria-label': `Nom ${b.affectation}`, 'data-bip': b.id,
+        surchange: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); majListesNoms(b.id); },
+      }, optionsNom(b))
         : el('input', {
           type: 'text', classe: 'reg-nom', placeholder: 'Nom', valeur: s.nom || '', autocomplete: 'off',
-          'aria-label': `Nom ${b.affectation}`, surinput: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); },
+          'aria-label': `Nom ${b.affectation}`, surinput: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); majListesNoms(b.id); },
         }),
       // Horaires des ambulanciers et des IADE : fixés par le Sheet, non modifiables.
       /^(ade|iade)$/.test(b.categorie) ? el('span', { classe: 'reg-horaires reg-horaires-fixe', texte: b.horaires || '' }) : el('input', {
@@ -337,6 +366,13 @@ const Regulation = (() => {
     if (sansPosition.length) {
       message = { texte: `Position à choisir : ${sansPosition.join(', ')}.`, classe: 'erreur' };
       rendre();
+      return;
+    }
+    const enDouble = doublons();
+    if (enDouble.length) {
+      message = { texte: `Un agent ne peut tenir qu'un seul bip : ${enDouble.map((x) => `${x.nom} (${x.bips.join(', ')})`).join(' ; ')}.`, classe: 'erreur' };
+      rendre();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     const bips = donnees.bips.map((b) => ({ id: b.id, affectation: b.affectation, ...saisie.bips[b.id], modifie: !!(saisie.touches || {})[`b:${b.id}`] })); // modifie : le serveur ne remplace un nom du jour que si l'agent l'a changé
