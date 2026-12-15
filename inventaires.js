@@ -10156,6 +10156,20 @@ const Inventaires = (() => {
       puces, liste,
     ];
   }
+  /** Où est le produit : contenant primaire (ou dernier lieu connu d'un contenant mobile non localisé), puis lien vers son contenant. */
+  function lieuPeremption(c, ou) {
+    const p = primaireDe(c.id);
+    // Contenant mobile rangé nulle part : l'endroit d'où il (ou celui qui le contient) a été retiré.
+    const perdu = p ? null : chemin(c.id).find((x) => x.desaffecte && !x.parent);
+    const dernier = perdu ? perdu.desaffecte.deNom || '' : '';
+    // Le contenant primaire est déjà écrit au-dessus : le lien ne montre que la suite du chemin.
+    const suite = p && p.id !== c.id && ou.startsWith(`${p.nom} › `) ? ou.slice(p.nom.length + 3) : ou;
+    return el('div', { classe: 'inv-perem-lieu' },
+      el('span', { classe: 'inv-perem-primaire' }, picto('lieu'), el('span', {}, 'Contenant primaire : ',
+        el('strong', { texte: p ? p.nom : 'non localisé' }), dernier ? ` (dernier lieu connu : ${dernier})` : '')),
+      el('a', { classe: 'inv-perem-ouvrir', href: lien(c.id), 'aria-label': `Ouvrir le contenant ${ou}` },
+        el('span', { texte: suite }), el('span', { 'aria-hidden': 'true', texte: '›' })));
+  }
   function lignePeremption(l, pharmacie) {
     const { c, a } = l;
     const li = el('li', { classe: `inv-perem-ligne ${l.niveau}` });
@@ -10163,7 +10177,7 @@ const Inventaires = (() => {
     const maj = (niveau, texte) => { li.className = `inv-perem-ligne ${niveau}`; echeance.textContent = texte ? ` ${texte}` : ''; };
     maj(l.niveau, etatPeremption(l.date).texte);
     li.append(el('div', { classe: 'inv-perem-nom' }, el('strong', { texte: nomArticle(a) }), a.quantite ? el('span', { classe: 'inv-qte-attendue', texte: ` × ${a.quantite}` }) : null, pharmacie ? echeance : null),
-      el('small', { classe: 'inv-trace', texte: l.ou }));
+      lieuPeremption(c, l.ou));
     if (pharmacie) {
       li.append(editeurLots(a, attendue(a), {
         lire: () => lotsEnregistres(c.id, a.id),

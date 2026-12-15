@@ -4246,6 +4246,9 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-perem-ligne { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.7rem; border: 1px solid var(--trait); border-radius: 0.5rem; }
 .inv-perem-ligne.perime { border-left: 0.35rem solid var(--erreur); }
 .inv-perem-ligne.proche { border-left: 0.35rem dashed var(--erreur); }
+.inv-perem-primaire { display: flex; align-items: flex-start; gap: 0.35rem; font-size: 0.9rem; }
+.inv-perem-primaire svg { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.15rem; color: var(--bleu); }
+.inv-perem-ouvrir { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; max-width: 100%; color: var(--bleu); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .inv-perem-saisie { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 
 /* Péremptions : ajout d'une date en haut, liste avec poubelle, recherche par nom / dictée / code-barres */
