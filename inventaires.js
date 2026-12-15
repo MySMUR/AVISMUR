@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 37;
+  const VERSION_SERVEUR = 39;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -681,6 +681,36 @@ const Inventaires = (() => {
   const estControle = (a) => Boolean(a && CONTROLES[a.controle]);
   /** Article facultatif (ex. détecteur de CO présent sur certains sacs) : son absence ne rend pas l'inventaire non conforme. */
   const estFacultatif = (a) => Boolean(a && a.facultatif === true);
+  /** Fonctions d'un véhicule d'après l'état du parc, qui peuvent rendre obligatoire un article facultatif. */
+  const FONCTIONS_VEHICULE = {
+    VL1: 'VL 1er départ primaire', VL2: 'VL 2e départ primaire', UMH1: 'UMH 1er départ primaire', UMHS: 'UMH départ secondaire', DZ: 'ambulance DZ',
+  };
+  /** Fonctions où cet article facultatif est obligatoire (ex. Metalyse : DZ ; détecteur de CO : départs primaires). */
+  const fonctionsRequises = (a) => (estFacultatif(a) && Array.isArray(a.obligatoireSi) ? Object.keys(FONCTIONS_VEHICULE).filter((f) => a.obligatoireSi.includes(f)) : []);
+  const aFonctions = (a) => fonctionsRequises(a).length > 0;
+  const texteFonctions = (a) => fonctionsRequises(a).map((f) => FONCTIONS_VEHICULE[f]).join(', ');
+  /**
+   * Fonction actuelle du véhicule où se trouve ce contenant ('' si aucune). Suit l'état du parc (dernier reçu, gardé
+   * hors ligne), jamais un véhicule précis : si la DZ passe de F23 à une autre UMH, la règle passe avec elle.
+   */
+  function fonctionDuVehicule(c) {
+    const v = c ? vehiculeDuPrimaire(primaireDe(c.id)) : null;
+    if (!v || typeof Ambulancier === 'undefined' || !Ambulancier.positionConnue) return '';
+    const etatV = Ambulancier.positionConnue(v.id);
+    if (!etatV || etatV.disponible === 'NON') return '';
+    const position = cle(String(etatV.position || '')); // « 2éme départ PRIMAIRE » → « 2eme depart primaire »
+    if (position.trim() === 'dz') return 'DZ';
+    const modele = (listeVehicules().find((x) => x.id === v.id) || v).modele;
+    const base = (typeof MODELES !== 'undefined' && MODELES[modele] && MODELES[modele].base) || modele;
+    const rang = (/^\s*(\d)/.exec(position) || [])[1];
+    if (base === 'VML' && /primaire/.test(position)) return rang === '1' ? 'VL1' : rang === '2' ? 'VL2' : '';
+    if (base === 'UMH' || base === 'F00') return /secondaire/.test(position) ? 'UMHS' : /primaire/.test(position) && rang === '1' ? 'UMH1' : '';
+    return '';
+  }
+  /** Article facultatif en général, mais obligatoire dans le véhicule où se trouve ce contenant. */
+  const requisIci = (c, a) => aFonctions(a) && fonctionsRequises(a).includes(fonctionDuVehicule(c));
+  /** Facultatif là où se trouve le contenant (à utiliser en vérification ; estFacultatif = le réglage de l'article). */
+  const facultatifIci = (c, a) => estFacultatif(a) && !requisIci(c, a);
   /** Article à durée de vie en mois (détecteur de CO) : champ « mois restants » une fois l'article présent ; à 2 mois ou moins, consigne « Commander… » sur le mur. */
   const suiviMois = (a) => Boolean(a && a.moisRestants === true);
   const SEUIL_MOIS = 2;
@@ -1064,7 +1094,20 @@ const Inventaires = (() => {
   /** Pharmacie : seules les péremptions sont suivies, les quantités sont indicatives : pas de case à cocher (hors contrôles et « mois restants »). */
   const sansCase = (c, a) => estPharmacie(c) && !estControle(a) && !suiviMois(a);
   /** Manquants d'une vérification, sans ceux des articles qui n'ont plus de case (notés avant ce changement). */
-  const manquantsDe = (c, v) => v.manquants.filter((m) => { const a = c.articles.find((x) => x.id === m.id); return !a || !sansCase(c, a); });
+  const manquantsDe = (c, v) => manquantsIci(c, v).filter((m) => { const a = c.articles.find((x) => x.id === m.id); return !a || !sansCase(c, a); });
+  /**
+   * Manquants d'une vérification du jour, remis à jour si le véhicule a changé de fonction (ou le sac de véhicule)
+   * depuis : un article absent devient manquant là où il est obligatoire, et cesse de l'être ailleurs. Un jour passé ne change plus.
+   */
+  function manquantsIci(c, v) {
+    if (jour(new Date(v.date)) !== jour() || !c.articles.some(aFonctions)) return v.manquants;
+    const regles = new Map(c.articles.filter(aFonctions).map((a) => [a.id, requisIci(c, a)]));
+    const notes = new Set(v.manquants.map((m) => m.id));
+    return [...v.manquants.filter((m) => regles.get(m.id) !== false),
+      ...(v.absents || []).filter((id) => regles.get(id) && !notes.has(id)).map((id) => ({ id, nom: nomArticle(c.articles.find((a) => a.id === id)) }))];
+  }
+  /** Articles notés absents (manquants, et facultatifs non cochés) à une vérification. */
+  const absentsDe = (v) => new Set([...v.manquants.map((m) => m.id), ...(v.absents || [])]);
   /** Couleur d'une gommette de pharmacie : le cas le plus urgent des péremptions (sous-inventaires compris) ; '' hors pharmacie. */
   const classePeremption = (c, b) => (estPharmacie(c) ? ` perem per-${b.perimes ? 'perime' : b.proches ? 'proche' : b.sansDate ? 'sans-date' : 'ok'}` : '');
   /*
@@ -1712,7 +1755,7 @@ const Inventaires = (() => {
       const v = verifDuJour(c.id);
       const coches = {};
       if (v) {
-        const manquants = new Set(v.manquants.map((m) => m.id));
+        const manquants = absentsDe(v);
         aCocher(c).forEach((a) => { if (!manquants.has(a.id)) coches[a.id] = true; });
       }
       // Valeurs : celles du jour si déjà vérifié ; sinon, le n° scanné la dernière fois (même appareil en général).
@@ -1753,13 +1796,13 @@ const Inventaires = (() => {
   function articleDuJour(c, a, b) {
     if (estControle(a)) {
       const val = String(b.valeurs[a.id] === undefined ? '' : b.valeurs[a.id]).trim();
-      return { id: a.id, nom: nomArticle(a), controle: a.controle, ok: evaluer(a, val).ok, valeur: val, libelle: texteValeur(a, val), ...(estFacultatif(a) ? { facultatif: true } : {}) };
+      return { id: a.id, nom: nomArticle(a), controle: a.controle, ok: evaluer(a, val).ok, valeur: val, libelle: texteValeur(a, val), ...(facultatifIci(c, a) ? { facultatif: true } : {}) };
     }
     const libre = sansCase(c, a);
     const att = libre ? null : attendue(a);
     const qte = trouvee(a, b, c);
     return {
-      id: a.id, nom: nomArticle(a), ok: libre || Boolean(b.coches[a.id]), ...(estFacultatif(a) ? { facultatif: true } : {}),
+      id: a.id, nom: nomArticle(a), ok: libre || Boolean(b.coches[a.id]), ...(facultatifIci(c, a) ? { facultatif: true } : {}),
       ...(suiviMois(a) && b.coches[a.id] && b.mois && b.mois[a.id] !== undefined && b.mois[a.id] !== '' ? { mois: Number(b.mois[a.id]) } : {}),
       ...(att !== null ? { attendu: att, quantite: qte === null || qte === '' ? 0 : Number(qte), ...(estMinimum(a) ? { min: true } : {}) } : {}),
       ...(suiviPeremption(a) ? { peremption: dateCourante(c, a, b) } : {}),
@@ -1840,8 +1883,9 @@ const Inventaires = (() => {
     // Affiché tout de suite, sans attendre la réponse du serveur.
     const maintenant = new Date().toISOString();
     const valeurs = {};
+    const absents = articles.filter((a) => a.facultatif && !a.ok).map((a) => a.id);
     articles.filter((a) => a.controle).forEach((a) => { valeurs[a.id] = a.valeur; });
-    etat.verifs[c.id] = { date: maintenant, agent: App.agent(), manquants: manquants.map((a) => ({ id: a.id, nom: a.controle ? `${a.nom} (${a.libelle})` : (a.ok ? `${a.nom} (${texteQuantite(a.quantite, a.attendu, a.min)})` : a.nom) })), remarque: b.remarque.trim(), valeurs };
+    etat.verifs[c.id] = { date: maintenant, agent: App.agent(), manquants: manquants.map((a) => ({ id: a.id, nom: a.controle ? `${a.nom} (${a.libelle})` : (a.ok ? `${a.nom} (${texteQuantite(a.quantite, a.attendu, a.min)})` : a.nom) })), remarque: b.remarque.trim(), valeurs, absents };
     articles.filter((a) => a.peremption !== undefined).forEach((a) => { etat.peremptions[`${c.id}/${a.id}`] = { date: a.peremption, maj: maintenant }; });
     if (!etat.lots) etat.lots = {};
     articles.filter((a) => a.lots).forEach((a) => { etat.lots[`${c.id}/${a.id}`] = { lots: a.lots, maj: maintenant }; });
@@ -3408,7 +3452,9 @@ const Inventaires = (() => {
   const datesOuvertes = new Set(); // articles dont on a ouvert la date en touchant leur repère
   /** Ligne d'un contrôle en check-list : champ adapté au type, rouge si hors plage. */
   /** Petite mention « facultatif » après le nom d'un article qui peut manquer sans anomalie. */
-  const mentionFacultatif = (a) => (estFacultatif(a) ? el('small', { classe: 'inv-facultatif', title: 'Facultatif : son absence ne rend pas l\'inventaire non conforme', texte: ' facultatif' }) : null);
+  const mentionFacultatif = (c, a) => (estFacultatif(a) && !facultatifIci(c, a)
+    ? el('small', { classe: 'inv-facultatif inv-requis-ici', title: `Facultatif en général, obligatoire dans : ${texteFonctions(a)}`, texte: ` obligatoire : ${FONCTIONS_VEHICULE[fonctionDuVehicule(c)]}` })
+    : estFacultatif(a) ? el('small', { classe: 'inv-facultatif', title: 'Facultatif : son absence ne rend pas l\'inventaire non conforme', texte: ' facultatif' }) : null);
   /** Commentaire d'un article (saisi en gestion), visible de tous sous l'article. */
   const noteCommentaire = (a) => (a && a.commentaire ? el('p', { classe: 'inv-commentaire', texte: a.commentaire }) : null);
   /** Liste déroulante des appareils du suivi du matériel (du type attendu) : le choix inscrit son n° interne SMUR. */
@@ -3430,11 +3476,11 @@ const Inventaires = (() => {
    * elle s'affiche en grisé dans le champ vide, avec une coche au bout pour la reprendre ; laissé tel quel, le champ
    * reste non renseigné.
    */
-  function ligneControle(a, b, modifie, precedent = '', datePrecedent = '') {
+  function ligneControle(c, a, b, modifie, precedent = '', datePrecedent = '') {
     const li = el('li', { classe: `inv-article inv-controle inv-controle-${a.controle}`, 'data-article': a.id });
     const champ = idChamp();
     const attente = texteAttente(a);
-    const etiquette = el('label', { for: champ, classe: 'inv-nom' }, nomArticle(a), attente ? el('small', { classe: 'inv-attente', texte: ` (${attente})` }) : null, mentionFacultatif(a));
+    const etiquette = el('label', { for: champ, classe: 'inv-nom' }, nomArticle(a), attente ? el('small', { classe: 'inv-attente', texte: ` (${attente})` }) : null, mentionFacultatif(c, a));
     const brut = () => (b.valeurs[a.id] === undefined ? '' : String(b.valeurs[a.id]));
     const val = () => (a.controle === 'batterie' ? sansCharge(brut()) : brut());
     let chargeOn = a.controle === 'batterie' && enCharge(brut());
@@ -3442,7 +3488,7 @@ const Inventaires = (() => {
     const etat_ = () => {
       const e = evaluer(a, brut());
       // Oui/Non facultatif : Oui en vert, Non en gris (jamais rouge, l'absence n'est pas une anomalie).
-      const facOui = a.controle === 'oui' && estFacultatif(a);
+      const facOui = a.controle === 'oui' && facultatifIci(c, a);
       li.classList.toggle('controle-ok', facOui ? val() === 'Oui' : e.ok);
       li.classList.toggle('controle-anomalie', !facOui && e.rempli && !e.ok);
       li.classList.toggle('controle-facultatif-oui', facOui && val() === 'Oui');
@@ -4317,7 +4363,7 @@ const Inventaires = (() => {
     };
     // « Tout cocher » et le compteur ne portent que sur les articles obligatoires :
     // un article facultatif se coche à la main, seulement s'il est là.
-    const obligatoires = articles.filter((a) => !estFacultatif(a) && !sansCase(c, a));
+    const obligatoires = articles.filter((a) => !facultatifIci(c, a) && !sansCase(c, a));
     const cases = obligatoires.filter((a) => !estControle(a));
     const maj = () => {
       const n = obligatoires.filter((a) => (estControle(a) ? evaluer(a, b.valeurs[a.id]).rempli : b.coches[a.id])).length;
@@ -4367,7 +4413,7 @@ const Inventaires = (() => {
       if (a.separateur) {
         const g = { membres: [], id: `sec-${a.id || rang}` };
         let i = c.articles.indexOf(a) + 1;
-        while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !estFacultatif(c.articles[i]) && !sansCase(c, c.articles[i])) g.membres.push(c.articles[i]); i++; }
+        while (i < c.articles.length && !c.articles[i].separateur) { if (!estControle(c.articles[i]) && !facultatifIci(c, c.articles[i]) && !sansCase(c, c.articles[i])) g.membres.push(c.articles[i]); i++; }
         // Case de la séparation : coche / décoche toute la section (état partiel affiché).
         g.case = el('input', { type: 'checkbox', classe: 'inv-cocher-groupe', 'aria-label': `Tout cocher : section ${a.nom}`, surchange: (e) => {
           const tout = e.target.checked;
@@ -4410,7 +4456,7 @@ const Inventaires = (() => {
         const der = etat.verifs[c.id];
         const precedent = (reprendPrecedent(a) || a.controle === 'photo') && der && der.valeurs && der.valeurs[a.id] !== undefined ? String(der.valeurs[a.id]).trim() : '';
         const dateDer = precedent && der.date ? new Date(der.date).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '';
-        liste.append(ligneControle(a, b, modifie, precedent, dateDer));
+        liste.append(ligneControle(c, a, b, modifie, precedent, dateDer));
         return;
       }
       const champCase = idChamp();
@@ -4418,7 +4464,7 @@ const Inventaires = (() => {
       const libre = sansCase(c, a);
       const coche = libre ? null : el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; majMois(); modifie(); } });
       const li = el('li', { classe: 'inv-article', 'data-article': a.id });
-      const ligne = el('div', { classe: 'inv-ligne' }, coche, el(libre ? 'span' : 'label', { ...(libre ? {} : { for: champCase }), classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(a)));
+      const ligne = el('div', { classe: 'inv-ligne' }, coche, el(libre ? 'span' : 'label', { ...(libre ? {} : { for: champCase }), classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(c, a)));
       const ficheA = fiche(a);
       if (ficheA && ficheA.photo) {
         // Vignette de l'article : la toucher ouvre la photo en grand et les informations de la fiche.
@@ -5379,7 +5425,7 @@ const Inventaires = (() => {
       const derniere = etat.verifs[d.id];
       const valeurs = (v && v.valeurs) || (derniere && derniere.valeurs) || {};
       const ici = d.id === c.id ? '' : d.nom;
-      if (v) v.manquants.forEach((m) => detail.manquants.push({ nom: m.nom, ou: ici }));
+      if (v) manquantsDe(d, v).forEach((m) => detail.manquants.push({ nom: m.nom, ou: ici }));
       aCocher(d).forEach((a) => {
         if (suiviPeremption(a)) {
           const date = datePeremption(d.id, a.id);
@@ -5391,13 +5437,13 @@ const Inventaires = (() => {
         const e = evaluer(a, val);
         if (a.controle === 'materiel') {
           if (val) detail.appareils.push({ nom: texteValeur(a, val), ou: ici, ok: e.ok });
-          else if (!estFacultatif(a)) detail.controles.push({ nom: nomArticle(a), ou: ici, texte: 'non identifié', ok: false, rempli: false });
-          if (e.rempli && !e.ok && !estFacultatif(a)) controleKo = true;
+          else if (!facultatifIci(d, a)) detail.controles.push({ nom: nomArticle(a), ou: ici, texte: 'non identifié', ok: false, rempli: false });
+          if (e.rempli && !e.ok && !facultatifIci(d, a)) controleKo = true;
           return;
         }
-        detail.controles.push({ nom: nomArticle(a), ou: ici, texte: texteValeur(a, val), ok: e.ok, rempli: e.rempli, facultatif: estFacultatif(a),
+        detail.controles.push({ nom: nomArticle(a), ou: ici, texte: texteValeur(a, val), ok: e.ok, rempli: e.rempli, facultatif: facultatifIci(d, a),
           ...(a.controle === 'oui' ? { dernierOui: (etat.dernierOui || {})[`${d.id}/${a.id}`] || '' } : {}) });
-        if (e.rempli && !e.ok && !estFacultatif(a)) controleKo = true;
+        if (e.rempli && !e.ok && !facultatifIci(d, a)) controleKo = true;
         if (a.controle === 'batterie' && e.rempli) {
           const niveau = Number(sansCharge(val).replace(',', '.')) / (a.echelle === '4' ? 4 : 100);
           const lue = { niveau, ok: e.ok, texte: texteValeur(a, val) };
@@ -6673,11 +6719,26 @@ const Inventaires = (() => {
   /** Édition d'un contrôle : libellé et réglages selon le type. */
   /** Case « Facultatif » de l'édition : décochée = article obligatoire pour un inventaire conforme. */
   function caseFacultatif(c, a) {
-    return el('label', { classe: 'inv-qte-libelle inv-case-facultatif', title: 'Facultatif : s\'il est absent, l\'inventaire reste conforme (ex. détecteur de CO sur certains sacs)' },
-      el('input', { type: 'checkbox', checked: estFacultatif(a), 'aria-label': `Facultatif (${nomArticle(a)}) : son absence ne rend pas l'inventaire non conforme`, surchange: (e) => {
-        if (e.target.checked) a.facultatif = true; else delete a.facultatif;
+    const regles = el('details', { classe: 'inv-fonctions', hidden: !estFacultatif(a) });
+    const resume = el('summary', { title: 'Véhicules où cet article devient obligatoire, d\'après leur fonction du jour dans l\'état du parc' });
+    const majResume = () => { resume.textContent = aFonctions(a) ? `Obligatoire : ${texteFonctions(a)}` : 'Obligatoire dans…'; };
+    const casesF = Object.entries(FONCTIONS_VEHICULE).map(([f, nom]) => el('label', { classe: 'inv-case-facultatif' },
+      el('input', { type: 'checkbox', checked: fonctionsRequises(a).includes(f), 'data-fonction': f, surchange: () => {
+        const choix = [...regles.querySelectorAll('input:checked')].map((n) => n.dataset.fonction);
+        if (choix.length) a.obligatoireSi = choix; else delete a.obligatoireSi;
+        majResume();
         marquer(c.id);
-      } }), ' Facultatif');
+      } }), ` ${nom}`));
+    regles.append(resume, ...casesF);
+    majResume();
+    return [el('label', { classe: 'inv-qte-libelle inv-case-facultatif', title: 'Facultatif : s\'il est absent, l\'inventaire reste conforme (ex. détecteur de CO sur certains sacs)' },
+      el('input', { type: 'checkbox', checked: estFacultatif(a), 'aria-label': `Facultatif (${nomArticle(a)}) : son absence ne rend pas l'inventaire non conforme`, surchange: (e) => {
+        if (e.target.checked) a.facultatif = true; else { delete a.facultatif; delete a.obligatoireSi; }
+        regles.hidden = !e.target.checked;
+        regles.querySelectorAll('input').forEach((n) => { n.checked = fonctionsRequises(a).includes(n.dataset.fonction); });
+        majResume();
+        marquer(c.id);
+      } }), ' Facultatif'), regles];
   }
   /** Case « Mois restants » (détecteur de CO) : l'article, quand il est présent, demande le nombre de mois restants ; ≤ 2 → consigne sur le mur. */
   function caseMois(c, a) {
@@ -6775,7 +6836,7 @@ const Inventaires = (() => {
         el('input', { 'aria-label': 'Libellé du contrôle', maxlength: '120', valeur: a.nom, classe: 'inv-nom-article', surchange: (e) => { const t = e.target.value.trim(); if (t) { a.nom = t; marquer(c.id); } else e.target.value = a.nom; } }),
         el('small', { texte: `Contrôle : ${CONTROLES[a.controle].nom}${texteAttente(a) ? ` (${texteAttente(a)})` : ''}` }),
         champCommentaire(c, a)),
-      el('div', { classe: 'cfg-ligne inv-edition-outils' }, ...reglages, caseFacultatif(c, a), ...outils));
+      el('div', { classe: 'cfg-ligne inv-edition-outils' }, ...reglages, ...caseFacultatif(c, a), ...outils));
   }
   /** Gestion (pharmacie) : poser jusqu'à 2 repères de l'article sur la photo affichée, ou les retirer. */
   function outilsReperes(c, a) {
@@ -6838,7 +6899,7 @@ const Inventaires = (() => {
             if (e.target.value === 'min') a.quantiteMin = true; else delete a.quantiteMin;
             marquer(c.id);
           } }, el('option', { value: 'exact', selected: !estMinimum(a), texte: '=' }), el('option', { value: 'min', selected: estMinimum(a), texte: '≥' })),
-          qte), caseFacultatif(c, a), caseMois(c, a), outilsReperes(c, a)), retirer));
+          qte), ...caseFacultatif(c, a), caseMois(c, a), outilsReperes(c, a)), retirer));
     });
 
     triable(liste, (cles) => {
@@ -7727,8 +7788,8 @@ const Inventaires = (() => {
   const copieProfonde = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   /** Article réduit à ce qui se répercute (le nom des articles de la base vient de la fiche). */
   const sigArticle = (a) => (a.separateur ? { separateur: true, nom: a.nom, photo: a.photo === true || reperePhotoPerdu(a) || undefined }
-    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, batterieChangee: a.batterieChangee === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, commentaire: a.commentaire || undefined }
-      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined, reperes: Array.isArray(a.reperes) && a.reperes.length ? a.reperes.map((r) => ({ vue: r.vue || '', x: r.x, y: r.y })) : undefined });
+    : a.controle ? { controle: a.controle, nom: a.nom, min: a.min, max: a.max, unite: a.unite, echelle: a.echelle, seuil: a.seuil, miseEnCharge: a.miseEnCharge === true || undefined, batterieChangee: a.batterieChangee === true || undefined, attendu: a.attendu, mode: a.mode, choix: a.choix, qr: a.qr, nfc: a.nfc, typeMateriel: a.typeMateriel, facultatif: a.facultatif === true || undefined, obligatoireSi: aFonctions(a) ? fonctionsRequises(a) : undefined, commentaire: a.commentaire || undefined }
+      : { ref: a.ref || '', nom: a.ref ? '' : a.nom, quantite: String(a.quantite || ''), quantiteMin: a.quantiteMin === true || undefined, facultatif: a.facultatif === true || undefined, obligatoireSi: aFonctions(a) ? fonctionsRequises(a) : undefined, moisRestants: a.moisRestants === true || undefined, commentaire: a.commentaire || undefined, reperes: Array.isArray(a.reperes) && a.reperes.length ? a.reperes.map((r) => ({ vue: r.vue || '', x: r.x, y: r.y })) : undefined });
   /** Gommette réduite à ce qui se répercute : position, texte et taille éventuels. */
   const sigPoint = (p) => ({ cible: p.cible, x: p.x, y: p.y, ...(typeof p.texte === 'string' ? { texte: p.texte } : {}), ...(iconeValide(p.icone) ? { icone: p.icone } : {}), ...(Number(p.taille) > 0 && Number(p.taille) !== 1 ? { taille: Number(p.taille) } : {}) });
   /** Instantané d'un contenant du modèle : ce que ses exemplaires doivent reproduire. */
@@ -7826,6 +7887,7 @@ const Inventaires = (() => {
             if (!egal(sa.quantiteMin, sb.quantiteMin)) d.push(sa.quantiteMin ? 'quantité devenue minimale' : 'quantité devenue exacte');
           }
           if (!egal(sa.facultatif, sb.facultatif)) d.push(sa.facultatif ? 'devenu facultatif' : 'devenu obligatoire');
+          if (!egal(sa.obligatoireSi, sb.obligatoireSi)) d.push(sa.obligatoireSi ? `obligatoire dans : ${texteFonctions(a)}` : 'plus obligatoire selon le véhicule');
           if (!egal(sa.commentaire, sb.commentaire)) d.push(sa.commentaire ? `commentaire « ${sa.commentaire} »` : 'commentaire retiré');
           lignes.push(`Modifié : ${nomLocal(a)} (${d.join(', ') || 'détail modifié'})`);
         });
@@ -7890,6 +7952,7 @@ const Inventaires = (() => {
         if (forcer || (b && egal(sigArticle(i), sigArticle(b))) || (conflit && decider(e, `article:${id}`, `Article modifié ici : ${nomA(i)}`))) {
           const a = mm.controle || i.controle ? depuisModele() : { ...i, ...depuisModele() };
           if (!mm.facultatif) delete a.facultatif; // redevenu obligatoire dans le modèle
+          if (!mm.obligatoireSi) delete a.obligatoireSi; // règle par fonction du véhicule retirée du modèle
           if (!mm.moisRestants) delete a.moisRestants; // suivi des mois retiré du modèle
           if (!mm.quantiteMin) delete a.quantiteMin; // redevenue exacte dans le modèle
           if (!mm.commentaire) delete a.commentaire; // commentaire retiré du modèle
@@ -9249,6 +9312,13 @@ const Inventaires = (() => {
     });
     return obstacles;
   }
+  /** Articles obligatoires dans ce véhicule que le dernier inventaire du contenant ne montre pas présents : absents, ou jamais contrôlés. */
+  function aRevoirIci(d) {
+    if (!d.articles.some(aFonctions)) return [];
+    const v = etat.verifs[d.id];
+    const absents = v ? absentsDe(v) : null;
+    return aCocher(d).filter((a) => requisIci(d, a) && (!absents || absents.has(a.id)));
+  }
   /** Valide par le scellé le contenant et tout ce qu'il contient : nombre d'inventaires validés, ou -1 (mémoire pleine). */
   function appliquerScelle(c) {
     const maintenant = new Date().toISOString();
@@ -9257,15 +9327,17 @@ const Inventaires = (() => {
       if (!aCocher(d).length || verifDuJour(d.id)) continue;
       // Jamais inventorié : plombé = complet et opérationnel, on le valide comme complet (quantités attendues).
       const derniere = etat.verifs[d.id] || { manquants: [], valeurs: {} };
-      const manquants = new Set(derniere.manquants.map((m) => m.id));
+      const manquants = absentsDe(derniere);
+      // Obligatoire dans ce véhicule et jamais contrôlé : le plomb ne dit pas s'il est là (il était facultatif), on ne le suppose pas présent.
+      aRevoirIci(d).forEach((a) => manquants.add(a.id));
       const articles = aCocher(d).map((a) => {
         if (estControle(a)) {
           const val = derniere.valeurs && derniere.valeurs[a.id] !== undefined ? String(derniere.valeurs[a.id]) : '';
-          return { id: a.id, nom: nomArticle(a), controle: a.controle, ok: !manquants.has(a.id), valeur: val, ...(estFacultatif(a) ? { facultatif: true } : {}) };
+          return { id: a.id, nom: nomArticle(a), controle: a.controle, ok: !manquants.has(a.id), valeur: val, ...(facultatifIci(d, a) ? { facultatif: true } : {}) };
         }
         const att = attendue(a);
         return {
-          id: a.id, nom: nomArticle(a), ok: !manquants.has(a.id), ...(estFacultatif(a) ? { facultatif: true } : {}),
+          id: a.id, nom: nomArticle(a), ok: !manquants.has(a.id), ...(facultatifIci(d, a) ? { facultatif: true } : {}),
           ...(att !== null ? { attendu: att, quantite: att, ...(estMinimum(a) ? { min: true } : {}) } : {}),
           ...(suiviPeremption(a) ? { peremption: datePeremption(d.id, a.id) } : {}),
         };
@@ -9275,7 +9347,10 @@ const Inventaires = (() => {
         : 'Scellé : aucun inventaire antérieur, réputé complet.';
       const ok = App.mettreEnFile({ action: 'verifierInventaire', contenant: d.id, detail: { chemin: cheminNoms(d.id, ' > '), articles, remarque, scelle: true } });
       if (!ok) { sauverEtat(); return -1; }
-      etat.verifs[d.id] = { date: maintenant, agent: App.agent(), manquants: derniere.manquants, remarque, scelle: true, valeurs: derniere.valeurs || {} };
+      etat.verifs[d.id] = { date: maintenant, agent: App.agent(), remarque, scelle: true, valeurs: derniere.valeurs || {},
+        manquants: [...derniere.manquants.filter((m) => { const a = articles.find((x) => x.id === m.id); return !a || !a.facultatif; }),
+          ...articles.filter((a) => !a.ok && !a.facultatif && !derniere.manquants.some((m) => m.id === a.id)).map((a) => ({ id: a.id, nom: a.nom }))],
+        absents: articles.filter((a) => !a.ok && a.facultatif).map((a) => a.id) };
       n += 1;
     }
     sauverEtat();
@@ -9289,10 +9364,12 @@ const Inventaires = (() => {
   }
   function blocQuestionScelle(c) {
     const obstacles = obstaclesScelle(c);
+    const revoir = descendants(c.id).filter((d) => !verifDuJour(d.id)).flatMap(aRevoirIci).map(nomArticle);
     return el('section', { classe: 'inv-question-scelle' },
       el('h2', { texte: 'Ce contenant est-il scellé ?' }),
       el('p', { texte: 'Scellé (plomb intact) : il est complet et opérationnel, son inventaire est validé sur la base du dernier réalisé. Ouvert ou déplombé : faites l\'inventaire.' }),
       obstacles.length ? el('p', { classe: 'message erreur', texte: `Validation par le scellé impossible : ${obstacles.join(', ')}. Faites l'inventaire complet.` }) : null,
+      revoir.length ? el('p', { classe: 'message erreur', texte: `⚠ Obligatoire dans ce véhicule et non confirmé au dernier inventaire : ${revoir.join(', ')}. Ouvrez le contenant pour contrôler ; validé par le scellé, ce sera noté manquant.` }) : null,
       el('div', { classe: 'inv-boutons-scelle' },
         el('button', { type: 'button', classe: 'principal', disabled: obstacles.length > 0, texte: 'Oui, il est scellé', surclick: () => validerScelle(c) }),
         el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Non, il est ouvert', surclick: () => { reponsesScelle.add(c.id); rendre({ garderPosition: true }); } })));
@@ -10971,7 +11048,7 @@ const Inventaires = (() => {
       return { texte: `${nom}${attente ? ` (${attente})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` };
     }
     // Quantité en début de ligne : « 3 × Seringue », « ≥ 2 × Compresses ».
-    return { texte: `${a.quantite ? `${estMinimum(a) ? '≥ ' : ''}${a.quantite} × ` : ''}${nomArticle(a)}${estFacultatif(a) ? ' (facultatif)' : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
+    return { texte: `${a.quantite ? `${estMinimum(a) ? '≥ ' : ''}${a.quantite} × ` : ''}${nomArticle(a)}${estFacultatif(a) ? (aFonctions(a) ? ` (facultatif, obligatoire dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
   }
   /** Articles imprimés : ni repères « Photo » ni ligne nommée « Photo ». */
   const articlesListing = (x) => x.articles.filter((a) => !estReperePhoto(a) && !(a.separateur && /^\s*photos?\s*$/i.test(a.nom || '')) && !/^\s*photos?\s*$/i.test(nomArticle(a) || ''));
@@ -11063,7 +11140,7 @@ const Inventaires = (() => {
         el(niveau ? 'h2' : 'h1', { texte: `${x.nom}${x.scellable ? ' (scellable)' : ''}` }),
         aCocher(x).length ? el('ul', {}, ...x.articles.filter((a) => !estReperePhoto(a)).map((a) => (a.separateur ? el('li', { classe: 'imp-separation', texte: a.nom }) : el('li', {},
           el('span', { classe: 'imp-case', 'aria-hidden': 'true' }),
-          el('span', { classe: 'imp-nom', texte: estControle(a) ? `${nomArticle(a)}${texteAttente(a) ? ` (${texteAttente(a)})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` : `${nomArticle(a)}${a.quantite ? ` × ${estMinimum(a) ? '≥ ' : ''}${a.quantite}` : ''}${estFacultatif(a) ? ' (facultatif)' : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` }),
+          el('span', { classe: 'imp-nom', texte: estControle(a) ? `${nomArticle(a)}${texteAttente(a) ? ` (${texteAttente(a)})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` : `${nomArticle(a)}${a.quantite ? ` × ${estMinimum(a) ? '≥ ' : ''}${a.quantite}` : ''}${estFacultatif(a) ? (aFonctions(a) ? ` (facultatif, obligatoire dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` }),
           suiviPeremption(a) ? el('span', { classe: 'imp-date', texte: `Pér. ${afficherDate(datePeremption(x.id, a.id)) || '……/………'}` }) : null)))) : null);
     });
     lancerImpression([
