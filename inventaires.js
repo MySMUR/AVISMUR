@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 36;
+  const VERSION_SERVEUR = 37;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -260,6 +260,8 @@ const Inventaires = (() => {
       // check-list vérifiés ici (clés des réponses) ; vide = tous les niveaux d'oxygène.
       ...(c.clAmbulancier ? { clAmbulancier: String(c.clAmbulancier) } : {}),
       ...(c.clAmbulancier && Array.isArray(c.clElements) && c.clElements.length ? { clElements: c.clElements.map(String) } : {}),
+      // Référence interne du document d'inventaire (service qualité), imprimée dans l'en-tête de l'export Word.
+      ...(String(c.refDoc || '').trim() ? { refDoc: String(c.refDoc).trim().slice(0, 60) } : {}),
       // Muni d'un traceur GeoTraceSMUR : nom du traceur (= son onglet dans GeoTrace). Exemplaire seulement.
       ...(c.traceur && !c.modele ? { traceur: String(c.traceur).slice(0, 60) } : {}),
     };
@@ -7856,6 +7858,7 @@ const Inventaires = (() => {
     const copie = normaliser({ ...copieProfonde(m), id: nouvelId(), parent, ordre, source: m.id, base: instantane(m) });
     delete copie.modele;
     delete copie.destinataires; // la destination appartient au type, pas à ses exemplaires
+    delete copie.refDoc; // lue dans le type (referenceHeritee) : la changer dans le type suffit
     structure.contenants[copie.id] = copie;
     const fils = enfants(m.id).map((f) => copierDepuisModele(f, copie.id, f.ordre));
     traduireCibles(copie, (cible) => (fils.find((x) => x.source === cible) || {}).id);
@@ -8318,6 +8321,7 @@ const Inventaires = (() => {
     const copies = descendants(c.id).map((x) => {
       const copie = normaliser(JSON.parse(JSON.stringify(x)));
       copie.id = nouvelId();
+      delete copie.refDoc; // une référence qualité désigne un seul document
       delete copie.traceur; // un traceur est collé sur un seul objet : la copie n'en a pas
       correspondance[x.id] = copie.id;
       return copie;
@@ -9812,6 +9816,8 @@ const Inventaires = (() => {
       !c.parent && !racineExemplaire(c.id) && !c.emplacement ? groupeReglages('Série de contenants identiques',
         caseReglage('Inventaire type', 'sert de structure à des exemplaires identiques (ex. les 7 sacs d\'intervention) ; il ne se vérifie pas. L\'onglet « Exemplaires » apparaît une fois coché.', c.modele === true,
           (v) => { if (v) c.modele = true; else delete c.modele; marquer(c.id); rendre({ garderPosition: true }); })) : null,
+      c.emplacement ? null : groupeReglages('Document d\'inventaire',
+        champReference(c, (v) => { reglerReference(c, v); rendre({ garderPosition: true }); }).bloc),
       blocActions(c),
     ];
   }
@@ -10920,6 +10926,36 @@ const Inventaires = (() => {
   }
   /** « Sac rouge n°3 » → « Sac rouge » : le listing décrit un type de contenant, pas un exemplaire numéroté. */
   const sansNumero = (nom) => String(nom || '').replace(/\s*\(?\bn\s*°\s*\d+\w*\)?\s*$/i, '').trim() || String(nom || '');
+  /** Référence interne (service qualité) venant de l'inventaire type dont ce contenant est un exemplaire ; '' sinon. */
+  function referenceHeritee(c) {
+    const vus = new Set([c.id]);
+    for (let x = contenant(c.source); x && !vus.has(x.id); x = contenant(x.source)) {
+      if (x.refDoc) return x.refDoc;
+      vus.add(x.id);
+    }
+    return '';
+  }
+  /** Référence donnée d'office au document quand le service qualité n'en a pas attribué. */
+  const referenceAuto = (c) => `INV-${sansNumero(c.nom)}`.replace(/\s+/g, '-');
+  /** Enregistre la référence interne ; vide ou identique à celle du type : le contenant suit le type. */
+  function reglerReference(c, valeur) {
+    const v = String(valeur || '').trim().slice(0, 60);
+    const nouvelle = v === referenceHeritee(c) ? '' : v;
+    if (nouvelle === (c.refDoc || '')) return;
+    if (nouvelle) c.refDoc = nouvelle; else delete c.refDoc;
+    marquer(c.id);
+  }
+  /** Champ « Référence interne », commun à l'onglet Réglages et à la fenêtre d'export Word. */
+  function champReference(c, surchange = null) {
+    const id = idChamp();
+    const heritee = referenceHeritee(c);
+    const saisie = el('input', { type: 'text', id, maxlength: '60', autocomplete: 'off', valeur: c.refDoc || heritee, placeholder: referenceAuto(c),
+      ...(surchange ? { surchange: (e) => surchange(e.target.value) } : {}) });
+    const aide = heritee && !c.refDoc ? 'Référence de l\'inventaire type. La modifier ici ne change que ce contenant.'
+      : heritee ? `Propre à ce contenant. Videz le champ pour reprendre celle de l'inventaire type (${heritee}).`
+        : `Référence du service qualité, dans l'en-tête de l'export Word. Vide : « ${referenceAuto(c)} ».${c.modele ? ' Valable aussi pour tous les exemplaires.' : (c.source ? ' Pour tous les exemplaires, saisissez-la dans l\'inventaire type.' : '')}`;
+    return { saisie, bloc: el('div', { classe: 'champ' }, el('label', { for: id, texte: 'Référence interne (service qualité)' }), saisie, el('p', { classe: 'aide-question', texte: aide })) };
+  }
   /** Attente affichée dans le listing : jamais de n° de matériel (appareil attendu, n° à relever). */
   function attenteListing(a) {
     if (a.controle === 'materiel') return a.typeMateriel || '';
@@ -10940,7 +10976,7 @@ const Inventaires = (() => {
   /** Articles imprimés : ni repères « Photo » ni ligne nommée « Photo ». */
   const articlesListing = (x) => x.articles.filter((a) => !estReperePhoto(a) && !(a.separateur && /^\s*photos?\s*$/i.test(a.nom || '')) && !/^\s*photos?\s*$/i.test(nomArticle(a) || ''));
 
-  /** Fenêtre de choix des contenants à inclure. Renvoie { exclus, saut } ou null si annulée. */
+  /** Fenêtre de choix des contenants à inclure. Renvoie { exclus, saut, reference } ou null si annulée. */
   function choisirPourWord(c) {
     return new Promise((fini) => {
       const noeuds = new Map(); // id -> { c, profondeur, case, parent }
@@ -10962,6 +10998,7 @@ const Inventaires = (() => {
       const tout = (v) => { noeuds.forEach((n) => { n.caseX.checked = v; }); majCompte(); };
       const idSaut = idChamp();
       const saut = el('input', { type: 'checkbox', id: idSaut, checked: true });
+      const reference = champReference(c);
       const idTitre = idChamp();
       const d = el('dialog', { classe: 'mat-dialogue', 'aria-labelledby': idTitre });
       const clore = (v) => { if (d.open) d.close(); d.remove(); fini(v); };
@@ -10969,6 +11006,7 @@ const Inventaires = (() => {
       d.append(el('div', { classe: 'mat-dialogue-entete' }, el('h2', { id: idTitre, texte: `Exporter « ${c.nom} » en Word` }),
         el('button', { type: 'button', classe: 'tiroir-fermer', 'aria-label': 'Fermer', texte: '✕', surclick: () => clore(null) })),
       el('div', { classe: 'mat-dialogue-corps' },
+        reference.bloc,
         el('p', { texte: 'Cochez les contenants à inclure. Décocher un contenant retire aussi ce qu\'il contient.' }),
         el('div', { classe: 'mat-boutons' },
           el('button', { type: 'button', classe: 'cfg-mini', texte: 'Tout cocher', surclick: () => tout(true) }),
@@ -10977,7 +11015,7 @@ const Inventaires = (() => {
         compte,
         el('label', { classe: 'cfg-case', for: idSaut }, saut, el('span', { texte: 'Une page par sous-inventaire de premier niveau' })),
         el('div', { classe: 'mat-boutons' },
-          el('button', { type: 'button', classe: 'cfg-bouton inv-actif', texte: 'Générer le Word', surclick: () => clore({ exclus: [...noeuds.entries()].filter(([, n]) => !n.caseX.checked).map(([id]) => id), saut: saut.checked }) }),
+          el('button', { type: 'button', classe: 'cfg-bouton inv-actif', texte: 'Générer le Word', surclick: () => clore({ exclus: [...noeuds.entries()].filter(([, n]) => !n.caseX.checked).map(([id]) => id), saut: saut.checked, reference: reference.saisie.value }) }),
           el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Annuler', surclick: () => clore(null) }))));
       majCompte();
       document.body.append(d);
@@ -10991,6 +11029,7 @@ const Inventaires = (() => {
   async function exporterWord(c, bouton) {
     const choix = await choisirPourWord(c);
     if (!choix) return;
+    reglerReference(c, choix.reference); // gardée pour les prochains exports
     const libelle = bouton ? bouton.textContent : '';
     if (bouton) { bouton.disabled = true; bouton.textContent = 'Génération du Word…'; }
     try {
@@ -11001,7 +11040,7 @@ const Inventaires = (() => {
         enfantsDe: enfants, exclus: choix.exclus, sautNiveau1: choix.saut,
         articlesDe: articlesListing, nomContenant: sansNumero,
         libelleArticle: libelleListing,
-        titre: `Inventaire ${sansNumero(c.nom)}`, reference: `INV-${sansNumero(c.nom)}`.replace(/\s+/g, '-'),
+        titre: `Inventaire ${sansNumero(c.nom)}`, reference: c.refDoc || referenceHeritee(c) || referenceAuto(c),
       });
       const url = URL.createObjectURL(new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
       const lien = el('a', { href: url, download: `Inventaire ${c.nom}`.replace(/[\\/:*?"<>|]+/g, '-') + '.docx' });
