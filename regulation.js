@@ -74,6 +74,31 @@ const Regulation = (() => {
     });
     donnees.bips.forEach((b) => { saisie.bips[b.id] = { nom: b.nom, horaires: b.horaires }; });
   }
+  /** Champ modifié à la main sur cet appareil : lui seul l'emporte sur la fiche du serveur (voir alignerBrouillon). */
+  const toucher = (...cles) => { saisie.touches = saisie.touches || {}; cles.forEach((c) => { saisie.touches[c] = 1; }); };
+  /**
+   * Brouillon du jour repris alors que la fiche a été relue : tout ce que l'agent n'a pas modifié lui-même suit le
+   * serveur. Sans cela, un brouillon commencé avant l'arrivée de l'équipe (ex. un véhicule passé indisponible)
+   * gardait des bips vides et effaçait à l'envoi le personnel déjà transmis.
+   */
+  function alignerBrouillon() {
+    const ancien = !saisie.touches; // brouillon d'une version précédente : on garde ce qui est rempli
+    const touches = saisie.touches || (saisie.touches = {});
+    donnees.vehicules.forEach((v) => {
+      const s = saisie.vehicules[v.id];
+      if (s && ancien) { toucher(`v:${v.id}:disponible`, `v:${v.id}:position`, `v:${v.id}:commentaire`); return; }
+      const c = s || (saisie.vehicules[v.id] = { armement: v.armement || '' });
+      if (!touches[`v:${v.id}:disponible`]) c.disponible = v.disponible === 'NON' ? 'NON' : 'OUI';
+      if (!touches[`v:${v.id}:position`]) c.position = v.position;
+      if (!touches[`v:${v.id}:commentaire`]) c.commentaire = v.commentaire;
+    });
+    donnees.bips.forEach((b) => {
+      const s = saisie.bips[b.id];
+      if (s && ancien && s.nom) toucher(`b:${b.id}`);
+      if (!touches[`b:${b.id}`]) saisie.bips[b.id] = { nom: b.nom, horaires: b.horaires };
+    });
+    garderBrouillon();
+  }
   const garderBrouillon = () => ecrireStockage(CLE_BROUILLON, { jour: aujourdhui(), saisie });
 
   async function charger() {
@@ -92,6 +117,7 @@ const Regulation = (() => {
       // la copie gardée sur l'appareil peut dater d'avant le dernier envoi.
       const brouillon = lireStockage(CLE_BROUILLON);
       if (premiere || !saisie || !(brouillon && brouillon.jour === aujourdhui())) initialiserSaisie();
+      if (brouillon && brouillon.jour === aujourdhui()) alignerBrouillon();
       // Fiche du jour déjà envoyée (par un collègue, depuis un autre appareil) : on passe directement à la check-list.
       if (exigee && faite() && zone && !zone.hidden && App.ouvrirVue) { exigee = false; App.ouvrirVue('checklist-ambulancier'); return; }
     } catch (e) {
@@ -128,6 +154,7 @@ const Regulation = (() => {
     if (valeur === 'NON' && positions.includes('HS')) s.position = 'HS';
     if (valeur === 'OUI' && s.position === 'HS') s.position = '';
     if (valeur === 'OUI') delete s.raison;
+    toucher(`v:${v.id}:disponible`, `v:${v.id}:position`);
     garderBrouillon();
     enregistrerDisponibilite(v.id, valeur);
     rendre();
@@ -144,7 +171,7 @@ const Regulation = (() => {
     if (v.type !== 'AUTRE') s.armement = armementActuel(v.id);
     const choixPosition = positions.length ? el('select', {
       classe: 'reg-position', 'aria-label': `Position de ${v.id}`,
-      surchange: (e) => { s.position = e.target.value; garderBrouillon(); rendre(); },
+      surchange: (e) => { s.position = e.target.value; toucher(`v:${v.id}:position`); garderBrouillon(); rendre(); },
     }, el('option', { valeur: '', texte: '— position —' }),
     [...new Set([...positions, s.position].filter(Boolean))].map((p) => el('option', { valeur: p, texte: p, selected: p === s.position }))) : null;
     return el('div', { classe: `reg-vehicule ${s.disponible === 'NON' ? 'indispo' : ''}` },
@@ -159,7 +186,7 @@ const Regulation = (() => {
       resumeContenu(v, s),
       el('input', {
         type: 'text', classe: 'reg-commentaire', placeholder: 'Commentaire', valeur: s.commentaire || '', maxlength: '200',
-        'aria-label': `Commentaire ${v.id}`, surinput: (e) => { s.commentaire = e.target.value; garderBrouillon(); },
+        'aria-label': `Commentaire ${v.id}`, surinput: (e) => { s.commentaire = e.target.value; toucher(`v:${v.id}:commentaire`); garderBrouillon(); },
       }));
   }
 
@@ -192,7 +219,7 @@ const Regulation = (() => {
           if (!raison) { msg.textContent = 'Choisissez une raison.'; msg.className = 'message erreur'; return; }
           s.raison = raison;
           // La raison part aussi dans le commentaire de la fiche (utile à la régulation), sans écraser un commentaire existant.
-          if (!String(s.commentaire || '').trim()) s.commentaire = [raison, detail].filter(Boolean).join(' : ').slice(0, 200);
+          if (!String(s.commentaire || '').trim()) { s.commentaire = [raison, detail].filter(Boolean).join(' : ').slice(0, 200); toucher(`v:${v.id}:commentaire`); }
           garderBrouillon();
           rendre();
           suite(v, nom, raison, detail);
@@ -269,21 +296,21 @@ const Regulation = (() => {
       // Liste déroulante des utilisateurs de l'appli (métier du bip) ; saisie libre si aucune liste (élève ambulancier).
       liste.length ? el('select', {
         classe: 'reg-nom', 'aria-label': `Nom ${b.affectation}`,
-        surchange: (e) => { s.nom = e.target.value; garderBrouillon(); },
+        surchange: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); },
       }, el('option', { valeur: '', texte: '— personne —' }),
       [...new Set([s.nom, ...liste].filter(Boolean))].map((n) => el('option', { valeur: n, texte: n, selected: n === s.nom })))
         : el('input', {
           type: 'text', classe: 'reg-nom', placeholder: 'Nom', valeur: s.nom || '', autocomplete: 'off',
-          'aria-label': `Nom ${b.affectation}`, surinput: (e) => { s.nom = e.target.value; garderBrouillon(); },
+          'aria-label': `Nom ${b.affectation}`, surinput: (e) => { s.nom = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); },
         }),
       // Horaires des ambulanciers et des IADE : fixés par le Sheet, non modifiables.
       /^(ade|iade)$/.test(b.categorie) ? el('span', { classe: 'reg-horaires reg-horaires-fixe', texte: b.horaires || '' }) : el('input', {
         type: 'text', classe: 'reg-horaires', placeholder: 'Horaires', valeur: s.horaires || '',
-        'aria-label': `Horaires ${b.affectation}`, surinput: (e) => { s.horaires = e.target.value; garderBrouillon(); },
+        'aria-label': `Horaires ${b.affectation}`, surinput: (e) => { s.horaires = e.target.value; toucher(`b:${b.id}`); garderBrouillon(); },
       }),
       el('button', {
         type: 'button', classe: 'reg-vider', 'aria-label': `Vider ${b.affectation}`, texte: '✕',
-        surclick: () => { s.nom = ''; if (!/^(ade|iade)$/.test(b.categorie)) s.horaires = ''; garderBrouillon(); rendre(); },
+        surclick: () => { s.nom = ''; if (!/^(ade|iade)$/.test(b.categorie)) s.horaires = ''; toucher(`b:${b.id}`); garderBrouillon(); rendre(); },
       }),
       b.note ? el('p', { classe: 'reg-note', texte: b.note }) : null);
   }
@@ -312,7 +339,7 @@ const Regulation = (() => {
       rendre();
       return;
     }
-    const bips = donnees.bips.map((b) => ({ id: b.id, affectation: b.affectation, ...saisie.bips[b.id] }));
+    const bips = donnees.bips.map((b) => ({ id: b.id, affectation: b.affectation, ...saisie.bips[b.id], modifie: !!(saisie.touches || {})[`b:${b.id}`] })); // modifie : le serveur ne remplace un nom du jour que si l'agent l'a changé
     const ok = App.mettreEnFile({ action: 'envoyerFicheRegulation', donnees: { vehicules, bips } });
     if (!ok) return;
     ecrireStockage(CLE_FAITE, aujourdhui());
@@ -327,6 +354,7 @@ const Regulation = (() => {
     donnees.bips.forEach((b) => { const x = saisie.bips[b.id] || {}; b.nom = x.nom || ''; if (!/^(ade|iade)$/.test(b.categorie)) b.horaires = x.horaires || ''; });
     ecrireStockage(CLE, donnees);
     localStorage.removeItem(CLE_BROUILLON);
+    saisie.touches = {};
     // L'envoi est asynchrone : tant que le serveur n'a pas répondu, on ne dit pas « envoyée » (voir surFile).
     envoiSuivi = !Simulation.actif();
     message = {

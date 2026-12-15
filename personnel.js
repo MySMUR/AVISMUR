@@ -44,7 +44,10 @@ const Personnel = (() => {
         : 'Hors ligne : aucune liste reçue aujourd\'hui sur cet appareil.' }));
     }
     if (rep && !liste.length) {
-      corps.append(el('p', { classe: 'consigne', texte: 'Personne n\'est encore inscrit : la fiche régulation du jour n\'a pas été remplie.' }));
+      const envoyee = rep.dernierEnvoi && rep.dernierEnvoi.date === aujourdhui();
+      corps.append(el('p', { classe: 'consigne', texte: envoyee
+        ? 'La fiche régulation du jour a été envoyée sans aucun nom : l\'équipe est à compléter dans Fiche régulation.'
+        : 'Personne n\'est encore inscrit : la fiche régulation du jour n\'a pas été remplie.' }));
     }
     // D'abord jour puis nuit, et dans chaque partie par métier.
     [['jour', '☀️ Jour'], ['nuit', '🌙 Nuit']].forEach(([periode, titrePeriode]) => {
