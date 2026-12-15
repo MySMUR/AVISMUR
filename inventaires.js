@@ -3470,7 +3470,7 @@ const Inventaires = (() => {
   /** Ligne d'un contrôle en check-list : champ adapté au type, rouge si hors plage. */
   /** Petite mention « facultatif » après le nom d'un article qui peut manquer sans anomalie. */
   const mentionFacultatif = (c, a) => (estFacultatif(a) && !facultatifIci(c, a)
-    ? el('small', { classe: 'inv-facultatif inv-requis-ici', title: `Obligatoire dans : ${texteFonctions(a)}`, texte: ` obligatoire : ${nomLieu(lieuRequis(c, a))}` })
+    ? el('small', { classe: 'inv-facultatif inv-requis-ici', title: `Obligatoire ici : ${nomLieu(lieuRequis(c, a))}`, texte: ' obligatoire ici' })
     : aFonctions(a) ? el('small', { classe: 'inv-facultatif', title: `Obligatoire seulement dans : ${texteFonctions(a)}`, texte: ' non exigé ici' })
     : estFacultatif(a) ? el('small', { classe: 'inv-facultatif', title: 'Facultatif : son absence ne rend pas l\'inventaire non conforme', texte: ' facultatif' }) : null);
   /** Commentaire d'un article (saisi en gestion), visible de tous sous l'article. */
@@ -3498,7 +3498,7 @@ const Inventaires = (() => {
     const li = el('li', { classe: `inv-article inv-controle inv-controle-${a.controle}`, 'data-article': a.id });
     const champ = idChamp();
     const attente = texteAttente(a);
-    const etiquette = el('label', { for: champ, classe: 'inv-nom' }, nomArticle(a), attente ? el('small', { classe: 'inv-attente', texte: ` (${attente})` }) : null, mentionFacultatif(c, a));
+    const etiquette = el('label', { for: champ, classe: 'inv-nom' }, nomArticle(a), attente ? el('small', { classe: 'inv-attente', texte: ` (${attente})` }) : null, ' ', mentionFacultatif(c, a));
     const brut = () => (b.valeurs[a.id] === undefined ? '' : String(b.valeurs[a.id]));
     const val = () => (a.controle === 'batterie' ? sansCharge(brut()) : brut());
     let chargeOn = a.controle === 'batterie' && enCharge(brut());
@@ -4482,7 +4482,7 @@ const Inventaires = (() => {
       const libre = sansCase(c, a);
       const coche = libre ? null : el('input', { type: 'checkbox', id: champCase, 'data-article': a.id, checked: Boolean(b.coches[a.id]), surchange: (e) => { b.coches[a.id] = e.target.checked; majMois(); modifie(); } });
       const li = el('li', { classe: 'inv-article', 'data-article': a.id });
-      const ligne = el('div', { classe: 'inv-ligne' }, coche, el(libre ? 'span' : 'label', { ...(libre ? {} : { for: champCase }), classe: 'inv-nom' }, nomArticle(a), mentionFacultatif(c, a)));
+      const ligne = el('div', { classe: 'inv-ligne' }, coche, el(libre ? 'span' : 'label', { ...(libre ? {} : { for: champCase }), classe: 'inv-nom' }, nomArticle(a), ' ', mentionFacultatif(c, a)));
       const ficheA = fiche(a);
       if (ficheA && ficheA.photo) {
         // Vignette de l'article : la toucher ouvre la photo en grand et les informations de la fiche.
