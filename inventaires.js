@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 39;
+  const VERSION_SERVEUR = 40;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -685,10 +685,19 @@ const Inventaires = (() => {
   const FONCTIONS_VEHICULE = {
     VL1: 'VL 1er départ primaire', VL2: 'VL 2e départ primaire', UMH1: 'UMH 1er départ primaire', UMHS: 'UMH départ secondaire', DZ: 'ambulance DZ',
   };
-  /** Fonctions où cet article facultatif est obligatoire (ex. Metalyse : DZ ; détecteur de CO : départs primaires). */
-  const fonctionsRequises = (a) => (estFacultatif(a) && Array.isArray(a.obligatoireSi) ? Object.keys(FONCTIONS_VEHICULE).filter((f) => a.obligatoireSi.includes(f)) : []);
+  /** Nom d'un lieu où un article peut être obligatoire : fonction de véhicule, ou contenant primaire précis ('' s'il n'existe plus). */
+  const nomLieu = (l) => {
+    if (FONCTIONS_VEHICULE[l]) return FONCTIONS_VEHICULE[l];
+    const p = structure.contenants[l];
+    return p && !p.supprime && p.categorie === 'primaire' ? p.nom : '';
+  };
+  /**
+   * Article obligatoire dans certains contenants primaires seulement (ex. Metalyse : DZ ; détecteur de CO : départs primaires).
+   * Enregistré : facultatif + obligatoireSi (fonctions de véhicule et / ou identifiants de contenants primaires).
+   */
+  const fonctionsRequises = (a) => (estFacultatif(a) && Array.isArray(a.obligatoireSi) ? [...a.obligatoireSi].filter(nomLieu).sort() : []);
   const aFonctions = (a) => fonctionsRequises(a).length > 0;
-  const texteFonctions = (a) => fonctionsRequises(a).map((f) => FONCTIONS_VEHICULE[f]).join(', ');
+  const texteFonctions = (a) => fonctionsRequises(a).map(nomLieu).join(', ');
   /**
    * Fonction actuelle du véhicule où se trouve ce contenant ('' si aucune). Suit l'état du parc (dernier reçu, gardé
    * hors ligne), jamais un véhicule précis : si la DZ passe de F23 à une autre UMH, la règle passe avec elle.
@@ -707,8 +716,16 @@ const Inventaires = (() => {
     if (base === 'UMH' || base === 'F00') return /secondaire/.test(position) ? 'UMHS' : /primaire/.test(position) && rang === '1' ? 'UMH1' : '';
     return '';
   }
-  /** Article facultatif en général, mais obligatoire dans le véhicule où se trouve ce contenant. */
-  const requisIci = (c, a) => aFonctions(a) && fonctionsRequises(a).includes(fonctionDuVehicule(c));
+  /** Ce qui rend l'article obligatoire dans le contenant primaire où se trouve ce contenant (fonction, ou le primaire lui-même), ou ''. */
+  function lieuRequis(c, a) {
+    if (!c || !aFonctions(a)) return '';
+    const lieux = fonctionsRequises(a);
+    const f = fonctionDuVehicule(c);
+    if (f && lieux.includes(f)) return f;
+    const p = primaireDe(c.id);
+    return p && lieux.includes(p.id) ? p.id : '';
+  }
+  const requisIci = (c, a) => Boolean(lieuRequis(c, a));
   /** Facultatif là où se trouve le contenant (à utiliser en vérification ; estFacultatif = le réglage de l'article). */
   const facultatifIci = (c, a) => estFacultatif(a) && !requisIci(c, a);
   /** Article à durée de vie en mois (détecteur de CO) : champ « mois restants » une fois l'article présent ; à 2 mois ou moins, consigne « Commander… » sur le mur. */
@@ -3453,7 +3470,8 @@ const Inventaires = (() => {
   /** Ligne d'un contrôle en check-list : champ adapté au type, rouge si hors plage. */
   /** Petite mention « facultatif » après le nom d'un article qui peut manquer sans anomalie. */
   const mentionFacultatif = (c, a) => (estFacultatif(a) && !facultatifIci(c, a)
-    ? el('small', { classe: 'inv-facultatif inv-requis-ici', title: `Facultatif en général, obligatoire dans : ${texteFonctions(a)}`, texte: ` obligatoire : ${FONCTIONS_VEHICULE[fonctionDuVehicule(c)]}` })
+    ? el('small', { classe: 'inv-facultatif inv-requis-ici', title: `Obligatoire dans : ${texteFonctions(a)}`, texte: ` obligatoire : ${nomLieu(lieuRequis(c, a))}` })
+    : aFonctions(a) ? el('small', { classe: 'inv-facultatif', title: `Obligatoire seulement dans : ${texteFonctions(a)}`, texte: ' non exigé ici' })
     : estFacultatif(a) ? el('small', { classe: 'inv-facultatif', title: 'Facultatif : son absence ne rend pas l\'inventaire non conforme', texte: ' facultatif' }) : null);
   /** Commentaire d'un article (saisi en gestion), visible de tous sous l'article. */
   const noteCommentaire = (a) => (a && a.commentaire ? el('p', { classe: 'inv-commentaire', texte: a.commentaire }) : null);
@@ -6717,28 +6735,40 @@ const Inventaires = (() => {
 
   /** Édition des articles d'un contenant (administrateurs). */
   /** Édition d'un contrôle : libellé et réglages selon le type. */
-  /** Case « Facultatif » de l'édition : décochée = article obligatoire pour un inventaire conforme. */
-  function caseFacultatif(c, a) {
-    const regles = el('details', { classe: 'inv-fonctions', hidden: !estFacultatif(a) });
-    const resume = el('summary', { title: 'Véhicules où cet article devient obligatoire, d\'après leur fonction du jour dans l\'état du parc' });
-    const majResume = () => { resume.textContent = aFonctions(a) ? `Obligatoire : ${texteFonctions(a)}` : 'Obligatoire dans…'; };
-    const casesF = Object.entries(FONCTIONS_VEHICULE).map(([f, nom]) => el('label', { classe: 'inv-case-facultatif' },
-      el('input', { type: 'checkbox', checked: fonctionsRequises(a).includes(f), 'data-fonction': f, surchange: () => {
-        const choix = [...regles.querySelectorAll('input:checked')].map((n) => n.dataset.fonction);
-        if (choix.length) a.obligatoireSi = choix; else delete a.obligatoireSi;
+  /**
+   * Présence exigée (édition) : obligatoire partout, facultatif partout, ou obligatoire dans certains contenants primaires,
+   * désignés par la fonction du jour du véhicule (état du parc) ou un par un. Aucun coché : l'article reste obligatoire partout.
+   */
+  function reglagePresence(c, a) {
+    const mode = () => (aFonctions(a) ? 'certains' : estFacultatif(a) ? 'facultatif' : 'partout');
+    const liste = el('details', { classe: 'inv-fonctions', hidden: mode() !== 'certains' });
+    const resume = el('summary');
+    const majResume = () => { resume.textContent = aFonctions(a) ? `Obligatoire dans : ${texteFonctions(a)}` : 'Cochez au moins un contenant (sinon : obligatoire partout)'; };
+    const casesDe = (lieux) => lieux.map(([id, nom]) => el('label', { classe: 'inv-case-facultatif' },
+      el('input', { type: 'checkbox', checked: fonctionsRequises(a).includes(id), 'data-lieu': id, surchange: () => {
+        const choix = [...liste.querySelectorAll('input:checked')].map((n) => n.dataset.lieu);
+        if (choix.length) { a.facultatif = true; a.obligatoireSi = choix; } else { delete a.facultatif; delete a.obligatoireSi; }
         majResume();
         marquer(c.id);
       } }), ` ${nom}`));
-    regles.append(resume, ...casesF);
+    liste.append(resume,
+      el('p', { classe: 'inv-fonctions-titre', texte: 'Selon la fonction du jour (état du parc)' }), ...casesDe(Object.entries(FONCTIONS_VEHICULE)),
+      el('p', { classe: 'inv-fonctions-titre', texte: 'Toujours dans ce contenant primaire' }), ...casesDe(primairesDestinataires().map((p) => [p.id, p.nom])));
     majResume();
-    return [el('label', { classe: 'inv-qte-libelle inv-case-facultatif', title: 'Facultatif : s\'il est absent, l\'inventaire reste conforme (ex. détecteur de CO sur certains sacs)' },
-      el('input', { type: 'checkbox', checked: estFacultatif(a), 'aria-label': `Facultatif (${nomArticle(a)}) : son absence ne rend pas l'inventaire non conforme`, surchange: (e) => {
-        if (e.target.checked) a.facultatif = true; else { delete a.facultatif; delete a.obligatoireSi; }
-        regles.hidden = !e.target.checked;
-        regles.querySelectorAll('input').forEach((n) => { n.checked = fonctionsRequises(a).includes(n.dataset.fonction); });
+    const choix = el('select', { classe: 'inv-presence', 'aria-label': `Présence exigée (${nomArticle(a)})`, title: 'Article dont l\'absence rend l\'inventaire non conforme : partout, jamais, ou dans certains contenants primaires seulement',
+      surchange: (e) => {
+        const m = e.target.value;
+        liste.hidden = m !== 'certains';
+        liste.open = m === 'certains';
+        delete a.obligatoireSi;
+        if (m === 'facultatif') a.facultatif = true; else delete a.facultatif;
+        liste.querySelectorAll('input').forEach((n) => { n.checked = false; });
         majResume();
         marquer(c.id);
-      } }), ' Facultatif'), regles];
+      } },
+    ...[['partout', 'Obligatoire partout'], ['certains', 'Obligatoire dans certains…'], ['facultatif', 'Facultatif']]
+      .map(([v, t]) => el('option', { value: v, selected: v === mode(), texte: t })));
+    return [choix, liste];
   }
   /** Case « Mois restants » (détecteur de CO) : l'article, quand il est présent, demande le nombre de mois restants ; ≤ 2 → consigne sur le mur. */
   function caseMois(c, a) {
@@ -6836,7 +6866,7 @@ const Inventaires = (() => {
         el('input', { 'aria-label': 'Libellé du contrôle', maxlength: '120', valeur: a.nom, classe: 'inv-nom-article', surchange: (e) => { const t = e.target.value.trim(); if (t) { a.nom = t; marquer(c.id); } else e.target.value = a.nom; } }),
         el('small', { texte: `Contrôle : ${CONTROLES[a.controle].nom}${texteAttente(a) ? ` (${texteAttente(a)})` : ''}` }),
         champCommentaire(c, a)),
-      el('div', { classe: 'cfg-ligne inv-edition-outils' }, ...reglages, ...caseFacultatif(c, a), ...outils));
+      el('div', { classe: 'cfg-ligne inv-edition-outils' }, ...reglages, ...reglagePresence(c, a), ...outils));
   }
   /** Gestion (pharmacie) : poser jusqu'à 2 repères de l'article sur la photo affichée, ou les retirer. */
   function outilsReperes(c, a) {
@@ -6899,7 +6929,7 @@ const Inventaires = (() => {
             if (e.target.value === 'min') a.quantiteMin = true; else delete a.quantiteMin;
             marquer(c.id);
           } }, el('option', { value: 'exact', selected: !estMinimum(a), texte: '=' }), el('option', { value: 'min', selected: estMinimum(a), texte: '≥' })),
-          qte), ...caseFacultatif(c, a), caseMois(c, a), outilsReperes(c, a)), retirer));
+          qte), ...reglagePresence(c, a), caseMois(c, a), outilsReperes(c, a)), retirer));
     });
 
     triable(liste, (cles) => {
@@ -7886,8 +7916,8 @@ const Inventaires = (() => {
             if (sa.quantite !== sb.quantite) d.push(`quantité ${sb.quantite || '—'} → ${sa.quantite || '—'}`);
             if (!egal(sa.quantiteMin, sb.quantiteMin)) d.push(sa.quantiteMin ? 'quantité devenue minimale' : 'quantité devenue exacte');
           }
-          if (!egal(sa.facultatif, sb.facultatif)) d.push(sa.facultatif ? 'devenu facultatif' : 'devenu obligatoire');
-          if (!egal(sa.obligatoireSi, sb.obligatoireSi)) d.push(sa.obligatoireSi ? `obligatoire dans : ${texteFonctions(a)}` : 'plus obligatoire selon le véhicule');
+          if (!egal(sa.facultatif, sb.facultatif) && !sa.obligatoireSi) d.push(sa.facultatif ? 'devenu facultatif' : 'devenu obligatoire');
+          if (!egal(sa.obligatoireSi, sb.obligatoireSi)) d.push(sa.obligatoireSi ? `obligatoire dans : ${texteFonctions(a)}` : 'plus limité à certains contenants primaires');
           if (!egal(sa.commentaire, sb.commentaire)) d.push(sa.commentaire ? `commentaire « ${sa.commentaire} »` : 'commentaire retiré');
           lignes.push(`Modifié : ${nomLocal(a)} (${d.join(', ') || 'détail modifié'})`);
         });
@@ -11048,7 +11078,7 @@ const Inventaires = (() => {
       return { texte: `${nom}${attente ? ` (${attente})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` };
     }
     // Quantité en début de ligne : « 3 × Seringue », « ≥ 2 × Compresses ».
-    return { texte: `${a.quantite ? `${estMinimum(a) ? '≥ ' : ''}${a.quantite} × ` : ''}${nomArticle(a)}${estFacultatif(a) ? (aFonctions(a) ? ` (facultatif, obligatoire dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
+    return { texte: `${a.quantite ? `${estMinimum(a) ? '≥ ' : ''}${a.quantite} × ` : ''}${nomArticle(a)}${estFacultatif(a) ? (aFonctions(a) ? ` (obligatoire seulement dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` };
   }
   /** Articles imprimés : ni repères « Photo » ni ligne nommée « Photo ». */
   const articlesListing = (x) => x.articles.filter((a) => !estReperePhoto(a) && !(a.separateur && /^\s*photos?\s*$/i.test(a.nom || '')) && !/^\s*photos?\s*$/i.test(nomArticle(a) || ''));
@@ -11140,7 +11170,7 @@ const Inventaires = (() => {
         el(niveau ? 'h2' : 'h1', { texte: `${x.nom}${x.scellable ? ' (scellable)' : ''}` }),
         aCocher(x).length ? el('ul', {}, ...x.articles.filter((a) => !estReperePhoto(a)).map((a) => (a.separateur ? el('li', { classe: 'imp-separation', texte: a.nom }) : el('li', {},
           el('span', { classe: 'imp-case', 'aria-hidden': 'true' }),
-          el('span', { classe: 'imp-nom', texte: estControle(a) ? `${nomArticle(a)}${texteAttente(a) ? ` (${texteAttente(a)})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` : `${nomArticle(a)}${a.quantite ? ` × ${estMinimum(a) ? '≥ ' : ''}${a.quantite}` : ''}${estFacultatif(a) ? (aFonctions(a) ? ` (facultatif, obligatoire dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` }),
+          el('span', { classe: 'imp-nom', texte: estControle(a) ? `${nomArticle(a)}${texteAttente(a) ? ` (${texteAttente(a)})` : ''} : ${a.controle === 'oui' ? 'Oui / Non' : '……………'}` : `${nomArticle(a)}${a.quantite ? ` × ${estMinimum(a) ? '≥ ' : ''}${a.quantite}` : ''}${estFacultatif(a) ? (aFonctions(a) ? ` (obligatoire seulement dans : ${texteFonctions(a)})` : ' (facultatif)') : ''}${a.commentaire ? ` — ${a.commentaire}` : ''}` }),
           suiviPeremption(a) ? el('span', { classe: 'imp-date', texte: `Pér. ${afficherDate(datePeremption(x.id, a.id)) || '……/………'}` }) : null)))) : null);
     });
     lancerImpression([
