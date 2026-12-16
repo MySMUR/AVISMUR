@@ -1386,6 +1386,34 @@ const Inventaires = (() => {
   }
 
   // ---------- Photos (IndexedDB) ----------
+  const nonGardees = new Set(); // photos prises ici que le navigateur a refusé d'enregistrer (stockage plein ou bloqué)
+  /*
+   * Photos prises sur cet appareil et déjà envoyées : identifiant local → identifiant du serveur. Partagé entre les
+   * fenêtres de l'appli : une autre fenêtre qui connaît encore l'identifiant local retrouve ainsi la photo envoyée.
+   */
+  const CLE_PHOTOS_ENVOYEES = 'avismur_inv_photos_envoyees';
+  const photoEnvoyee = (locale) => lireJson(CLE_PHOTOS_ENVOYEES, {})[locale] || '';
+  function noterPhotoEnvoyee(locale, distante) {
+    const lignes = Object.entries({ ...lireJson(CLE_PHOTOS_ENVOYEES, {}), [locale]: distante });
+    ecrireJson(CLE_PHOTOS_ENVOYEES, Object.fromEntries(lignes.slice(-500)));
+  }
+  /*
+   * Photos locales que cette fenêtre n'utilise pas : elles attendent peut-être leur envoi dans une autre fenêtre.
+   * On ne les efface qu'après 30 jours sans usage. Renvoie celles à effacer.
+   */
+  const CLE_PHOTOS_ORPHELINES = 'avismur_inv_photos_orphelines';
+  function photosOubliees(inutiles) {
+    const vues = lireJson(CLE_PHOTOS_ORPHELINES, {});
+    const suite = {};
+    inutiles.forEach((id) => { suite[id] = Number(vues[id]) || Date.now(); });
+    const finies = inutiles.filter((id) => Date.now() - suite[id] > 30 * 86400000);
+    finies.forEach((id) => { delete suite[id]; });
+    ecrireJson(CLE_PHOTOS_ORPHELINES, suite);
+    return finies;
+  }
+  const texteSansPhoto = (id) => (id.startsWith('local-')
+    ? 'Photo introuvable sur cet appareil : elle est à reprendre.'
+    : 'Photo pas encore disponible hors ligne : passez par la liste ci-dessous.');
   const Photos = (() => {
     const memoire = new Map();
     let base = null;
@@ -1394,9 +1422,13 @@ const Inventaires = (() => {
         base = new Promise((ok, ko) => {
           const r = indexedDB.open('avismur', 1);
           r.onupgradeneeded = () => r.result.createObjectStore('photos');
-          r.onsuccess = () => ok(r.result);
+          r.onsuccess = () => {
+            r.result.onclose = () => { base = null; }; // fermée par le navigateur : rouverte à la prochaine demande
+            ok(r.result);
+          };
           r.onerror = () => ko(r.error);
         });
+        base.catch(() => { base = null; }); // ouverture ratée : on réessaiera
       }
       return base;
     }
@@ -1422,10 +1454,16 @@ const Inventaires = (() => {
       },
       async ecrire(id, donnees) {
         memoire.set(id, donnees); // au pire, la photo reste disponible jusqu'à la fermeture de l'appli
-        try { await transaction('readwrite', (m) => m.put(donnees, id)); } catch (e) { /* stockage indisponible */ }
+        for (let essai = 0; essai < 2; essai += 1) {
+          try { await transaction('readwrite', (m) => m.put(donnees, id)); return true; } catch (e) { base = null; /* on rouvre le stockage et on réessaie une fois */ }
+        }
+        // Photo prise ici et pas encore envoyée : l'agent doit savoir qu'elle serait perdue à la fermeture.
+        if (id.startsWith('local-')) { nonGardees.add(id); etatSynchro(synchro.texte, synchro.classe); }
+        return false;
       },
       async supprimer(id) {
         memoire.delete(id);
+        nonGardees.delete(id);
         try { await transaction('readwrite', (m) => m.delete(id)); } catch (e) { /* stockage indisponible */ }
       },
       async cles() {
@@ -1439,7 +1477,8 @@ const Inventaires = (() => {
   async function obtenirPhoto(id) {
     if (!id) return '';
     const locale = await Photos.lire(id);
-    if (locale || id.startsWith('local-')) return locale;
+    if (locale) return locale;
+    if (id.startsWith('local-')) return photoEnvoyee(id) ? obtenirPhoto(photoEnvoyee(id)) : '';
     if (!telechargements.has(id)) {
       telechargements.set(id, (async () => {
         try {
@@ -1469,7 +1508,8 @@ const Inventaires = (() => {
   }
   function majLigneSynchro(ligne) {
     const attente = App.fileAttente().filter((e) => e.action === 'verifierInventaire').length;
-    const morceaux = [synchro.texte, attente ? `${pluriel(attente, 'vérification')} en attente d'envoi.` : '', synchro.photos].filter(Boolean);
+    const morceaux = [synchro.texte, attente ? `${pluriel(attente, 'vérification')} en attente d'envoi.` : '', synchro.photos,
+      nonGardees.size ? `⚠ ${pluriel(nonGardees.size, 'photo')} que ce navigateur n'a pas pu enregistrer (stockage plein ou bloqué) : ne fermez pas l'appli avant l'envoi.` : ''].filter(Boolean);
     ligne.textContent = morceaux.join(' ');
     // Barre de progression de l'envoi (le pourcentage est aussi écrit : la couleur ne porte pas seule l'information).
     const p = synchro.progres;
@@ -1483,7 +1523,7 @@ const Inventaires = (() => {
       barre.firstChild.style.width = `${pct}%`;
       ligne.append(barre);
     }
-    ligne.className = `message inv-synchro ${synchro.classe}`.trim();
+    ligne.className = `message inv-synchro ${nonGardees.size ? 'erreur' : synchro.classe}`.trim();
     ligne.hidden = !morceaux.length;
   }
   /** Fait avancer la barre d'une étape (texte facultatif). */
@@ -1502,7 +1542,10 @@ const Inventaires = (() => {
 
   class RefusServeur extends Error {}
 
-  /** Envoie les modifications de l'administrateur : d'abord les fiches de la base, puis les photos, puis les contenants. */
+  /**
+   * Envoie les modifications de l'administrateur : d'abord les fiches de la base, puis les photos, puis les contenants.
+   * Renvoie les noms des contenants restés sur l'appareil parce qu'une de leurs photos est introuvable.
+   */
   async function pousser() {
     // Étapes : photos des fiches, base des articles, photos des contenants, contenants, relecture du serveur.
     const photosFiches = Object.keys(modifs.fiches).filter((id) => structure.catalogue[id] && structure.catalogue[id].photo.startsWith('local-')).length;
@@ -1515,18 +1558,19 @@ const Inventaires = (() => {
       if (!f || !f.photo.startsWith('local-')) continue;
       const locale = f.photo;
       const donnees = await Photos.lire(locale);
-      let distante = '';
-      if (donnees) {
+      let distante = photoEnvoyee(locale);
+      if (!distante && donnees) {
         const repPhoto = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
         if (!repPhoto.ok) throw new RefusServeur(repPhoto.erreur || 'photo refusée');
         distante = repPhoto.id;
+        noterPhotoEnvoyee(locale, distante);
         await Photos.ecrire(distante, donnees);
       }
       f.photo = distante;
       modifs.fiches[id] += 1;
-      await Photos.supprimer(locale);
       sauverStructure();
       sauverModifs();
+      await Photos.supprimer(locale);
       progresser();
     }
     const fichesEnvoyees = { ...modifs.fiches };
@@ -1537,17 +1581,23 @@ const Inventaires = (() => {
       sauverModifs();
       progresser();
     }
+    const sansPhoto = new Set(); // contenants retenus : une de leurs photos est introuvable
     for (const id of Object.keys(modifs.ids)) {
       const c = structure.contenants[id];
       if (!c) continue;
       for (const locale of photosDe(c).filter((ph) => ph.startsWith('local-'))) {
         const donnees = await Photos.lire(locale);
-        // Photo en attente introuvable sur cet appareil (stockage vidé, prise sur un autre téléphone) : on ne l'efface jamais du contenant, on demande de la reprendre.
-        if (!donnees) throw new RefusServeur(`Une photo de « ${c.nom} » n'est plus sur cet appareil : reprenez-la (elle n'a pas été effacée du serveur).`);
-        const rep = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
-        if (!rep.ok) throw new RefusServeur(rep.erreur || 'photo refusée');
-        const distante = rep.id;
-        await Photos.ecrire(distante, donnees);
+        let distante = photoEnvoyee(locale);
+        if (!distante) {
+          // Introuvable sur cet appareil (stockage vidé ou plein) : seul ce contenant attend, le reste part.
+          // On n'envoie pas le contenant sans sa photo : celle du serveur serait effacée.
+          if (!donnees) { if (!c.supprime) sansPhoto.add(id); continue; }
+          const rep = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
+          if (!rep.ok) throw new RefusServeur(rep.erreur || 'photo refusée');
+          distante = rep.id;
+          noterPhotoEnvoyee(locale, distante);
+          await Photos.ecrire(distante, donnees);
+        }
         // Une copie d'inventaire peut partager la même photo en attente (photo principale ou vue).
         Object.values(structure.contenants).forEach((x) => {
           let change = false;
@@ -1562,16 +1612,30 @@ const Inventaires = (() => {
           }
           if (change) modifs.ids[x.id] = (modifs.ids[x.id] || 0) + 1;
         });
-        await Photos.supprimer(locale);
         sauverStructure();
         sauverModifs();
+        await Photos.supprimer(locale);
         progresser();
       }
     }
-    const envoyes = { ...modifs.ids };
+    // Un contenant retenu que le serveur ne connaît pas encore retient aussi ce qu'il renferme (pas de contenu sans parent).
+    const retenu = (id) => {
+      if (sansPhoto.has(id)) return true;
+      const vus = new Set([id]);
+      let c = structure.contenants[id];
+      while (c && c.parent && !vus.has(c.parent)) {
+        if (sansPhoto.has(c.parent) && !connusServeur.has(c.parent)) return true;
+        vus.add(c.parent);
+        c = structure.contenants[c.parent];
+      }
+      return false;
+    };
+    if (sansPhoto.size && !connusServeur) await tirer(); // première synchronisation : on apprend ce que le serveur connaît
+    if (!connusServeur) connusServeur = new Set();
+    const envoyes = Object.fromEntries(Object.entries(modifs.ids).filter(([id]) => !retenu(id)));
     const reglages = modifs.reglages;
     const rep = await App.appeler('enregistrerContenants', {
-      contenants: Object.keys(envoyes).map((id) => structure.contenants[id]).filter(Boolean),
+      contenants: Object.keys(envoyes).map((id) => structure.contenants[id]).filter(Boolean).map(sansPhotoLocale),
       reglages: reglages ? structure.reglages : undefined,
     });
     if (!rep.ok) throw new RefusServeur(rep.erreur || 'refus du serveur');
@@ -1580,7 +1644,15 @@ const Inventaires = (() => {
     if (reglages) modifs.reglages = false;
     sauverModifs();
     progresser('Relecture des inventaires…');
+    return [...sansPhoto].map((id) => structure.contenants[id]).filter(Boolean).map((c) => c.nom);
   }
+  /** Contenant supprimé dont une photo n'a jamais pu partir : envoyé sans elle (l'identifiant local ne dit rien au serveur). */
+  function sansPhotoLocale(c) {
+    if (!c.supprime) return c;
+    const propre = (ph) => (ph && ph.startsWith('local-') ? '' : ph);
+    return { ...c, photo: propre(c.photo), vignette: propre(c.vignette), vues: c.vues.map((v) => ({ ...v, photo: propre(v.photo) })) };
+  }
+  let connusServeur = null; // identifiants des contenants connus du serveur (dernière relecture)
 
   /** Relit les inventaires et leur état sur le serveur. */
   /** JSON aux clés triées : deux objets de même contenu donnent le même texte, quel que soit l'ordre des champs. */
@@ -1609,6 +1681,7 @@ const Inventaires = (() => {
       ecrireJson(CLE_LIENS_APPAREILS, liens);
     }
     supprimesServeur = (Array.isArray(rep.supprimes) ? rep.supprimes : []).filter((c) => c && ID.test(c.id));
+    connusServeur = new Set([...rep.contenants, ...supprimesServeur].filter(Boolean).map((c) => c.id));
     const contenants = {};
     rep.contenants.forEach((c) => {
       if (!c || !ID.test(c.id)) return;
@@ -1681,7 +1754,9 @@ const Inventaires = (() => {
     }
     synchro.photos = recues < manquantes.length ? `${pluriel(manquantes.length - recues, 'photo')} pas encore disponible(s) hors ligne.` : '';
     etatSynchro(synchro.texte, synchro.classe);
-    for (const id of presentes) if (!utiles.has(id)) await Photos.supprimer(id);
+    const inutiles = [...presentes].filter((id) => !utiles.has(id));
+    const locales = photosOubliees(inutiles.filter((id) => id.startsWith('local-')));
+    for (const id of [...inutiles.filter((x) => !x.startsWith('local-')), ...locales]) await Photos.supprimer(id);
   }
 
   let dejaRecu = false; // première réception faite : la page est toujours redessinée à ce moment-là
@@ -1697,17 +1772,19 @@ const Inventaires = (() => {
     let recu = false;
     try {
       const aEnvoyer = enAttente();
-      if (aEnvoyer && estAdmin()) await pousser();
+      const retenus = aEnvoyer && estAdmin() ? await pousser() : [];
       await tirer();
       progresser();
       recu = true;
-      etatSynchro(aEnvoyer ? 'Modifications enregistrées.' : '', 'succes');
+      if (retenus.length) {
+        etatSynchro(`Photo introuvable sur cet appareil : ${retenus.map((n) => `« ${n} »`).join(', ')}. Sur cet appareil, ouvrez ${retenus.length > 1 ? 'ces contenants' : 'ce contenant'} en gestion et reprenez la photo (ou retirez-la) pour que ${retenus.length > 1 ? 'leurs' : 'ses'} modifications soient envoyées. Les autres sont enregistrées.`, 'erreur');
+      } else etatSynchro(aEnvoyer ? 'Modifications enregistrées.' : '', 'succes');
     } catch (e) {
       const attente = enAttente();
       if (e instanceof RefusServeur) {
         etatSynchro(synchro.serveurInconnu
           ? (estAdmin() ? `Le serveur ne connaît pas encore les inventaires : ajouter Inventaires.gs dans Apps Script puis redéployer (README du backend).${attente ? ' Vos modifications restent sur cet appareil.' : ''}` : 'Les inventaires ne sont pas encore disponibles.')
-          : `Refusé par le serveur : ${e.message}.${attente ? ' Vos modifications restent sur cet appareil.' : ''}`, 'erreur');
+          : `Refusé par le serveur : ${e.message.replace(/\.$/, '')}.${attente ? ' Vos modifications restent sur cet appareil.' : ''}`, 'erreur');
       } else {
         etatSynchro(attente ? 'Hors ligne : vos modifications sont gardées sur cet appareil et seront envoyées au retour du réseau.' : '');
       }
@@ -2916,7 +2993,7 @@ const Inventaires = (() => {
     };
     const demarrer = async () => {
       const donnees = Photos.enMemoire(vc.photo) || await obtenirPhoto(vc.photo);
-      if (!donnees) { echec('Photo pas encore disponible hors ligne : passez par la liste ci-dessous.'); return; }
+      if (!donnees) { echec(texteSansPhoto(vc.photo)); return; }
       const image = new Image();
       await new Promise((ok, ko) => { image.onload = ok; image.onerror = ko; image.src = donnees; });
       try { await chargerPannellum(); } catch (e) { echec('Afficheur de la vue immersive indisponible : réessayez avec le réseau.'); return; }
@@ -3092,7 +3169,7 @@ const Inventaires = (() => {
       const cadre = el('div', { classe: `inv-photo${placement ? ' placement' : ''}${aPlat ? ' inv-photo-plat' : ''}` }, scene, attente);
       const montrer = (donnees) => {
         if (donnees) { img.src = donnees; attente.remove(); } else {
-          attente.textContent = 'Photo pas encore disponible hors ligne : passez par la liste ci-dessous.';
+          attente.textContent = texteSansPhoto(vc.photo);
           cadre.classList.add('sans-image');
           photosIndisponibles.add(vc.photo);
           if (zone) zone.querySelectorAll('.inv-liste-secours').forEach((x) => { x.hidden = false; });
@@ -3162,7 +3239,6 @@ const Inventaires = (() => {
           if (!res) return;
           const id = `local-${nouvelId()}`;
           await Photos.ecrire(id, res.donnees);
-          if (vc.photo.startsWith('local-')) await Photos.supprimer(vc.photo);
           const champs = { photo: id };
           let perdus = 0;
           if (reporterPoints) {
@@ -3187,7 +3263,6 @@ const Inventaires = (() => {
           const res = await reduirePanorama(fichier);
           const id = `local-${nouvelId()}`;
           await Photos.ecrire(id, res.donnees);
-          if (vc.photo.startsWith('local-')) await Photos.supprimer(vc.photo);
           const champs = { photo: id };
           // Photo sphérique (proportions 2:1) : tour complet. Sinon on garde l'angle déjà réglé.
           if (Math.abs(res.largeur / res.hauteur - 2) < 0.05) champs.immersif = 360;
@@ -9849,7 +9924,6 @@ const Inventaires = (() => {
     const montrer = (d) => { if (d) apercu.append(el('img', { src: d, alt: '' })); };
     if (c.vignette) { if (Photos.enMemoire(c.vignette)) montrer(Photos.enMemoire(c.vignette)); else obtenirPhoto(c.vignette).then(montrer); }
     const remplacer = async (id) => {
-      if (c.vignette && c.vignette.startsWith('local-')) await Photos.supprimer(c.vignette);
       c.vignette = id;
       marquer(c.id);
       rendre({ garderPosition: true });
