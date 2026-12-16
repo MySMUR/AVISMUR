@@ -1,7 +1,7 @@
 // À incrémenter à chaque mise à jour, avec les ?v= de index.html.
-const CACHE = 'avismur-v502';
+const CACHE = 'avismur-v503';
 const FICHIERS = [
-  './', 'index.html', 'focus-garde.js?v=1', 'style.css?v=190', 'app.js?v=91', 'simulation.js?v=7', 'regulation.js?v=18', 'desarmement.js?v=8', 'personnel.js?v=5', 'config.js?v=6', 'checklists.js?v=18', 'ambulancier.js?v=34', 'actions.js?v=17', 'config-admin.js?v=9', 'utilisateurs.js?v=13', 'audience.js?v=2', 'parc.js?v=16', 'compteur.js?v=5', 'traceurs.js?v=1', 'inventaires.js?v=159', 'lib/zxing.min.js?v=1', 'infos.js?v=18', 'materiel.js?v=47', 'profil.js?v=7', 'annuaire.js?v=6', 'fluides.js?v=2', 'sterilisation.js?v=3', 'stupefiants.js?v=5', 'meteo.js?v=1', 'synchro.js?v=1', 'lib/qrcode.js?v=1', 'lib/barcode-polyfill.js?v=1', 'lib/jsQR.js?v=1', 'recadrage.js?v=4', 'detourage.js?v=3', 'camera.js?v=1', 'scannette.js?v=2', 'cible-nfc.js?v=2', 'lib/jszip.min.js?v=1', 'lib/listing-word.js?v=2', 'lib/pannellum.js?v=1', 'lib/pannellum.css?v=1', 
+  './', 'index.html', 'focus-garde.js?v=1', 'style.css?v=191', 'app.js?v=92', 'simulation.js?v=7', 'regulation.js?v=18', 'desarmement.js?v=8', 'personnel.js?v=5', 'config.js?v=6', 'checklists.js?v=18', 'ambulancier.js?v=34', 'actions.js?v=17', 'config-admin.js?v=9', 'utilisateurs.js?v=13', 'audience.js?v=2', 'parc.js?v=16', 'compteur.js?v=5', 'traceurs.js?v=1', 'inventaires.js?v=159', 'lib/zxing.min.js?v=1', 'infos.js?v=19', 'materiel.js?v=47', 'profil.js?v=7', 'annuaire.js?v=7', 'messages.js?v=1', 'fluides.js?v=2', 'sterilisation.js?v=3', 'stupefiants.js?v=5', 'meteo.js?v=1', 'synchro.js?v=1', 'lib/qrcode.js?v=1', 'lib/barcode-polyfill.js?v=1', 'lib/jsQR.js?v=1', 'recadrage.js?v=4', 'detourage.js?v=3', 'camera.js?v=1', 'scannette.js?v=2', 'cible-nfc.js?v=2', 'lib/jszip.min.js?v=1', 'lib/listing-word.js?v=2', 'lib/pannellum.js?v=1', 'lib/pannellum.css?v=1', 
   'manifest.webmanifest',
   'img/logo-smur.png', 'img/logo-cha.png', 'img/logo-cha-complet.png', 'img/badge-96.png', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png',
   'img/vues/jumpy_gauche.svg', 'img/vues/jumpy_droite.svg', 'img/vues/jumpy_avant.svg', 'img/vues/jumpy_arriere.svg',
@@ -46,7 +46,8 @@ self.addEventListener('fetch', (e) => {
 });
 
 // ---------- Notifications push (mur d'informations, voir infos.js et Push.gs du backend) ----------
-// Le serveur envoie un message chiffré : { titre, corps, tag, url, urgent }.
+// Le serveur envoie un message chiffré : { titre, corps, tag, url, urgent, message: { id, jeton } }.
+// message : envoyé par un agent (messages.js) ; boutons « Bien reçu » et « Répondre » (Android, ordinateur ; pas sur iPhone).
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { corps: e.data ? e.data.text() : '' }; }
@@ -58,8 +59,9 @@ self.addEventListener('push', (e) => {
     renotify: Boolean(d.tag),
     requireInteraction: Boolean(d.urgent), // une alerte urgente reste affichée jusqu'à ce qu'on la touche
     vibrate: d.urgent ? [300, 100, 300, 100, 600] : [150],
-    data: { url: d.url || './' },
+    data: { url: d.url || './', message: d.message || null },
   };
+  if (d.message) options.actions = [{ action: 'recu', title: '✓ Bien reçu' }, { action: 'repondre', title: 'Répondre' }];
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((liste) => {
     // Appli ouverte : le mur se met à jour tout seul.
     liste.forEach((c) => c.postMessage({ type: 'push-recu' }));
@@ -96,16 +98,38 @@ self.addEventListener('notificationclose', (e) => {
   e.waitUntil(lirePastille().then((n) => ecrirePastille(n - 1)));
 });
 
+/** « Bien reçu » sur la notification : accusé envoyé sans ouvrir l'appli (jeton propre au message). Rejette si l'envoi échoue. */
+async function accuserReception(message) {
+  const config = await fetch('config.js', { cache: 'no-cache' }).catch(() => caches.match('config.js', { ignoreSearch: true }));
+  const api = (await config.text()).match(/API_URL:\s*'([^']+)'/)[1];
+  const r = await fetch(api, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'accuserMessageJeton', id: message.id, jetonMessage: message.jeton }),
+  });
+  if (!(await r.json()).ok) throw new Error('refusé');
+  await ecrirePastille(await lirePastille() - 1);
+  (await self.clients.matchAll({ type: 'window' })).forEach((c) => c.postMessage({ type: 'push-recu' }));
+}
+
 // Toucher la notification : ouvre l'appli (ou la ramène au premier plan) sur l'information concernée.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((liste) => {
+  const donnees = e.notification.data || {};
+  if (e.action === 'recu' && donnees.message) {
+    // Échec (hors ligne) : l'appli s'ouvre et garde l'accusé dans sa file d'attente.
+    e.waitUntil(accuserReception(donnees.message).catch(() => ouvrirAppli(`./#message=${donnees.message.id}&recu`)));
+    return;
+  }
+  e.waitUntil(ouvrirAppli(donnees.url));
+});
+function ouvrirAppli(lien) {
+  const url = new URL(lien || './', self.registration.scope).href;
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((liste) => {
     const ouverte = liste.find((c) => c.url.startsWith(self.registration.scope));
     if (ouverte) {
       ouverte.postMessage({ type: 'ouvrir-info', url });
       return ouverte.focus();
     }
     return self.clients.openWindow(url);
-  }));
-});
+  });
+}

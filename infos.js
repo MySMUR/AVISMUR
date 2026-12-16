@@ -321,6 +321,9 @@ const Infos = (() => {
       const liste = notifications();
       const lues = liste.filter((i) => vues.has(i.id));
       corps.innerHTML = '';
+      const messages = Messages.bloc(fermerFenetre); // messages entre agents (messages.js)
+      if (messages) corps.append(messages);
+      if (!liste.length && messages) return;
       if (!liste.length) { corps.append(el('p', { classe: 'consigne', texte: 'Aucune notification.' })); return; }
       const nonLuesListe = liste.filter((i) => !vues.has(i.id));
       corps.append(el('div', { classe: 'notifs-outils' },
@@ -345,6 +348,9 @@ const Infos = (() => {
     }
     remplir();
     ouvrirFenetre('Notifications', idTitre, corps);
+    const suivre = () => { if (corps.isConnected) remplir(); else document.removeEventListener('messages-maj', suivre); };
+    document.addEventListener('messages-maj', suivre);
+    Messages.actualiser();
   }
 
   const estVisible = () => zone && !zone.hidden;

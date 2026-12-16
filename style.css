@@ -2102,6 +2102,14 @@ body.connecte .feuille:has(#zone-inventaires:not([hidden]) .inv-tb) { max-width:
   body.connecte .inv-scan-icone { display: none; }
   body.connecte .inv-barre-bas { bottom: calc(4rem + env(safe-area-inset-bottom)); padding-bottom: 0.55rem; }
 }
+/* Messages entre agents (messages.js) */
+.msg-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.msg-form > * { margin: 0; }
+.msg-texte { padding: 0.7rem 0.9rem; background: var(--ciel); border-radius: 10px; white-space: pre-line; overflow-wrap: anywhere; }
+.msg-etat { font-weight: 700; }
+.msg-bloc { margin-bottom: 1rem; }
+.msg-bloc h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.notif-ouvrir .msg-extrait { color: var(--encre); overflow-wrap: anywhere; }
 /* Fenêtre de la clochette (infos.js) */
 .notifs-outils { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
 .notifs-outils button { width: auto; padding-inline: 0.9rem; }

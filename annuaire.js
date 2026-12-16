@@ -78,60 +78,6 @@ const Annuaire = (() => {
         || (chiffres.length >= 3 && telFr(a.telephone).replace(/\D/g, '').includes(chiffres))));
   }
 
-  /** Entre 22 h et 8 h (heure de Paris) : jour où la notification sera distribuée, en toutes lettres ; sinon ''. Même règle que Silence.gs. */
-  function jourDistribution(d = new Date()) {
-    const h = Number(d.toLocaleTimeString('en-GB', { hour: '2-digit', timeZone: 'Europe/Paris' }).slice(0, 2));
-    if (h >= 8 && h < 22) return '';
-    return (h >= 22 ? new Date(d.getTime() + 10 * 3600 * 1000) : d)
-      .toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
-  }
-
-  const LONGUEUR_MESSAGE = 300; // même limite que dans Annuaire.gs
-
-  /** Icône cloche : message libre envoyé en notification (vide = notification test), avec avertissement la nuit. */
-  function ouvrirNotification(a) {
-    const titre = `Notifier ${a.nom}`;
-    const jour = jourDistribution();
-    const d = el('dialog', { classe: 'mat-dialogue', 'aria-label': titre });
-    const statut = el('p', { classe: 'message', role: 'status' });
-    const champ = el('textarea', { id: 'ann-message', rows: '4', maxlength: String(LONGUEUR_MESSAGE), placeholder: 'Votre message', 'aria-describedby': 'ann-message-aide' });
-    const bouton = el('button', { type: 'submit', classe: 'cfg-bouton' });
-    const libeller = () => { bouton.textContent = champ.value.trim() ? 'Envoyer' : 'Envoyer une notification test'; };
-    champ.addEventListener('input', libeller);
-    libeller();
-    const envoyer = async () => {
-      bouton.disabled = true;
-      champ.readOnly = true;
-      statut.className = 'message';
-      statut.textContent = 'Envoi…';
-      let ok = false;
-      try {
-        const rep = await App.appeler('messageAgent', { cle: a.cle, texte: champ.value.trim() });
-        ok = rep.ok;
-        statut.textContent = rep.ok ? `✓ ${rep.message || 'Notification envoyée.'}`
-          : (/Action inconnue/.test(rep.erreur || '') ? 'Le serveur n\'est pas encore à jour (Annuaire.gs et Code.gs).' : (rep.erreur || 'Refusé par le serveur.'));
-      } catch (err) { statut.textContent = err.serveur ? err.message : 'Pas de réseau : rien n\'a été envoyé. Réessayez une fois connecté.'; }
-      statut.classList.toggle('erreur', !ok);
-      if (ok) champ.value = ''; // en cas d'échec, le texte reste pour réessayer
-      champ.readOnly = false;
-      bouton.disabled = false;
-      libeller();
-    };
-    d.append(
-      el('div', { classe: 'mat-dialogue-entete' }, el('h2', { texte: titre }),
-        el('button', { type: 'button', classe: 'tiroir-fermer', 'aria-label': 'Fermer', texte: '✕', surclick: () => d.close() })),
-      el('form', { classe: 'mat-dialogue-corps', sursubmit: (e) => { e.preventDefault(); envoyer(); } },
-        jour ? el('p', { classe: 'ann-nuit' }, el('strong', { texte: '⚠ Pas de notification entre 22 h et 8 h. ' }),
-          `La notification sera distribuée à partir de 8 h le ${jour}. En cas d'urgence, appelez directement.`) : null,
-        el('label', { for: 'ann-message', texte: 'Message' }),
-        champ,
-        el('p', { classe: 'pro-aide', id: 'ann-message-aide', texte: `${LONGUEUR_MESSAGE} caractères au maximum. Aucune donnée de patient. Laissé vide : notification test.` }),
-        bouton, statut));
-    d.addEventListener('close', () => d.remove());
-    document.body.append(d);
-    d.showModal();
-  }
-
   function fiche(a) {
     const bouton = (attrs, svg, libelle) => el('a', { classe: 'ann-icone', 'aria-label': libelle, title: libelle, ...attrs }, icone(svg));
     const intl = a.telephone ? a.telephone.replace(/\D/g, '') : '';
@@ -144,7 +90,7 @@ const Annuaire = (() => {
     }
     if (a.notif && !a.moi) {
       boutons.push(el('button', { type: 'button', classe: 'ann-icone ann-notif', 'aria-label': `Envoyer une notification à ${a.nom}`, title: 'Envoyer une notification',
-        surclick: () => ouvrirNotification(a) }, icone(ICONE_NOTIF)));
+        surclick: () => Messages.ecrire(a) }, icone(ICONE_NOTIF)));
     }
     const actions = el('div', { classe: 'ann-actions' },
       a.telephone ? el('span', { classe: 'ann-numero', texte: telFr(a.telephone) }) : el('span', { classe: 'ann-non-partage', texte: 'Numéro non partagé' }),

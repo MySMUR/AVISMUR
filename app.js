@@ -240,7 +240,7 @@ function afficherApplication(infos) {
   // Arrivée par un QR code ou une puce NFC (« …/#inv=<id> ») : on ouvre directement l'inventaire.
   // Arrivée par une notification (« …/#info=<id> ») : le mur, sur l'information concernée.
   // Sinon : la page d'accueil, le mur d'informations.
-  if (/^#(info=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
+  if (/^#(info=|message=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
   else if (/^#mat=/.test(location.hash)) ouvrirAppareilDuLien(location.hash);
   else if (/^#pret=/.test(location.hash)) ouvrirPretDuLien(location.hash);
   else {
@@ -250,6 +250,7 @@ function afficherApplication(infos) {
     if (reprise && reprise.scroll) [300, 1500].forEach((d) => setTimeout(() => { if (window.scrollY < 5) window.scrollTo(0, reprise.scroll); }, d));
   }
   Infos.demarrer();
+  Messages.actualiser();
   if (accesInventaires()) Materiel.actualiser(); // appareils reconnus au scan dans les inventaires, même hors ligne ensuite
   envoyerFileAttente();
   chargerConfig();
@@ -412,6 +413,7 @@ async function envoyerFileAttente() {
   let infosEnvoyees = false;
   let materielEnvoye = false;
   let ficheEnvoyee = false;
+  let messagesEnvoyes = false;
   let erreurServeur = '';
   let avertissement = '';
   const refusees = new Map();
@@ -429,6 +431,7 @@ async function envoyerFileAttente() {
           if (suivante.action === 'avancerSuiviBiomed') { materielEnvoye = true; infosEnvoyees = true; } // touche le mur et le suivi du matériel
           else if (Materiel.actions.includes(suivante.action)) materielEnvoye = true;
           else if (suivante.action === 'envoyerFicheRegulation') ficheEnvoyee = true;
+          else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage') messagesEnvoyes = true;
           else infosEnvoyees = true;
         } else if (suivante.action === 'deplacerContenant') {
           rep = await appeler('deplacerContenant', {
@@ -493,6 +496,7 @@ async function envoyerFileAttente() {
     envoiEnCours = false;
     fin();
   }
+  if (messagesEnvoyes) Messages.actualiser();
   if (envoyees) chargerReleves();
   bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
   if (messagesArmement.length) {
@@ -647,6 +651,7 @@ $('deconnexion').addEventListener('click', async () => {
   Stupefiants.oublier(); // saisie en cours et signature de l'agent
   afficherPhotoMenu('');
   Annuaire.oublier();
+  Messages.oublier();
   session.effacer();
   appareil.effacer();
   afficher('ecran-connexion');
@@ -1023,6 +1028,13 @@ function ouvrirInfoDuLien(lien) {
     ouvrirVue('stupefiants');
     return;
   }
+  const msg = String(lien).match(/#message=(M[0-9a-f]+)(&recu)?/); // message d'un agent (messages.js)
+  if (msg) {
+    history.replaceState(null, '', location.pathname + location.search);
+    ouvrirVue('accueil');
+    Messages.ouvrir(msg[1], Boolean(msg[2]));
+    return;
+  }
   const m = String(lien).match(/#info=([A-Za-z0-9-]+)/);
   cibleInfo = m ? m[1] : '';
   history.replaceState(null, '', location.pathname + location.search);
@@ -1059,7 +1071,7 @@ Inventaires.initialiser({
 // (le bouton Retour du téléphone remonte ainsi d'un niveau).
 window.addEventListener('hashchange', () => {
   if ($('ecran-checklist').hidden) return;
-  if (/^#(info=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
+  if (/^#(info=|message=|stupefiants)/.test(location.hash)) ouvrirInfoDuLien(location.hash);
   else if (/^#mat=/.test(location.hash)) ouvrirAppareilDuLien(location.hash);
   else if (/^#pret=/.test(location.hash)) ouvrirPretDuLien(location.hash);
   else if (/^#inv\b/.test(location.hash)) ouvrirVue(vueDuLien());
@@ -1096,6 +1108,13 @@ Stupefiants.initialiser({ appeler, mettreEnFile, agent: () => (session.lire() ||
 ConfigAdmin.initialiser({ appeler, surEnregistrement: majConfig });
 Utilisateurs.initialiser({ appeler, aDroit, estPrincipal: () => roleCourant === 'admin' });
 Audience.demarrer({ appeler, identifiant: () => (session.lire() || {}).identifiant || '', simulation: () => Simulation.actif() });
+Messages.initialiser({
+  appeler,
+  mettreEnFile,
+  identifiantUnique,
+  fileAttente: () => fileAttente.lire(),
+  identifiant: () => (session.lire() || appareil.lire() || {}).identifiant || '',
+});
 Annuaire.initialiser({
   appeler,
   ouvrirVue,
@@ -1144,7 +1163,7 @@ if ('serviceWorker' in navigator) {
   // Messages du service worker : notification reçue (le mur se met à jour) ou touchée (ouvrir l'information).
   navigator.serviceWorker.addEventListener('message', (e) => {
     if ($('ecran-checklist').hidden || !e.data) return;
-    if (e.data.type === 'push-recu') Infos.surEnvoi();
+    if (e.data.type === 'push-recu') { Infos.surEnvoi(); Messages.actualiser(); }
     if (e.data.type === 'ouvrir-info') ouvrirInfoDuLien(new URL(e.data.url).hash);
   });
 }
@@ -1271,13 +1290,16 @@ function allerAccueil() {
 }
 $('barre-accueil').addEventListener('click', allerAccueil);
 $('barre-notifications').addEventListener('click', () => Infos.ouvrirNotifications());
-document.addEventListener('infos-compteur', (e) => {
-  const n = Number(e.detail) || 0;
+let infosNonLues = 0;
+function majClochette() {
+  const n = infosNonLues + Messages.nonLus(); // informations du mur + messages à confirmer
   const pastille = document.querySelector('#barre-notifications .barre-compteur');
   pastille.hidden = n === 0;
   pastille.textContent = n > 99 ? '99+' : String(n);
   $('barre-notifications').setAttribute('aria-label', n ? `Notifications : ${n} non lue${n > 1 ? 's' : ''}` : 'Notifications');
-});
+}
+document.addEventListener('infos-compteur', (e) => { infosNonLues = Number(e.detail) || 0; majClochette(); });
+document.addEventListener('messages-maj', majClochette);
 // Relire le mur régulièrement (et au retour au premier plan) pour tenir la clochette à jour.
 setInterval(() => { if (document.body.classList.contains('connecte') && navigator.onLine) Infos.actualiserCompteur(); }, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => {
@@ -1322,6 +1344,7 @@ Synchro.demarrer({
     sterilisation: { zones: ['zone-sterilisation'], seulementAffiche: true, rafraichir: () => Sterilisation.actualiser() },
     stupefiants: { zones: ['zone-stupefiants'], seulementAffiche: true, rafraichir: () => Stupefiants.actualiser() },
     utilisateurs: { zones: ['zone-utilisateurs'], seulementAffiche: true, rafraichir: () => Utilisateurs.actualiser() },
+    messages: { zones: [], gereSaisie: true, rafraichir: () => Messages.actualiser() },
     annuaire: { zones: ['zone-annuaire'], seulementAffiche: true, rafraichir: () => Annuaire.actualiser() },
   },
 });
