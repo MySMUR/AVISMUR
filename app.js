@@ -1266,14 +1266,20 @@ function aiguillerCodeLu(code) {
   });
 }
 function lireQrRapide() {
-  if (document.body.classList.contains('vue-inv-checklist')) { Inventaires.scanRapide('qr'); return; }
+  if (document.body.classList.contains('vue-inv-checklist')) { Inventaires.scanRapide('qr', reconnaitreCodeLu); return; }
   if (!Materiel.scanDisponible()) { avisRapide('Lecture de QR code non disponible sur ce navigateur (Chrome sur Android conseillé).'); return; }
   Materiel.scanner(aiguillerCodeLu);
 }
-/** Code lu par la puce NFC (barre rapide) : lien d'appareil, de prêt ou d'info, ou n° biomed / de série connu. Renvoie la suite à exécuter, sinon null. */
+/**
+ * Code lu par la barre rapide (puce NFC, ou QR code pendant un inventaire) : lien d'appareil, de prêt ou d'info,
+ * ou n° biomed / de série connu. Renvoie la suite à exécuter, sinon null.
+ */
+const codesRecherches = new Set(); // codes inconnus pour lesquels la liste des appareils a déjà été relue
 function reconnaitreCodeLu(texte) {
-  const t = String(texte || '');
+  const t = String(texte || '').trim();
   if (/#(mat|pret|info)=[^\s#]+/.test(t) || Materiel.identifier(t)) return () => aiguillerCodeLu(t);
+  // Liste absente ou périmée sur ce téléphone : relue une fois ; la caméra reste ouverte et reconnaît le code ensuite.
+  if (t && !codesRecherches.has(t)) { codesRecherches.add(t); Materiel.recharger(); }
   return null;
 }
 document.querySelectorAll('#barre-scan [data-scan]').forEach((b) => b.addEventListener('click', () => {

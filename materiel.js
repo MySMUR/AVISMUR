@@ -370,10 +370,15 @@ const Materiel = (() => {
           interventions.push({
             id: `${e.id}-0`, materiel: d.materiel, date: aujourdhui(), type: envoi ? 'Envoi en maintenance' : 'Remise en service',
             description: [envoi ? 'Envoyé au service biomédical.' : 'Récupéré du service biomédical.',
+              !envoi && d.prochaine ? `Maintenance périodique faite, prochaine échéance le ${dateFr(d.prochaine)}.` : '',
               !envoi && d.observation ? `Observation : ${d.observation}` : '', change ? `Statut : ${f.statut} → ${nouveau}` : ''].filter(Boolean).join('\n'),
+            prochaineRevision: (!envoi && d.prochaine) || '',
             intervenant: 'Service biomédical', saisiPar: e.agent || '', attente: true, idFile: e.id,
           });
           if (change) f.statut = nouveau;
+          if (!envoi && d.prochaine) {
+            f.plans = resoudre(f, modeles).plans.map((p) => (p.id === d.plan ? { ...p, prochaine: d.prochaine } : { ...p }));
+          }
           attente.add(f.id);
         }
       } else if (e.action === 'enregistrerPret' && d.pret) {
@@ -998,6 +1003,23 @@ const Materiel = (() => {
     };
   }
 
+  /** Maintenance périodique (hors cycles faits sur place) dépassée ou à prévoir sous 30 jours : l'appareil doit partir. */
+  function maintenancePeriodique(f) {
+    if (f.archive || f.provisoire || f.statut === 'Réformé' || f.maintenance === false || estGlycemie(f)) return null;
+    const plan = planPrioritaire({ plans: (f.plans || []).filter((p) => !p.cycle) });
+    const e = plan && etatPlan(plan);
+    return e && (e.retard || e.bientot) ? { plan, ...e } : null;
+  }
+  /** Résumé d'un appareil scanné : échéance de maintenance et dernière maintenance faite. */
+  function resumeMaintenance(f, interventions) {
+    const e = etatRevision(f);
+    const derniere = interventions.filter((i) => i.materiel === f.id && (i.type === 'Révision' || i.prochaineRevision || (i.type === 'Contrôle' && i.maintenance)))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+    return el('p', { classe: 'mat-rapide-lieu' }, el('span', { 'aria-hidden': 'true', texte: '🔧 ' }), el('strong', { texte: 'Maintenance : ' }),
+      el('span', { classe: `mat-pastille rev-${e.classe}`, texte: `${e.retard ? '⚠ ' : ''}${e.texte}` }),
+      derniere ? el('small', { texte: ` Dernière : ${dateFr(derniere.date)}` }) : null);
+  }
+
   function ouvrirRapide(id) {
     const { fiches: toutes, attente, interventions } = etat();
     const f = toutes.find((x) => x.id === id);
@@ -1006,6 +1028,8 @@ const Materiel = (() => {
     const enMaintenance = f.statut === 'En maintenance';
     const pretEnCours = f.pret ? etatPrets().ouverts.get(f.pret) || null : null;
     const attendue = actif && !f.provisoire && peutControler() ? maintenanceAttendue(f, interventions) : null;
+    const periodique = actif && !enMaintenance ? maintenancePeriodique(f) : null;
+    const info = typeof Infos !== 'undefined' && Infos.suiviMateriel ? Infos.suiviMateriel(f.id) : null; // suivi déjà ouvert sur le mur
     const action = (icone, titre, detail, faire, desactive) => el('button', { type: 'button', classe: 'mat-rapide-action', disabled: desactive, surclick: faire },
       el('span', { classe: 'mat-rapide-icone', 'aria-hidden': 'true', texte: icone }),
       el('span', {}, el('strong', { texte: titre }), detail ? el('small', { texte: detail }) : null));
@@ -1019,10 +1043,20 @@ const Materiel = (() => {
             attente.has(f.id) ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null))),
       el('p', { classe: 'mat-rapide-lieu' }, el('span', { 'aria-hidden': 'true', texte: '📍 ' }),
         el('strong', { texte: 'Dernier contenant : ' }), texteEmplacement(f) || 'jamais pointé dans un inventaire'),
+      resumeMaintenance(f, interventions),
+      info ? el('p', { classe: 'mat-rapide-lieu' }, el('span', { 'aria-hidden': 'true', texte: '📌 ' }), el('strong', { texte: 'Sur le mur : ' }), info.titre,
+        info.enAttente || info.suiviEnAttente ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null) : null,
       el('div', { classe: 'mat-rapide-actions' },
+        info && !info.enAttente && info.suivi === 'a-amener' ? action('🚚', 'Envoyé au biomédical', 'L\'appareil passe « En maintenance », le mur est mis à jour', () => {
+          d.close();
+          enfiler('avancerSuiviBiomed', { id: info.id, materiel: f.id, etape: 'envoye', observation: '' });
+          ouvrirRapide(f.id);
+        }) : null,
+        info && !info.enAttente && info.suivi === 'au-biomed' ? action('✅', 'Récupéré du biomédical', 'Remise en service, l\'information est close', () => { d.close(); Infos.recuperer(info); }) : null,
+        periodique && !info ? action('📅', 'Envoyer en maintenance périodique', periodique.texte, () => { d.close(); rapideMaintenance(f, periodique.plan); }) : null,
         attendue ? action('✅', attendue.titre, attendue.detail, () => { d.close(); attendue.lancer(); }) : null,
         action('⚠️', 'Signaler un problème', 'Panne, casse, dysfonctionnement…', () => { d.close(); rapideSignaler(f); }, !actif),
-        action('🔧', 'Envoyer en maintenance', enMaintenance ? 'Déjà en maintenance' : 'Biomédical, fournisseur…', () => { d.close(); rapideMaintenance(f); }, !actif || enMaintenance),
+        info || periodique ? null : action('🔧', 'Envoyer en maintenance', enMaintenance ? 'Déjà en maintenance' : 'Biomédical, fournisseur…', () => { d.close(); rapideMaintenance(f); }, !actif || enMaintenance),
         estAdmin() && !f.provisoire ? action('🔁', 'Changer le statut', 'En service, maintenance, panne…', () => { d.close(); ouvrirStatut(f); }, !actif) : null,
         action('🕘', 'Consulter l\'historique', 'Main courante de l\'appareil', () => { d.close(); rapideHistorique(f.id); }),
         pretEnCours ? action('🤝', 'Détail du prêt', `${pretEnCours.reference} · ${pretEnCours.proprietaire || 'propriétaire non renseigné'}`, () => { d.close(); ouvrirDetailPret(pretEnCours); }) : null,
@@ -1116,27 +1150,72 @@ const Materiel = (() => {
     d = fenetre('Publier une information ?', contenu);
   }
 
-  function rapideMaintenance(f) {
-    const motif = selectListe(['Panne / réparation', 'Maintenance préventive (révision)', 'Contrôle', 'Mise à jour logicielle', 'Autre'], 'Panne / réparation');
-    const destination = selectListe(['Service biomédical', 'Fournisseur / constructeur', 'Autre'], 'Service biomédical');
+  /**
+   * Envoi en maintenance, avec information sur le mur. `plan` : maintenance périodique arrivée à échéance (motif choisi d'office).
+   * « À amener » : l'appareil garde son statut, l'information porte le bouton « Envoyé au biomédical » ;
+   * « Parti » : il passe « En maintenance » tout de suite et l'information porte le bouton « Récupéré ».
+   */
+  function rapideMaintenance(f, plan = null) {
+    const PERIODIQUE = 'Maintenance périodique (révision)';
+    const BIOMED = 'Service biomédical';
+    const motif = selectListe(['Panne / réparation', PERIODIQUE, 'Contrôle', 'Mise à jour logicielle', 'Autre'], plan ? PERIODIQUE : 'Panne / réparation');
+    const destination = selectListe([BIOMED, 'Fournisseur / constructeur', 'Autre'], BIOMED);
     const texte = el('textarea', { rows: '3', placeholder: 'Précisions (n° de bon, interlocuteur, matériel de remplacement…)' });
+    const peutPublier = typeof Infos !== 'undefined' && Boolean(Infos.publier);
+    const publier = el('input', { type: 'checkbox', coche: peutPublier });
+    const groupe = nouvelId();
+    const radio = (coche) => { const r = el('input', { type: 'radio', surchange: () => maj() }); r.name = groupe; r.checked = coche; return r; };
+    const aAmener = radio(false);
+    const parti = radio(true);
+    const aide = el('p', { classe: 'aide-question' });
+    const valider = el('button', { type: 'submit', classe: 'principal' });
+    const champDestination = champ('Envoyé à', destination);
+    const lignePublier = el('label', { classe: 'mat-case-libelle' }, publier, el('span', { texte: 'Publier une information sur le mur' }));
+    function maj() {
+      champDestination.hidden = aAmener.checked;
+      lignePublier.hidden = aAmener.checked || !peutPublier;
+      aide.textContent = aAmener.checked
+        ? 'Une information est publiée sur le mur ; l\'appareil passera « En maintenance » avec le bouton « Envoyé au biomédical ».'
+        : 'L\'appareil passe « En maintenance » ; c\'est consigné dans sa main courante.';
+      valider.textContent = aAmener.checked ? 'Préparer l\'information' : 'Envoyer en maintenance';
+    }
+    maj();
     let d;
     const contenu = el('form', {
       classe: 'mat-form', novalidate: true,
       sursubmit: (ev) => {
         ev.preventDefault();
+        const amener = aAmener.checked;
+        const lieu = amener ? BIOMED : destination.value;
+        const precisions = texte.value.trim();
+        if (!amener && !enfiler('signalerMateriel', {
+          materiel: f.id, date: aujourdhui(), type: 'Envoi en maintenance', statut: 'En maintenance', destination: lieu,
+          description: [`Motif : ${motif.value}${plan && motif.value === PERIODIQUE ? ` — ${plan.libelle}, échéance ${dateFr(plan.prochaine)}` : ''}`, precisions].filter(Boolean).join('\n'),
+        })) { aide.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).'; return; }
         d.close();
-        enfiler('signalerMateriel', {
-          materiel: f.id, date: aujourdhui(), type: 'Envoi en maintenance', statut: 'En maintenance', destination: destination.value,
-          description: [`Motif : ${motif.value}`, texte.value.trim()].filter(Boolean).join('\n'),
+        if (!amener && !(peutPublier && publier.checked)) { ouvrirRapide(f.id); return; }
+        const auBiomed = lieu === BIOMED;
+        const objet = motif.value === PERIODIQUE ? 'maintenance périodique' : motif.value === 'Autre' ? 'maintenance' : motif.value.toLowerCase();
+        const ou = texteEmplacement(f);
+        Infos.publier({
+          types: ['information'], importance: amener && plan && plan.prochaine < aujourdhui() ? 'importante' : 'normale',
+          titre: `${nomAppareil(f)} : ${objet}${amener ? ' — à amener au biomed' : auBiomed ? ' — au biomed' : ''}`,
+          texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '',
+            plan && motif.value === PERIODIQUE ? `${plan.libelle} : échéance ${dateFr(plan.prochaine)}` : '', precisions,
+            amener && ou ? `Dernier contenant : ${ou}` : '',
+            amener ? 'À amener au service biomédical.' : auBiomed ? 'Au service biomédical.' : `Envoyé à : ${lieu}`].filter(Boolean).join('\n'),
+          materiel: f.id, suivi: amener ? true : auBiomed ? 'au-biomed' : false,
+          apres: () => ouvrirRapide(f.id), // la fiche confirme : statut et information sur le mur
         });
-        ouvrirRapide(f.id);
       },
     },
-    champ('Motif', motif), champ('Envoyé à', destination), champ('Précisions (facultatif)', texte),
-    el('p', { classe: 'aide-question', texte: `L'appareil passera « En maintenance » ; c'est consigné dans sa main courante.` }),
-    el('div', { classe: 'mat-boutons' }, boutonRetourRapide({ close: () => d.close() }, f), el('button', { type: 'submit', classe: 'principal', texte: 'Envoyer en maintenance' })));
-    d = fenetre(`Envoyer en maintenance · ${nomAppareil(f)}`, contenu);
+    champ('Motif', motif),
+    peutPublier ? el('fieldset', { classe: 'mat-cadre' }, el('legend', { texte: 'Où en est l\'appareil ?' }),
+      el('label', { classe: 'mat-case-libelle' }, parti, el('span', { texte: 'Il part maintenant' })),
+      el('label', { classe: 'mat-case-libelle' }, aAmener, el('span', { texte: 'Il reste à amener au biomédical' }))) : null,
+    champDestination, champ('Précisions (facultatif)', texte), lignePublier, aide,
+    el('div', { classe: 'mat-boutons' }, boutonRetourRapide({ close: () => d.close() }, f), valider));
+    d = fenetre(`${plan ? 'Maintenance périodique' : 'Envoyer en maintenance'} · ${nomAppareil(f)}`, contenu);
   }
 
   /** Photo jointe à une entrée de main courante (signalement). */
@@ -3185,6 +3264,12 @@ const Materiel = (() => {
       else ouvrirControle(groupe);
     },
     peutControler,
+    /** Appareil récupéré du biomédical : maintenance périodique à échéance et prochaine date proposée (null si aucune). */
+    maintenanceAuRetour(id) {
+      const f = fiches().find((x) => x.id === id);
+      const m = f && maintenancePeriodique(f);
+      return m ? { plan: m.plan.id, libelle: m.plan.libelle, prochaine: m.plan.periodicite ? ajouterPeriode(aujourdhui(), m.plan, m.plan.prochaine) : '' } : null;
+    },
     /**
      * Appareil correspondant à un code lu (puce NFC, QR code, code-barres de l'étiquette biomed) :
      * lien « #mat=… », n° biomed ou n° de série (exact, ou « Biomed … » / « S/N … » dans le texte d'une puce).

@@ -160,7 +160,7 @@ const Infos = (() => {
       creee: e.date,
       terminee: '',
       enAttente: true,
-      suivi: e.donnees.suivi ? 'a-amener' : '',
+      suivi: e.donnees.suivi === 'au-biomed' ? 'au-biomed' : (e.donnees.suivi ? 'a-amener' : ''),
     }));
     const fins = {};
     file.filter((e) => e.action === 'terminerInfo').forEach((e) => { fins[e.donnees.id] = e; });
@@ -217,8 +217,8 @@ const Infos = (() => {
     if (!i.materiel || !SUIVI_TITRE[i.suivi]) return i;
     return {
       ...i,
-      titre: (i.titre || '').replace(/ — à amener au biomed$/, SUIVI_TITRE[i.suivi]),
-      texte: (i.texte || '').replace(/^À amener au service biomédical\.$/m, SUIVI_TEXTE[i.suivi]),
+      titre: (i.titre || '').replace(/ — (à amener au|au) biomed$/, SUIVI_TITRE[i.suivi]),
+      texte: (i.texte || '').replace(/^(À amener au|Au) service biomédical\.$/m, SUIVI_TEXTE[i.suivi]),
     };
   }
 
@@ -743,8 +743,8 @@ const Infos = (() => {
   }
 
   /** Enregistre l'étape (file d'attente : fonctionne hors ligne) ; la main courante et le statut de l'appareil suivent. */
-  function avancerSuivi(info, etape, observation) {
-    const ok = App.mettreEnFile({ action: 'avancerSuiviBiomed', donnees: { id: info.id, materiel: info.materiel, etape, observation }, agent: agent() });
+  function avancerSuivi(info, etape, observation, maintenance = {}) {
+    const ok = App.mettreEnFile({ action: 'avancerSuiviBiomed', donnees: { id: info.id, materiel: info.materiel, etape, observation, ...maintenance }, agent: agent() });
     avis = ok
       ? { texte: etape === 'envoye' ? 'Envoi au biomédical consigné dans la main courante de l\'appareil.' : `« ${info.titre} » est close : appareil récupéré.`, classe: 'succes' }
       : { texte: 'Impossible d\'enregistrer sur cet appareil.', classe: 'erreur' };
@@ -756,12 +756,27 @@ const Infos = (() => {
     const idTitre = nouvelId();
     const idObs = nouvelId();
     const obs = el('textarea', { id: idObs, rows: '3', maxlength: '600', placeholder: 'Réparation effectuée, appareil remplacé, réserve…' });
+    // Maintenance périodique arrivée à échéance : si elle a été faite, la prochaine échéance est mise à jour.
+    const m = typeof Materiel !== 'undefined' && Materiel.maintenanceAuRetour ? Materiel.maintenanceAuRetour(info.materiel) : null;
+    const idProchaine = nouvelId();
+    const faite = el('input', { type: 'checkbox', checked: /maintenance périodique/i.test(info.titre || ''), surchange: () => { blocProchaine.hidden = !faite.checked; } });
+    const prochaine = el('input', { id: idProchaine, type: 'date', min: jour(1), valeur: m ? m.prochaine : '' });
+    const blocProchaine = el('div', { classe: 'champ' }, el('label', { for: idProchaine, texte: 'À faire réviser avant le (étiquette biomédicale)' }), prochaine);
+    blocProchaine.hidden = !faite.checked;
+    const erreurRecup = el('p', { classe: 'message erreur', role: 'alert' });
     const formulaireRecup = el('form', {
       novalidate: true,
-      sursubmit: (e) => { e.preventDefault(); fermerFenetre(); avancerSuivi(info, 'recupere', obs.value.trim()); },
+      sursubmit: (e) => {
+        e.preventDefault();
+        const revisee = m && faite.checked;
+        if (revisee && !(prochaine.value > jour())) { erreurRecup.textContent = 'Indiquez la prochaine échéance, après aujourd\'hui.'; prochaine.focus(); return; }
+        fermerFenetre();
+        avancerSuivi(info, 'recupere', obs.value.trim(), revisee ? { plan: m.plan, prochaine: prochaine.value } : {});
+      },
     },
     el('p', { texte: 'L\'appareil repasse « En service » et l\'information est close.' }),
-    el('label', { for: idObs, texte: 'Observation (facultatif)' }), obs,
+    m ? el('label', { classe: 'mat-case-libelle' }, faite, el('span', { texte: `Maintenance faite : ${m.libelle}` })) : null, m ? blocProchaine : null,
+    el('label', { for: idObs, texte: 'Observation (facultatif)' }), obs, erreurRecup,
     el('div', { classe: 'info-confirmation-boutons' },
       el('button', { type: 'submit', classe: 'principal', texte: 'Valider la récupération' }),
       el('button', { type: 'button', classe: 'info-bouton', texte: 'Annuler', surclick: fermerFenetre })));
@@ -1139,7 +1154,7 @@ const Infos = (() => {
         pieces,
       };
       // Information d'un appareil en panne (depuis le suivi du matériel) : suivi du biomédical dans l'information.
-      if (prerempli.materiel) { donnees.materiel = prerempli.materiel; donnees.suivi = prerempli.suivi === true; }
+      if (prerempli.materiel) { donnees.materiel = prerempli.materiel; donnees.suivi = prerempli.suivi === 'au-biomed' ? 'au-biomed' : prerempli.suivi === true; }
       const ok = App.mettreEnFile({ action: 'creerInfo', donnees, agent: agent() });
       if (!ok) {
         message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine : pièces jointes trop lourdes ?).';
@@ -1151,6 +1166,7 @@ const Infos = (() => {
       filtre.type = '';
       avis = { texte: navigator.onLine ? 'Information publiée.' : 'Information enregistrée sur cet appareil : elle sera publiée au retour du réseau.', classe: 'succes' };
       rendre();
+      if (prerempli.apres) prerempli.apres();
     });
 
     majNote();
@@ -1380,6 +1396,12 @@ const Infos = (() => {
     metier: () => mur.metier || '',
     /** Publication depuis un autre module (ex. contenant mobile à retrouver) : formulaire pré-rempli. */
     publier(prerempli) { formulaire(prerempli); },
+    /** Information ouverte qui suit cet appareil au biomédical (à amener / au biomédical), sinon null. */
+    suiviMateriel(id) {
+      return infosAffichees().find((i) => i.materiel === id && ['a-amener', 'au-biomed'].includes(i.suivi) && statut(i, jour()) !== 'terminee') || null;
+    },
+    /** « Récupéré » depuis la fiche d'un appareil scanné : observation, prochaine échéance, puis clôture. */
+    recuperer(info) { ouvrirRecuperation(info); },
     /** Nombre d'informations non lues (clochette) ; relit le mur en ligne. */
     nonLues,
     ouvrirNotifications,

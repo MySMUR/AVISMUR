@@ -11320,7 +11320,7 @@ const Inventaires = (() => {
     let champScannette = null;
     const ecran = el('div', { classe: `camera${scannette ? ' camera-scannette' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scanner un inventaire' },
       scannette ? (champScannette = Scannette.champ((t) => trouve(t))) : el('div', { classe: `camera-vue${qr ? '' : ' inv-nfc-seul'}` }, qr ? video : el('div', { classe: 'inv-attente-nfc', 'aria-hidden': 'true' }, logoNfc()), qr ? el('div', { classe: 'viseur viseur-qr', 'aria-hidden': 'true' }) : null,
-        el('p', { classe: 'consigne-camera consigne-qr', texte: [qr ? 'Visez le QR code de l\'inventaire' : '', nfc ? 'approchez sa puce NFC' : ''].filter(Boolean).join(' ou ') })),
+        el('p', { classe: 'consigne-camera consigne-qr', texte: [qr ? `Visez le QR code de l'inventaire${surAutre ? ' ou de l\'appareil' : ''}` : '', nfc ? 'approchez sa puce NFC' : ''].filter(Boolean).join(' ou ') })),
       lecture, nfc ? el('div', { classe: 'cible-nfc-lien-zone' }, CibleNfc.lien()) : null, el('div', { classe: 'camera-actions' }, annuler));
     document.body.append(ecran);
     document.body.classList.add('camera-ouverte');
@@ -11339,14 +11339,16 @@ const Inventaires = (() => {
       ecran.remove();
       document.body.classList.remove('camera-ouverte');
     };
+    let dernierRefus = ''; // la caméra relit le même code plusieurs fois par seconde : une seule vibration
     const trouve = (texte) => {
-      if (!fini) Scannette.vibrer();
+      if (!fini && texte !== dernierRefus) Scannette.vibrer();
       const idLu = idInvTolere(texte);
       if (!idLu) {
         // Autre code (étiquette biomed, puce d'appareil) : la vue appelante peut le reconnaître.
         const suite = surAutre ? surAutre(texte) : null;
         if (suite) { fermer(); suite(); return; }
-        lecture.textContent = surAutre ? 'Ce code n\'est ni celui d\'un inventaire ni celui d\'un appareil connu.' : 'Ce code n\'est pas celui d\'un inventaire.';
+        dernierRefus = texte;
+        lecture.textContent = surAutre ? `« ${String(texte || '').slice(0, 40)} » : ni un inventaire, ni un appareil connu.` : 'Ce code n\'est pas celui d\'un inventaire.';
         return;
       }
       fermer();
@@ -11484,7 +11486,14 @@ const Inventaires = (() => {
       const place = placeIci(contenant(id));
       if (place) { confirmerIdentification(place.y, id, place.dans); return; }
       ouvrirScanne(id);
-    }, surAutre);
+    }, surAutre && ((texte) => {
+      // « Quel contenant se trouve ici ? » affiché : le n° biomed désigne d'abord le contenant lié à l'appareil.
+      const identifier = zone && !zone.hidden && !gestion ? identificationEnCours() : null;
+      const app = identifier ? appareilParCode(texte) : null;
+      const c = app ? contenantDeAppareil(app, Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'mobile' && !dansUnModele(x.id))) : null;
+      if (c) return () => { identifier(c.id); preRemplirMateriel(c, app); };
+      return surAutre(texte);
+    }));
   }
   /**
    * Contenant scanné par l'action rapide : si l'on se trouve dans un contenant primaire, il s'ouvre pour en faire
