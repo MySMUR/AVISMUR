@@ -86,37 +86,47 @@ const Annuaire = (() => {
       .toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
   }
 
-  /** Icône cloche : choix entre une notification test et « je cherche à vous joindre », avec avertissement la nuit. */
+  const LONGUEUR_MESSAGE = 300; // même limite que dans Annuaire.gs
+
+  /** Icône cloche : message libre envoyé en notification (vide = notification test), avec avertissement la nuit. */
   function ouvrirNotification(a) {
     const titre = `Notifier ${a.nom}`;
     const jour = jourDistribution();
     const d = el('dialog', { classe: 'mat-dialogue', 'aria-label': titre });
     const statut = el('p', { classe: 'message', role: 'status' });
-    const boutons = [];
-    const envoyer = async (action) => {
-      boutons.forEach((b) => { b.disabled = true; });
+    const champ = el('textarea', { id: 'ann-message', rows: '4', maxlength: String(LONGUEUR_MESSAGE), placeholder: 'Votre message', 'aria-describedby': 'ann-message-aide' });
+    const bouton = el('button', { type: 'submit', classe: 'cfg-bouton' });
+    const libeller = () => { bouton.textContent = champ.value.trim() ? 'Envoyer' : 'Envoyer une notification test'; };
+    champ.addEventListener('input', libeller);
+    libeller();
+    const envoyer = async () => {
+      bouton.disabled = true;
+      champ.readOnly = true;
       statut.className = 'message';
       statut.textContent = 'Envoi…';
       let ok = false;
       try {
-        const rep = await App.appeler(action, { cle: a.cle, differer: true });
+        const rep = await App.appeler('messageAgent', { cle: a.cle, texte: champ.value.trim() });
         ok = rep.ok;
         statut.textContent = rep.ok ? `✓ ${rep.message || 'Notification envoyée.'}`
           : (/Action inconnue/.test(rep.erreur || '') ? 'Le serveur n\'est pas encore à jour (Annuaire.gs et Code.gs).' : (rep.erreur || 'Refusé par le serveur.'));
       } catch (err) { statut.textContent = err.serveur ? err.message : 'Pas de réseau : rien n\'a été envoyé. Réessayez une fois connecté.'; }
       statut.classList.toggle('erreur', !ok);
-      if (!ok) boutons.forEach((b) => { b.disabled = false; });
+      if (ok) champ.value = ''; // en cas d'échec, le texte reste pour réessayer
+      champ.readOnly = false;
+      bouton.disabled = false;
+      libeller();
     };
-    boutons.push(
-      el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Envoyer une notification test', surclick: () => envoyer('testerNotificationAgent') }),
-      el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Signaler que je cherche à le/la joindre', surclick: () => envoyer('notifierAgent') }));
     d.append(
       el('div', { classe: 'mat-dialogue-entete' }, el('h2', { texte: titre }),
         el('button', { type: 'button', classe: 'tiroir-fermer', 'aria-label': 'Fermer', texte: '✕', surclick: () => d.close() })),
-      el('div', { classe: 'mat-dialogue-corps' },
+      el('form', { classe: 'mat-dialogue-corps', sursubmit: (e) => { e.preventDefault(); envoyer(); } },
         jour ? el('p', { classe: 'ann-nuit' }, el('strong', { texte: '⚠ Pas de notification entre 22 h et 8 h. ' }),
           `La notification sera distribuée à partir de 8 h le ${jour}. En cas d'urgence, appelez directement.`) : null,
-        boutons, statut));
+        el('label', { for: 'ann-message', texte: 'Message' }),
+        champ,
+        el('p', { classe: 'pro-aide', id: 'ann-message-aide', texte: `${LONGUEUR_MESSAGE} caractères au maximum. Aucune donnée de patient. Laissé vide : notification test.` }),
+        bouton, statut));
     d.addEventListener('close', () => d.remove());
     document.body.append(d);
     d.showModal();
