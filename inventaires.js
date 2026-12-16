@@ -6113,6 +6113,7 @@ const Inventaires = (() => {
       el('div', { classe: 'synth-stup-tables' }, tableau(produits.slice(0, moitie)), tableau(produits.slice(moitie))),
       el('div', { classe: 'synth-ctl' }, ...(st.controles || []).map((c) => {
         const r = v && v.controles ? v.controles[c.id] : '';
+        if (c.id === 'plein' && r === 'non') return el('span', {}, `– ${c.libelle} : non`); // information, pas une non-conformité
         return el('span', { classe: r === 'non' ? 'non' : '' }, `${r ? reponses[r] || r : '☐'} ${c.libelle}`);
       })),
       v && v.commentaire ? el('div', { classe: 'synth-com', texte: v.commentaire }) : null,

@@ -4,6 +4,7 @@
  * les unités pleines du coffre et indique les unités identifiées (consommées, tracées sur papier) ; les manquantes
  * sont calculées (dotation du coffre − pleines − identifiées) et tout écart est signalé. Il répond ensuite aux contrôles
  * (plein fait, stock conforme, relevé nominatif, tampon du service, clé IADE, clé du PSM) puis signe au doigt.
+ * Le plein est une simple information : « non » ne rend pas le coffre non conforme.
  *
  * Hors ligne : produits et historique gardés sur l'appareil, saisie gardée en brouillon (la signature, non : elle se
  * refait en une seconde et ne doit jamais rester sur un téléphone partagé), enregistrement envoyé par la file d'attente.
@@ -83,8 +84,13 @@ const Stupefiants = (() => {
   const manquantes = (p) => (complet(p) ? p.dotationCoffre - compte(p).pleines - compte(p).identifiees : 0);
   const ecart = manquantes;
   const nbEcarts = () => donnees.produits.filter((p) => complet(p) && ecart(p) !== 0).length;
-  const controleSatisfait = (c) => saisie.controles[c.id] === 'oui' || (c.sansObjet && saisie.controles[c.id] === 'sans-objet');
-  const nbControlesNon = () => donnees.controles.filter((c) => saisie.controles[c.id] === 'non').length;
+  /** Contrôle informatif (le plein) : « non » est une réponse normale, jamais une non-conformité. */
+  const informatif = (id) => id === 'plein';
+  const enDefaut = (controles, id) => controles[id] === 'non' && !informatif(id);
+  const nbControlesNon = () => donnees.controles.filter((c) => enDefaut(saisie.controles, c.id)).length;
+  /** Conformité d'une vérification enregistrée, recalculée (les anciennes lignes comptaient le plein non fait comme un défaut). */
+  const estConforme = (v) => Object.values(v.comptes || {}).every((c) => !Number(c.manquantes))
+    && !Object.keys(v.controles || {}).some((id) => enDefaut(v.controles, id));
 
   /** Ce qui manque avant d'enregistrer (libellés), dans l'ordre de l'écran. */
   function elementsManquants() {
@@ -217,7 +223,7 @@ const Stupefiants = (() => {
   const LIBELLES_REPONSE = { oui: '✓ Oui', non: '✗ Non', 'sans-objet': 'Sans objet' };
   function ligneControle(c) {
     const boutons = ['oui', 'non'].concat(c.sansObjet ? ['sans-objet'] : []).map((v) => el('button', {
-      type: 'button', classe: `stup-rep stup-rep-${v}`, 'data-valeur': v, 'aria-pressed': 'false', texte: LIBELLES_REPONSE[v],
+      type: 'button', classe: `stup-rep stup-rep-${v === 'non' && informatif(c.id) ? 'neutre' : v}`, 'data-valeur': v, 'aria-pressed': 'false', texte: v === 'non' && informatif(c.id) ? 'Non' : LIBELLES_REPONSE[v],
       surclick: () => { saisie.controles[c.id] = v; garder(); majEtat(); } }));
     const ligne = el('div', { classe: 'stup-controle' }, el('span', { classe: 'stup-controle-nom', texte: c.libelle }),
       el('div', { classe: 'stup-reponses', role: 'group', 'aria-label': c.libelle }, boutons));
@@ -246,7 +252,7 @@ const Stupefiants = (() => {
     formulaire.controles.forEach((l) => {
       const v = saisie.controles[l.c.id];
       l.boutons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.valeur === v ? 'true' : 'false'));
-      l.ligne.classList.toggle('stup-non', v === 'non');
+      l.ligne.classList.toggle('stup-non', enDefaut(saisie.controles, l.c.id));
       l.ligne.classList.toggle('stup-incomplet', manquants && !v);
     });
     const ecarts = nbEcarts();
@@ -331,8 +337,9 @@ const Stupefiants = (() => {
     if (!liste.length) { historique.append(el('p', { classe: 'consigne', texte: 'Aucune vérification enregistrée pour l\'instant.' })); return; }
     liste.forEach((v) => {
       const ecarts = donnees.produits.filter((p) => v.comptes[p.id] && v.comptes[p.id].manquantes !== 0);
-      const resume = `${dateFr(v.jour)} ${heureFr(v.le)} · ${v.signataire || v.par} · ${v.conforme ? '✓ conforme' : `⚠ non conforme (${ecarts.length} écart${ecarts.length > 1 ? 's' : ''})`}`;
-      historique.append(el('details', { classe: `stup-histo${v.conforme ? '' : ' non-conforme'}` },
+      const conforme = estConforme(v);
+      const resume = `${dateFr(v.jour)} ${heureFr(v.le)} · ${v.signataire || v.par} · ${conforme ? '✓ conforme' : `⚠ non conforme (${ecarts.length} écart${ecarts.length > 1 ? 's' : ''})`}`;
+      historique.append(el('details', { classe: `stup-histo${conforme ? '' : ' non-conforme'}` },
         el('summary', { texte: resume }),
         el('table', { classe: 'stup-table' },
           el('thead', {}, el('tr', {}, ['Produit', 'Pleines', 'Identifiées', 'Manquantes'].map((x) => el('th', { texte: x })))),
@@ -342,8 +349,8 @@ const Stupefiants = (() => {
             return el('tr', { classe: e ? 'stup-ecart' : '' }, el('th', { texte: p.libelle }), el('td', { texte: String(c.pleines) }), el('td', { texte: String(c.identifiees) }),
               el('td', { texte: e ? `⚠ ${e}` : '✓ 0' }));
           }))),
-        el('ul', { classe: 'stup-histo-controles' }, donnees.controles.filter((c) => v.controles[c.id]).map((c) => el('li', { classe: v.controles[c.id] === 'non' ? 'stup-non' : '',
-          texte: `${v.controles[c.id] === 'non' ? '✗' : '✓'} ${c.libelle} : ${LIBELLE_REPONSE_COURT[v.controles[c.id]]}` }))),
+        el('ul', { classe: 'stup-histo-controles' }, donnees.controles.filter((c) => v.controles[c.id]).map((c) => el('li', { classe: enDefaut(v.controles, c.id) ? 'stup-non' : '',
+          texte: `${v.controles[c.id] !== 'non' ? '✓' : enDefaut(v.controles, c.id) ? '✗' : '–'} ${c.libelle} : ${LIBELLE_REPONSE_COURT[v.controles[c.id]]}` }))),
         v.commentaire ? el('p', { classe: 'stup-histo-commentaire', texte: `Commentaire : ${v.commentaire}` }) : null,
         v.signature ? el('img', { classe: 'stup-histo-signature', src: v.signature, alt: `Signature de ${v.signataire || v.par}` }) : null));
     });
@@ -469,7 +476,7 @@ const Stupefiants = (() => {
       colonnes(haut, 3 * rang);
       t(x0 + 4, haut + 9.5, nomJour, { gras: true, taille: 8.5 });
       t(x0 + 78, haut + 9.5, dateFr(jour), { gras: true, taille: 8.5 });
-      if (v && !v.conforme) t(xl - 4, haut + 9.5, '⚠ NON CONFORME', { gras: true, couleur: COULEUR.rouge, ancre: 'end' });
+      if (v && !estConforme(v)) t(xl - 4, haut + 9.5, '⚠ NON CONFORME', { gras: true, couleur: COULEUR.rouge, ancre: 'end' });
       t(x0 + 4, haut + 25, 'Nom :');
       const nom = v ? String(v.signataire || v.par || '') : '';
       if (nom) t((x0 + xl) / 2, haut + 27, nom, { gras: true, couleur: COULEUR.bleu, ancre: 'middle', taille: Math.min(12, 330 / nom.length) });
@@ -494,7 +501,8 @@ const Stupefiants = (() => {
         const y = milieu + (k + 1) * h;
         t(x0 + 4, y - 4, libelle, { taille: 7.8 });
         trait(x0, y, xl, y, 0.4);
-        if (id === 'plein' && rep(id) !== 'sans-objet') caseACocher(xl - 16, y - 10.6, rep(id));
+        if (id === 'plein' && rep(id) === 'non') t(xl - 6, y - 4, 'NON', { ancre: 'end', gras: true }); // information, pas une non-conformité
+        else if (id === 'plein' && rep(id) !== 'sans-objet') caseACocher(xl - 16, y - 10.6, rep(id));
         else reponse(y - 4, rep(id));
       });
       [['Clé IADE :', 'cle-iade', 4, 45], ['Clé PSM :', 'cle-psm', 92, 132], ['Tampon service :', 'tampon', 170, 233]].forEach(([libelle, id, x, xc]) => {
@@ -626,7 +634,7 @@ const Stupefiants = (() => {
 
     const derniere = (donnees.historique || [])[0];
     if (derniere) {
-      zone.append(el('p', { classe: 'reg-dernier', texte: `Dernière vérification : ${dateFr(derniere.jour)} à ${heureFr(derniere.le)} (${derniere.signataire || derniere.par}), ${derniere.conforme ? '✓ conforme' : '⚠ non conforme'}` }));
+      zone.append(el('p', { classe: 'reg-dernier', texte: `Dernière vérification : ${dateFr(derniere.jour)} à ${heureFr(derniere.le)} (${derniere.signataire || derniere.par}), ${estConforme(derniere) ? '✓ conforme' : '⚠ non conforme'}` }));
     }
     if (App.fileAttente().some((e) => e.action === 'enregistrerStupefiants')) {
       zone.append(el('p', { classe: 'reg-dernier', texte: 'Une vérification attend le réseau pour partir.' }));

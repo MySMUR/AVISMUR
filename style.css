@@ -4216,6 +4216,12 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .stup-table { width: 100%; margin: 0.6rem 0; border-collapse: collapse; font-size: 0.9rem; }
 .stup-table th, .stup-table td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--trait); text-align: center; }
 .stup-table th:first-child { text-align: left; }
+@media (max-width: 40rem) { /* téléphone : le tableau tient dans la carte */
+  .stup-table { table-layout: fixed; }
+  .stup-table th, .stup-table td { padding: 0.25rem 0.1rem; overflow-wrap: anywhere; }
+  .stup-table th:first-child { width: 37%; }
+  .stup-table thead th { font-size: min(0.72rem, 2.9vw); }
+}
 .stup-table tr.stup-ecart { font-weight: 700; color: var(--erreur); }
 .stup-histo-controles { margin: 0.4rem 0; padding-left: 1.1rem; font-size: 0.9rem; }
 .stup-histo-controles .stup-non { font-weight: 700; color: var(--erreur); }
