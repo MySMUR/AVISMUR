@@ -2805,8 +2805,39 @@ const Inventaires = (() => {
   }
   let visionneuse = null; // { viewer, cle } : afficheur affiché (un seul à la fois)
   const orientations = new Map(); // « contenant#vue » → orientation gardée d'un affichage à l'autre
+  /**
+   * Plein écran de remplacement : Safari sur iPhone ne propose le plein écran natif que pour les vidéos, et Pannellum
+   * n'affiche alors aucun bouton. La vue est déplacée dans un calque qui couvre toute l'application, puis remise à sa place.
+   */
+  const pleinEcranNatif = () => Boolean(document.fullscreenEnabled || document.mozFullScreenEnabled || document.webkitFullscreenEnabled || document.msFullscreenEnabled);
+  let quitterPleinEcran = () => {}; // sans effet tant que le calque n'est pas ouvert
+  function ouvrirPleinEcran(cadre, viewer) {
+    quitterPleinEcran();
+    const place = el('div', { style: `height:${cadre.offsetHeight}px` }); // garde la place dans la page : pas de saut de défilement
+    const fermer = el('button', { type: 'button', classe: 'visionneuse-fermer', 'aria-label': 'Quitter le plein écran', texte: '✕', surclick: () => quitterPleinEcran() });
+    const calque = el('div', { classe: 'inv-plein-ecran', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Vue immersive en plein écran' });
+    cadre.replaceWith(place);
+    calque.append(cadre, fermer);
+    document.body.append(calque);
+    document.body.classList.add('inv-plein-ecran-ouvert');
+    calque.addEventListener('keydown', (e) => { if (e.key === 'Escape') quitterPleinEcran(); });
+    // Gommette, flèche ou repère touché : on revient à la page, où s'affiche la suite.
+    const surGommette = (e) => { if (e.target.closest('.inv-hs')) quitterPleinEcran(); };
+    cadre.addEventListener('click', surGommette);
+    quitterPleinEcran = () => {
+      quitterPleinEcran = () => {};
+      cadre.removeEventListener('click', surGommette);
+      place.replaceWith(cadre);
+      calque.remove();
+      document.body.classList.remove('inv-plein-ecran-ouvert');
+      try { viewer.resize(); } catch (e) { /* afficheur déjà fermé */ }
+    };
+    viewer.resize();
+    fermer.focus({ preventScroll: true });
+  }
   /** Ferme l'afficheur immersif (avant chaque nouvel affichage), en gardant son orientation. */
   function fermerVisionneuse() {
+    quitterPleinEcran();
     if (!visionneuse) return;
     const { viewer, cle } = visionneuse;
     visionneuse = null;
@@ -2944,6 +2975,11 @@ const Inventaires = (() => {
           textureSizeError: 'Image trop grande pour cet appareil.', unknownError: 'Erreur d\'affichage.' },
       });
       visionneuse = { viewer, cle };
+      if (!pleinEcranNatif()) {
+        const commandes = cadre.querySelector('.pnlm-controls-container');
+        if (commandes) commandes.prepend(el('button', { type: 'button', classe: 'pnlm-fullscreen-toggle-button pnlm-sprite pnlm-fullscreen-toggle-button-inactive pnlm-controls pnlm-control inv-bouton-plein-ecran',
+          title: 'Plein écran', 'aria-label': 'Afficher en plein écran', surclick: () => ouvrirPleinEcran(cadre, viewer) }));
+      }
       // Échec de WebGL à l'ouverture : on bascule sur l'affichage à plat.
       viewer.on('error', () => {
         if (webglOk === false) return;
@@ -8800,7 +8836,7 @@ const Inventaires = (() => {
       const [pitch, yaw] = viewer.mouseEventToCoords(e);
       const pt = versPosition(pitch, yaw, g);
       const touchee = zones.find((x) => dansPolygone(pt, x.zoneVrac.poly));
-      if (touchee) agirZoneVrac(touchee);
+      if (touchee) { quitterPleinEcran(); agirZoneVrac(touchee); }
     });
   }
   /**

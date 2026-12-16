@@ -3820,6 +3820,14 @@ body.mode-simulation .feuille { box-shadow: inset 0 0 0 3px #F0A43C; }
 /* Point d'accroche d'une gommette ou d'une flèche : de taille nulle, la gommette est centrée dessus. */
 .inv-immersif .pnlm-hotspot-base.inv-hs { width: 0; height: 0; overflow: visible; }
 .inv-immersif .inv-hs > .inv-point, .inv-immersif .inv-hs > .inv-fleche { position: absolute; left: 0; top: 0; }
+/* Plein écran de remplacement (iPhone : pas de plein écran natif hors vidéo) */
+.inv-bouton-plein-ecran { display: block; padding: 0; box-sizing: content-box; }
+.inv-plein-ecran { position: fixed; inset: 0; z-index: 2000; background: #0E1B30; touch-action: none; overscroll-behavior: contain; }
+.inv-plein-ecran .inv-immersif.pnlm-container { max-width: none; width: 100%; height: 100%; border: 0; border-radius: 0; }
+.inv-plein-ecran .inv-bouton-plein-ecran { display: none; }
+.inv-plein-ecran .pnlm-controls-container { top: env(safe-area-inset-top); left: max(4px, env(safe-area-inset-left)); }
+.inv-plein-ecran .visionneuse-fermer { z-index: 3; right: max(0.6rem, env(safe-area-inset-right)); }
+body.inv-plein-ecran-ouvert { overflow: hidden; }
 .inv-reglages-immersif { margin: 0.5rem 0; }
 .inv-reglages-immersif .cfg-ligne { align-items: center; gap: 0.5rem; }
 
