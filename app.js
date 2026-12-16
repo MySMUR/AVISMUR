@@ -431,7 +431,7 @@ async function envoyerFileAttente() {
           if (suivante.action === 'avancerSuiviBiomed') { materielEnvoye = true; infosEnvoyees = true; } // touche le mur et le suivi du matériel
           else if (Materiel.actions.includes(suivante.action)) materielEnvoye = true;
           else if (suivante.action === 'envoyerFicheRegulation') ficheEnvoyee = true;
-          else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage') messagesEnvoyes = true;
+          else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage' || suivante.action === 'supprimerMessages') messagesEnvoyes = true;
           else infosEnvoyees = true;
         } else if (suivante.action === 'deplacerContenant') {
           rep = await appeler('deplacerContenant', {

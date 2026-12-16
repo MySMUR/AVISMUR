@@ -1,7 +1,8 @@
 /**
  * Messages entre agents (backend : Messages.gs) : envoyés depuis l'annuaire (cloche), reçus en notification
  * et dans la clochette. Le destinataire accuse réception (« Bien reçu ») ou répond ; l'expéditeur voit « Reçu le … ».
- * Hors ligne : accusés, réponses et messages partent avec la file d'attente ; les messages déjà reçus restent lisibles.
+ * Chacun peut supprimer ses messages, pour lui seulement ; un message reçu doit d'abord être confirmé.
+ * Hors ligne : accusés, réponses, suppressions et messages partent avec la file d'attente ; les messages déjà reçus restent lisibles.
  */
 const Messages = (() => {
   let App = {};
@@ -32,7 +33,8 @@ const Messages = (() => {
       try { donnees = JSON.parse(localStorage.getItem(CLE)); } catch (e) { /* rien */ }
       if (!donnees || donnees.identifiant !== id) donnees = { identifiant: id, messages: [] };
     }
-    return donnees.messages;
+    const supprimes = new Set(App.fileAttente().filter((e) => e.action === 'supprimerMessages' && e.donnees).flatMap((e) => e.donnees.ids));
+    return supprimes.size ? donnees.messages.filter((m) => !supprimes.has(m.id)) : donnees.messages;
   }
   /** Accusé (ou réponse) fait sur cet appareil, pas encore parti. */
   const enFile = (id) => App.fileAttente().some((e) => e.donnees && ((e.action === 'accuserMessage' && e.donnees.id === id) || (e.action === 'messageAgent' && e.donnees.repondreA === id)));
@@ -57,6 +59,16 @@ const Messages = (() => {
     const ok = App.mettreEnFile({ action: 'accuserMessage', donnees: { id }, agent: App.identifiant() });
     signaler();
     return ok;
+  }
+
+  /** Supprime des messages pour cet agent seulement (l'autre garde les siens). Hors ligne : part au retour du réseau. */
+  function supprimer(ids) {
+    liste(); // charge les messages de l'agent connecté
+    if (!App.mettreEnFile({ action: 'supprimerMessages', donnees: { ids }, agent: App.identifiant() })) return false;
+    donnees.messages = donnees.messages.filter((m) => !ids.includes(m.id));
+    try { localStorage.setItem(CLE, JSON.stringify(donnees)); } catch (e) { /* stockage plein */ }
+    signaler();
+    return true;
   }
 
   // ---------- Saisie ----------
@@ -146,16 +158,19 @@ const Messages = (() => {
       corps.append(el('p', { classe: 'consigne', role: 'status', texte: 'Chargement du message…' }));
       await actualiser();
       m = liste().find((x) => x.id === id);
-      if (!m) { corps.replaceChildren(el('p', { classe: 'message', role: 'status', texte: navigator.onLine ? 'Message introuvable : il est effacé au bout de 7 jours.' : 'Hors ligne : le message s\'affichera une fois connecté.' })); return; }
+      if (!m) { corps.replaceChildren(el('p', { classe: 'message', role: 'status', texte: navigator.onLine ? 'Message introuvable : il a été supprimé, ou effacé au bout de 7 jours.' : 'Hors ligne : le message s\'affichera une fois connecté.' })); return; }
       d.setAttribute('aria-label', `Message de ${m.avec}`);
       d.querySelector('h2').textContent = `${m.envoye ? 'Message à' : 'Message de'} ${m.avec}`;
     }
     const origine = m.reponseA && liste().find((x) => x.id === m.reponseA);
     const ligneEtat = el('p', { classe: 'msg-etat', role: 'status' });
     const bouton = m.envoye ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: '✓ Bien reçu', surclick: () => { accuser(m.id); majEtat(); } });
+    const boutonSupprimer = el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Supprimer ce message', surclick: () => { if (supprimer([m.id])) d.close(); } });
     function majEtat() {
       ligneEtat.textContent = etat(liste().find((x) => x.id === m.id) || m);
-      if (bouton) bouton.hidden = confirme(liste().find((x) => x.id === m.id) || m);
+      const aConfirmer = !m.envoye && !confirme(liste().find((x) => x.id === m.id) || m);
+      if (bouton) bouton.hidden = !aConfirmer;
+      boutonSupprimer.hidden = aConfirmer;
     }
     majEtat();
     corps.replaceChildren(...[
@@ -163,7 +178,8 @@ const Messages = (() => {
       el('p', { classe: 'msg-texte', texte: texteDe(m) }),
       el('p', { classe: 'pro-aide', texte: `Envoyé le ${quand(m.le)}` }),
       ligneEtat, bouton,
-      m.envoye ? null : formulaire({ repondreA: m.id }, majEtat)].filter(Boolean));
+      m.envoye ? null : formulaire({ repondreA: m.id }, majEtat),
+      boutonSupprimer].filter(Boolean));
     const suivre = () => { if (d.isConnected) majEtat(); else document.removeEventListener('messages-maj', suivre); };
     document.addEventListener('messages-maj', suivre);
   }
@@ -174,13 +190,19 @@ const Messages = (() => {
     if (!messages.length) return null;
     const aConfirmer = (m) => !m.envoye && !confirme(m);
     const tries = messages.filter(aConfirmer).concat(messages.filter((m) => !aConfirmer(m)));
+    const confirmes = messages.filter(confirme); // un message envoyé pas encore confirmé se supprime un par un
     return el('section', { classe: 'msg-bloc' }, el('h3', { texte: 'Messages' }),
+      confirmes.length > 1 ? el('div', { classe: 'notifs-outils' },
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: `Supprimer les confirmés (${confirmes.length})`,
+          surclick: () => { if (window.confirm(`Supprimer ces ${confirmes.length} messages ?`)) supprimer(confirmes.map((m) => m.id)); } })) : null,
       el('ul', { classe: 'notifs-liste' }, tries.map((m) => el('li', { classe: `notif normale${aConfirmer(m) ? '' : ' lue'}` },
         el('button', { type: 'button', classe: 'notif-ouvrir', surclick: () => { fermer(); ouvrir(m.id); } },
           aConfirmer(m) ? el('span', { classe: 'notif-point', 'aria-label': 'À confirmer' }) : null,
           el('strong', { texte: `${m.envoye ? 'À' : 'De'} ${m.avec}` }),
           el('small', { classe: 'msg-extrait', texte: texteDe(m) }),
-          el('small', { texte: `${quand(m.le)} · ${etat(m)}` }))))));
+          el('small', { texte: `${quand(m.le)} · ${etat(m)}` })),
+        aConfirmer(m) ? null : el('button', { type: 'button', classe: 'notif-supprimer', 'aria-label': `Supprimer le message ${m.envoye ? 'à' : 'de'} ${m.avec} du ${quand(m.le)}`, title: 'Supprimer',
+          texte: '✕', surclick: () => supprimer([m.id]) })))));
   }
 
   return {
