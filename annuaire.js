@@ -11,7 +11,6 @@ const Annuaire = (() => {
   let App = {};
   let donnees = null; // { agents, groupes, le }
   let erreur = '';
-  const statutNotif = el('p', { classe: 'message', role: 'status' }); // résultat d'une notification envoyée depuis la liste
   let chargementEnCours = false;
   let recherche = '';
   let groupe = '';
@@ -79,6 +78,50 @@ const Annuaire = (() => {
         || (chiffres.length >= 3 && telFr(a.telephone).replace(/\D/g, '').includes(chiffres))));
   }
 
+  /** Entre 22 h et 8 h (heure de Paris) : jour où la notification sera distribuée, en toutes lettres ; sinon ''. Même règle que Silence.gs. */
+  function jourDistribution(d = new Date()) {
+    const h = Number(d.toLocaleTimeString('en-GB', { hour: '2-digit', timeZone: 'Europe/Paris' }).slice(0, 2));
+    if (h >= 8 && h < 22) return '';
+    return (h >= 22 ? new Date(d.getTime() + 10 * 3600 * 1000) : d)
+      .toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
+  }
+
+  /** Icône cloche : choix entre une notification test et « je cherche à vous joindre », avec avertissement la nuit. */
+  function ouvrirNotification(a) {
+    const titre = `Notifier ${a.nom}`;
+    const jour = jourDistribution();
+    const d = el('dialog', { classe: 'mat-dialogue', 'aria-label': titre });
+    const statut = el('p', { classe: 'message', role: 'status' });
+    const boutons = [];
+    const envoyer = async (action) => {
+      boutons.forEach((b) => { b.disabled = true; });
+      statut.className = 'message';
+      statut.textContent = 'Envoi…';
+      let ok = false;
+      try {
+        const rep = await App.appeler(action, { cle: a.cle, differer: true });
+        ok = rep.ok;
+        statut.textContent = rep.ok ? `✓ ${rep.message || 'Notification envoyée.'}`
+          : (/Action inconnue/.test(rep.erreur || '') ? 'Le serveur n\'est pas encore à jour (Annuaire.gs et Code.gs).' : (rep.erreur || 'Refusé par le serveur.'));
+      } catch (err) { statut.textContent = err.serveur ? err.message : 'Pas de réseau : rien n\'a été envoyé. Réessayez une fois connecté.'; }
+      statut.classList.toggle('erreur', !ok);
+      if (!ok) boutons.forEach((b) => { b.disabled = false; });
+    };
+    boutons.push(
+      el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Envoyer une notification test', surclick: () => envoyer('testerNotificationAgent') }),
+      el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Signaler que je cherche à le/la joindre', surclick: () => envoyer('notifierAgent') }));
+    d.append(
+      el('div', { classe: 'mat-dialogue-entete' }, el('h2', { texte: titre }),
+        el('button', { type: 'button', classe: 'tiroir-fermer', 'aria-label': 'Fermer', texte: '✕', surclick: () => d.close() })),
+      el('div', { classe: 'mat-dialogue-corps' },
+        jour ? el('p', { classe: 'ann-nuit' }, el('strong', { texte: '⚠ Pas de notification entre 22 h et 8 h. ' }),
+          `La notification sera distribuée à partir de 8 h le ${jour}. En cas d'urgence, appelez directement.`) : null,
+        boutons, statut));
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  }
+
   function fiche(a) {
     const bouton = (attrs, svg, libelle) => el('a', { classe: 'ann-icone', 'aria-label': libelle, title: libelle, ...attrs }, icone(svg));
     const intl = a.telephone ? a.telephone.replace(/\D/g, '') : '';
@@ -90,18 +133,8 @@ const Annuaire = (() => {
         bouton({ href: `https://wa.me/${intl}`, target: '_blank', rel: 'noopener', classe: 'ann-icone ann-wa' }, ICONE_WA, `WhatsApp à ${a.nom}`));
     }
     if (a.notif && !a.moi) {
-      const notif = el('button', { type: 'button', classe: 'ann-icone ann-notif', 'aria-label': `Envoyer une notification à ${a.nom}`, title: 'Envoyer une notification',
-        surclick: async () => {
-          notif.disabled = true;
-          try {
-            const rep = await App.appeler('notifierAgent', { cle: a.cle });
-            notif.title = rep.ok ? 'Notification envoyée' : (rep.erreur || 'Refusé par le serveur.');
-            notif.classList.add(rep.ok ? 'ann-ok' : 'ann-ko');
-            statutNotif.textContent = `${a.nom} : ${rep.ok ? 'notification envoyée.' : (rep.erreur || 'refusé par le serveur.')}`;
-          } catch (err) { statutNotif.textContent = err.serveur ? err.message : 'Pas de réseau : réessayez une fois connecté.'; }
-          setTimeout(() => { notif.disabled = false; notif.classList.remove('ann-ok', 'ann-ko'); }, 4000);
-        } }, icone(ICONE_NOTIF));
-      boutons.push(notif);
+      boutons.push(el('button', { type: 'button', classe: 'ann-icone ann-notif', 'aria-label': `Envoyer une notification à ${a.nom}`, title: 'Envoyer une notification',
+        surclick: () => ouvrirNotification(a) }, icone(ICONE_NOTIF)));
     }
     const actions = el('div', { classe: 'ann-actions' },
       a.telephone ? el('span', { classe: 'ann-numero', texte: telFr(a.telephone) }) : el('span', { classe: 'ann-non-partage', texte: 'Numéro non partagé' }),
@@ -120,7 +153,7 @@ const Annuaire = (() => {
     const focus = document.activeElement && document.activeElement.id === 'ann-recherche';
     const position = focus ? document.activeElement.selectionStart : 0;
     zone.innerHTML = '';
-    zone.append(el('h1', { texte: 'Annuaire du personnel' }), statutNotif);
+    zone.append(el('h1', { texte: 'Annuaire du personnel' }));
     if (erreur) zone.append(el('p', { classe: `message ${donnees ? '' : 'erreur'}`.trim(), role: 'status', texte: erreur }));
     if (!donnees) {
       zone.append(chargementEnCours ? el('p', { classe: 'consigne', texte: 'Chargement de l\'annuaire…' })

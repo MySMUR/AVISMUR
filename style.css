@@ -2623,8 +2623,7 @@ details.inv-tb-legende li { display: inline-flex; align-items: center; gap: 0.35
 .ann-icone svg { width: 1.3rem; height: 1.3rem; }
 .ann-icone.ann-wa { background: #1f9d55; }
 .ann-icone.ann-notif { background: #b45309; }
-.ann-icone.ann-notif.ann-ok { background: #1f9d55; }
-.ann-icone.ann-notif.ann-ko { background: #b91c1c; }
+.ann-nuit { padding: 0.7rem 0.9rem; color: var(--encre); background: #FFF6E8; border: 1px solid #b45309; border-radius: var(--rayon); }
 .ann-icone:disabled { opacity: 0.6; cursor: default; }
 
 /* Base des articles : tableau éditable (ordinateur) */
@@ -4010,14 +4009,7 @@ button.inv-marque-perso:hover { background: #FFF1E0; }
 .inv-controle.controle-facultatif-non .inv-pastille-controle::after { content: '–'; }
 .inv-controle.controle-anomalie .inv-valeur { border-width: 3px; }
 
-/* 5. Annuaire : résultat de l'envoi d'une notification (vert/rouge) doublé d'un signe */
-.ann-icone.ann-notif { position: relative; }
-.ann-icone.ann-notif.ann-ok::after, .ann-icone.ann-notif.ann-ko::after {
-  position: absolute; right: -0.2rem; bottom: -0.2rem; display: grid; place-items: center; width: 1.2rem; height: 1.2rem;
-  font-size: 0.8rem; font-weight: 800; color: var(--encre); background: #fff; border: 2px solid currentColor; border-radius: 50%;
-}
-.ann-icone.ann-notif.ann-ok::after { content: '✓'; }
-.ann-icone.ann-notif.ann-ko::after { content: '✕'; }
+/* 5. Annuaire : contraste de l'icône WhatsApp */
 .ann-icone.ann-wa { background: #17804a; }
 
 /* 6. Suivi du matériel : un signe devant chaque statut (service/panne ont la même luminosité) */
@@ -4057,8 +4049,7 @@ html[data-palette="dalto"] .inv-controle.controle-anomalie .inv-pastille-control
 html[data-palette="dalto"] .inv-controle.controle-anomalie .inv-oui-non [aria-pressed="true"] { background: #8E1B5A; border-color: #8E1B5A; }
 html[data-palette="dalto"] .inv-controle.controle-anomalie .inv-valeur { border-color: #8E1B5A; color: #8E1B5A; }
 html[data-palette="dalto"] .inv-reprendre { color: #0B5A94; }
-html[data-palette="dalto"] .ann-icone.ann-notif.ann-ok, html[data-palette="dalto"] .ann-icone.ann-wa { background: #0B5A94; }
-html[data-palette="dalto"] .ann-icone.ann-notif.ann-ko { background: #8E1B5A; }
+html[data-palette="dalto"] .ann-icone.ann-wa { background: #0B5A94; }
 html[data-palette="dalto"] .inv-scelles-ident.fait .inv-scelles-ok { background: #0B5A94; }
 html[data-palette="dalto"] .dsm-avertissement { border-color: #8E1B5A; background: #F6E0EC; color: #5E1139; }
 /* Statuts du matériel (couleurs posées en ligne : !important) */
