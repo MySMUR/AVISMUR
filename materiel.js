@@ -1151,7 +1151,37 @@ const Materiel = (() => {
   }
 
   /**
-   * Envoi en maintenance, avec information sur le mur. `plan` : maintenance périodique arrivée à échéance (motif choisi d'office).
+   * Appareil envoyé en maintenance (action rapide, changement de statut, fiche, main courante) : proposer de publier
+   * une information sur le mur. Rien n'est demandé si le mur suit déjà cet appareil. `refus` : suite de « Non merci ».
+   */
+  function proposerPublicationMaintenance(f, { objet = 'maintenance', details = [], lieu = 'Service biomédical', refus = () => {} } = {}) {
+    if (typeof Infos === 'undefined' || !Infos.publier || (Infos.suiviMateriel && Infos.suiviMateriel(f.id))) { refus(); return; }
+    const auBiomed = lieu === 'Service biomédical';
+    let d;
+    const contenu = el('div', {},
+      el('p', { texte: `${nomAppareil(f)} : envoi en maintenance enregistré.` }),
+      el('p', { texte: 'Souhaitez-vous publier une information sur le mur d\'accueil pour prévenir l\'équipe ?' }),
+      el('div', { classe: 'mat-boutons' },
+        el('button', { type: 'button', classe: 'principal', texte: 'Publier une information', surclick: () => {
+          d.close();
+          Infos.publier({
+            types: ['information'], importance: 'normale',
+            titre: `${nomAppareil(f)} : ${objet}${auBiomed ? ' — au biomed' : ''}`,
+            texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '', ...details, auBiomed ? 'Au service biomédical.' : `Envoyé à : ${lieu}`].filter(Boolean).join('\n'),
+            materiel: f.id, suivi: auBiomed ? 'au-biomed' : false, // bouton « Récupéré » dans l'information
+            apres: () => ouvrirRapide(f.id),
+          });
+        } }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Non merci', surclick: () => { d.close(); refus(); } })));
+    d = fenetre('Publier une information ?', contenu);
+  }
+  /** Fiche enregistrée avec un nouveau statut « En maintenance » : même proposition. */
+  const proposerSiMaintenance = (avant, apres) => {
+    if (avant && avant.statut !== 'En maintenance' && apres.statut === 'En maintenance') proposerPublicationMaintenance(apres);
+  };
+
+  /**
+   * Envoi en maintenance, puis proposition d'information sur le mur. `plan` : maintenance périodique arrivée à échéance (motif choisi d'office).
    * « À amener » : l'appareil garde son statut, l'information porte le bouton « Envoyé au biomédical » ;
    * « Parti » : il passe « En maintenance » tout de suite et l'information porte le bouton « Récupéré ».
    */
@@ -1162,7 +1192,6 @@ const Materiel = (() => {
     const destination = selectListe([BIOMED, 'Fournisseur / constructeur', 'Autre'], BIOMED);
     const texte = el('textarea', { rows: '3', placeholder: 'Précisions (n° de bon, interlocuteur, matériel de remplacement…)' });
     const peutPublier = typeof Infos !== 'undefined' && Boolean(Infos.publier);
-    const publier = el('input', { type: 'checkbox', coche: peutPublier });
     const groupe = nouvelId();
     const radio = (coche) => { const r = el('input', { type: 'radio', surchange: () => maj() }); r.name = groupe; r.checked = coche; return r; };
     const aAmener = radio(false);
@@ -1170,13 +1199,11 @@ const Materiel = (() => {
     const aide = el('p', { classe: 'aide-question' });
     const valider = el('button', { type: 'submit', classe: 'principal' });
     const champDestination = champ('Envoyé à', destination);
-    const lignePublier = el('label', { classe: 'mat-case-libelle' }, publier, el('span', { texte: 'Publier une information sur le mur' }));
     function maj() {
       champDestination.hidden = aAmener.checked;
-      lignePublier.hidden = aAmener.checked || !peutPublier;
       aide.textContent = aAmener.checked
         ? 'Une information est publiée sur le mur ; l\'appareil passera « En maintenance » avec le bouton « Envoyé au biomédical ».'
-        : 'L\'appareil passe « En maintenance » ; c\'est consigné dans sa main courante.';
+        : 'L\'appareil passe « En maintenance » ; c\'est consigné dans sa main courante. Une information pour le mur vous est proposée ensuite.';
       valider.textContent = aAmener.checked ? 'Préparer l\'information' : 'Envoyer en maintenance';
     }
     maj();
@@ -1193,18 +1220,15 @@ const Materiel = (() => {
           description: [`Motif : ${motif.value}${plan && motif.value === PERIODIQUE ? ` — ${plan.libelle}, échéance ${dateFr(plan.prochaine)}` : ''}`, precisions].filter(Boolean).join('\n'),
         })) { aide.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).'; return; }
         d.close();
-        if (!amener && !(peutPublier && publier.checked)) { ouvrirRapide(f.id); return; }
-        const auBiomed = lieu === BIOMED;
         const objet = motif.value === PERIODIQUE ? 'maintenance périodique' : motif.value === 'Autre' ? 'maintenance' : motif.value.toLowerCase();
+        const details = [plan && motif.value === PERIODIQUE ? `${plan.libelle} : échéance ${dateFr(plan.prochaine)}` : '', precisions];
+        if (!amener) { proposerPublicationMaintenance(f, { objet, details, lieu, refus: () => ouvrirRapide(f.id) }); return; }
         const ou = texteEmplacement(f);
         Infos.publier({
-          types: ['information'], importance: amener && plan && plan.prochaine < aujourdhui() ? 'importante' : 'normale',
-          titre: `${nomAppareil(f)} : ${objet}${amener ? ' — à amener au biomed' : auBiomed ? ' — au biomed' : ''}`,
-          texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '',
-            plan && motif.value === PERIODIQUE ? `${plan.libelle} : échéance ${dateFr(plan.prochaine)}` : '', precisions,
-            amener && ou ? `Dernier contenant : ${ou}` : '',
-            amener ? 'À amener au service biomédical.' : auBiomed ? 'Au service biomédical.' : `Envoyé à : ${lieu}`].filter(Boolean).join('\n'),
-          materiel: f.id, suivi: amener ? true : auBiomed ? 'au-biomed' : false,
+          types: ['information'], importance: plan && plan.prochaine < aujourdhui() ? 'importante' : 'normale',
+          titre: `${nomAppareil(f)} : ${objet} — à amener au biomed`,
+          texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '', ...details, ou ? `Dernier contenant : ${ou}` : '', 'À amener au service biomédical.'].filter(Boolean).join('\n'),
+          materiel: f.id, suivi: true,
           apres: () => ouvrirRapide(f.id), // la fiche confirme : statut et information sur le mur
         });
       },
@@ -1213,7 +1237,7 @@ const Materiel = (() => {
     peutPublier ? el('fieldset', { classe: 'mat-cadre' }, el('legend', { texte: 'Où en est l\'appareil ?' }),
       el('label', { classe: 'mat-case-libelle' }, parti, el('span', { texte: 'Il part maintenant' })),
       el('label', { classe: 'mat-case-libelle' }, aAmener, el('span', { texte: 'Il reste à amener au biomédical' }))) : null,
-    champDestination, champ('Précisions (facultatif)', texte), lignePublier, aide,
+    champDestination, champ('Précisions (facultatif)', texte), aide,
     el('div', { classe: 'mat-boutons' }, boutonRetourRapide({ close: () => d.close() }, f), valider));
     d = fenetre(`${plan ? 'Maintenance périodique' : 'Envoyer en maintenance'} · ${nomAppareil(f)}`, contenu);
   }
@@ -1685,7 +1709,7 @@ const Materiel = (() => {
       el('div', { classe: 'mat-boutons', role: 'group', 'aria-label': 'Nouveau statut' }, choix.map((n) => {
         const b = el('button', { type: 'button', classe: `cfg-bouton mat-pastille statut-${normaliser(n).replace(/\W+/g, '-')}`, texte: n,
           disabled: n === (f.statut || 'En service'), style: styleStatut(n),
-          surclick: () => { d.close(); enfiler('definirSituationMateriel', { materiel: f.id, statut: n, date: aujourdhui(), idSaisie: idFiche() }); } });
+          surclick: () => { d.close(); enfiler('definirSituationMateriel', { materiel: f.id, statut: n, date: aujourdhui(), idSaisie: idFiche() }); proposerSiMaintenance(f, { ...f, statut: n }); } });
         return b;
       })),
       estAdmin() ? el('p', {}, el('button', { type: 'button', classe: 'lien', texte: 'Gérer la liste des statuts', surclick: () => { d.close(); ouvrirStatuts(); } })) : null,
@@ -2030,7 +2054,7 @@ const Materiel = (() => {
       d.close();
       const autres = fiches().filter((x) => x.id !== fiche.id && enService(x) && (x.type === (f ? f.type : fiche.type) || (fiche.modele && x.modele === fiche.modele)));
       if (changes.length && autres.length) proposerRepercussion(fiche, f, changes, autres);
-      else enfiler('enregistrerMateriel', { fiches: [fiche] });
+      else { enfiler('enregistrerMateriel', { fiches: [fiche] }); proposerSiMaintenance(f, fiche); }
     }
 
     const contenu = el('form', {
@@ -2139,9 +2163,10 @@ const Materiel = (() => {
             if (conflit) { window.alert(conflit); return; }
             d.close();
             enfiler('enregistrerMateriel', { fiches: lot });
+            proposerSiMaintenance(ancienne, fiche);
           },
         }),
-        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Seulement cet appareil', surclick: () => { d.close(); enfiler('enregistrerMateriel', { fiches: [fiche] }); } })));
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Seulement cet appareil', surclick: () => { d.close(); enfiler('enregistrerMateriel', { fiches: [fiche] }); proposerSiMaintenance(ancienne, fiche); } })));
     d = fenetre('Répercuter les modifications', contenu, { large: true });
   }
 
@@ -2294,6 +2319,8 @@ const Materiel = (() => {
           materiels: [...cibles], date: e.date.value, type: e.type.value, description: e.description.value.trim(),
           intervenant: e.intervenant.value.trim(), prochaineRevision: blocProchaine.hidden ? '' : e.prochaine.value, maintenance: blocPlan.hidden ? '' : e.plan.value,
         });
+        const seul = e.type.value === 'Envoi en maintenance' && cibles.size === 1 ? toutes.find((x) => cibles.has(x.id)) : null;
+        if (seul) proposerPublicationMaintenance(seul, { details: [e.description.value.trim()], lieu: e.intervenant.value.trim() && !/biom/i.test(e.intervenant.value) ? e.intervenant.value.trim() : undefined });
       },
     },
     el('fieldset', { classe: 'mat-cadre' }, el('legend', { texte: 'Appareils concernés' }), listeCibles, ajout),
