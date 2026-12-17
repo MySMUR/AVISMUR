@@ -728,6 +728,8 @@ const Inventaires = (() => {
   const requisIci = (c, a) => Boolean(lieuRequis(c, a));
   /** Facultatif là où se trouve le contenant (à utiliser en vérification ; estFacultatif = le réglage de l'article). */
   const facultatifIci = (c, a) => estFacultatif(a) && !requisIci(c, a);
+  /** Date de péremption absente à réclamer (« ? », « date à saisir ») : jamais pour un article facultatif là où il se trouve. */
+  const dateAReclamer = (c, a, niveau) => niveau === 'sans-date' && !facultatifIci(c, a);
   /** Article à durée de vie en mois (détecteur de CO) : champ « mois restants » une fois l'article présent ; à 2 mois ou moins, consigne « Commander… » sur le mur. */
   const suiviMois = (a) => Boolean(a && a.moisRestants === true);
   const SEUIL_MOIS = 2;
@@ -1365,7 +1367,7 @@ const Inventaires = (() => {
         const p = etatPeremption(datePeremption(c.id, a.id)).niveau;
         if (p === 'perime') b.perimes += 1;
         else if (p === 'proche') b.proches += 1;
-        else if (p === 'sans-date') b.sansDate += 1;
+        else if (dateAReclamer(c, a, p)) b.sansDate += 1;
       });
     });
     b.complet = b.total > 0 && b.faits === b.total;
@@ -4668,7 +4670,7 @@ const Inventaires = (() => {
           echeance.textContent = p.texte;
           li.className = `inv-article ${p.niveau}`;
           // Repère visible même dates masquées : seulement quand il y a quelque chose à voir.
-          repere.hidden = p.niveau === 'ok';
+          repere.hidden = p.niveau === 'ok' || (p.niveau === 'sans-date' && !dateAReclamer(c, a, p.niveau));
           if (p.niveau === 'perime' || p.niveau === 'proche') repere.replaceChildren(logoPeremption(p.niveau, 'inv-repere-date-icone'));
           else repere.textContent = '?';
           repere.setAttribute('aria-label', `${nomArticle(a)} : ${p.texte}. Afficher sa date de péremption`);
