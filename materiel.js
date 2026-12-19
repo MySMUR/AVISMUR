@@ -381,7 +381,7 @@ const Materiel = (() => {
           }
           attente.add(f.id);
         }
-      } else if (e.action === 'avancerDepart' && String(d.id).startsWith('M|')) {
+      } else if (e.action === 'avancerDepart' && d.etape !== 'programmer' && String(d.id).startsWith('M|')) {
         // Étape d'un départ (departs.js) : entrée de main courante et statut, comme le serveur (Departs.gs).
         const f = parId.get(String(d.id).split('|')[1]);
         if (f) {
@@ -1070,6 +1070,7 @@ const Materiel = (() => {
       el('div', { classe: 'mat-rapide-actions' },
         depart ? action(depart.etape === 'a-amener' ? '🚚' : '✅', Departs.texteBouton(depart), depart.etape === 'a-amener' ? 'L\'appareil passe « En maintenance »' : 'Compte rendu du retour, remise en service',
           () => { d.close(); Departs.ouvrirEtape(depart.id, Departs.etapeSuivante(depart), () => { rendre(); ouvrirRapide(f.id); }); }) : null,
+        depart && depart.etape === 'a-amener' ? action('📅', Departs.texteDate(depart), 'Jour prévu pour l\'amener', () => { d.close(); Departs.ouvrirDate(depart.id, () => { rendre(); ouvrirRapide(f.id); }); }) : null,
         depart ? action('✖', 'Annuler le départ', 'Avec un motif', () => { d.close(); Departs.ouvrirEtape(depart.id, 'annule', () => { rendre(); ouvrirRapide(f.id); }); }) : null,
         periodique && !depart ? action('📅', 'Envoyer en maintenance périodique', periodique.texte, () => { d.close(); rapideMaintenance(f, periodique.plan); }) : null,
         attendue ? action('✅', attendue.titre, attendue.detail, () => { d.close(); attendue.lancer(); }) : null,

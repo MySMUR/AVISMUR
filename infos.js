@@ -226,7 +226,9 @@ const Infos = (() => {
       ...i,
       suivi: '',
       titre: (i.titre || '').replace(/ — (à amener au|au) (biomed|garage)$/, ''),
-      texte: (i.texte || '').replace(/\n?^(À amener au|Au) service biomédical\.$/m, ''),
+      texte: (i.texte || '').replace(/\n?^(À amener au|Au) service biomédical\.$/m, '')
+        // Date reprise dans le texte à la publication : la pastille porte la date à jour.
+        .replace(/^(Rendez-vous|Départ prévu) le \d{2}\/\d{2}\/\d{4}\.\n?/m, '').trim(),
       ...(!Departs.ouvert(d) && !i.terminee ? { terminee: fin.le, termineePar: fin.par } : {}),
     };
   }

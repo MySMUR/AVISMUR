@@ -49,6 +49,11 @@ const Departs = (() => {
     if (e.action === 'avancerDepart') {
       return liste.map((d) => {
         if (d.id !== x.id || !ouvert(d) || d.etape === x.etape) return d;
+        if (x.etape === 'programmer') { // date prévue changée : l'étape reste « à amener »
+          const prevu = x.prevu || '';
+          if (d.etape !== 'a-amener' || prevu === (d.prevu || '')) return d;
+          return { ...d, prevu, journal: [...d.journal, { e: 'programme', le: e.date, par: e.agent || '', prevu, ancien: d.prevu || '' }], enAttente: true };
+        }
         const pas = { e: x.etape, le: e.date, par: e.agent || '' };
         ['texte', 'reserves', 'km', 'prochainCT', 'prochaine'].forEach((c) => { if (x[c]) pas[c] = x[c]; });
         const suite = x.etape === 'parti' ? { lieu: x.lieu || d.lieu, retour: x.retour || '' } : {};
@@ -84,7 +89,13 @@ const Departs = (() => {
     if (d.genre === 'V') return { 'a-amener': `À amener au garage${le}`, parti: d.lieu ? `Au garage · ${d.lieu}` : 'Au garage', revenu: 'Revenu du garage', annule: 'Départ annulé' }[etape];
     return { 'a-amener': `À amener · ${ou(d)}${le && ` ·${le}`}`, parti: `Parti · ${ou(d)}`, revenu: `Revenu · ${ou(d)}`, annule: 'Départ annulé' }[etape];
   }
-  const PICTOS = { 'a-amener': '📦', parti: '🚚', revenu: '✅', annule: '✖' };
+  /** Étape du journal : la date affichée est celle de l'époque, pas la date actuelle. */
+  function libellePas(d, j) {
+    if (j.e !== 'programme') return libelle({ ...d, lieu: j.lieu || d.lieu, prevu: j.prevu || '' }, j.e);
+    if (!j.prevu) return `Date retirée (prévue le ${dateFr(j.ancien)})`;
+    return j.ancien ? `Date changée : ${dateFr(j.ancien)} → ${dateFr(j.prevu)}` : `Date fixée au ${dateFr(j.prevu)}`;
+  }
+  const PICTOS = { programme: '📅', 'a-amener': '📦', parti: '🚚', revenu: '✅', annule: '✖' };
 
   /** Pastilles d'étape : toujours en toutes lettres (la couleur n'est jamais seule à porter l'information). */
   function pastilles(d) {
@@ -109,8 +120,9 @@ const Departs = (() => {
     return [
       el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => ouvrirEtape(d.id, etapeSuivante(d), apres) },
         el('span', { 'aria-hidden': 'true', texte: `${PICTOS[etapeSuivante(d)]} ` }), texteBouton(d)),
+      d.etape === 'a-amener' ? el('button', { type: 'button', classe: 'info-bouton', texte: texteDate(d), surclick: () => ouvrirDate(d.id, apres) }) : null,
       el('button', { type: 'button', classe: 'info-bouton', texte: 'Annuler le départ', surclick: () => ouvrirEtape(d.id, 'annule', apres) }),
-    ];
+    ].filter(Boolean);
   }
 
   function detailPas(j) {
@@ -135,7 +147,7 @@ const Departs = (() => {
       d ? [
         el('p', { classe: 'depart-etat' }, pastilles(d)),
         el('ol', { classe: 'depart-etapes' }, d.journal.map((j) => el('li', {},
-          el('strong', {}, el('span', { 'aria-hidden': 'true', texte: `${PICTOS[j.e] || ''} ` }), libelle({ ...d, lieu: j.lieu || d.lieu }, j.e)), ` · ${moment(j.le)}${j.par ? ` · ${j.par}` : ''}`,
+          el('strong', {}, el('span', { 'aria-hidden': 'true', texte: `${PICTOS[j.e] || ''} ` }), libellePas(d, j)), ` · ${moment(j.le)}${j.par ? ` · ${j.par}` : ''}`,
           detailPas(j).map((t) => el('span', { classe: 'depart-detail', texte: t }))))),
         ouvert(d) ? el('div', { classe: 'depart-boutons' }, boutons(d, apres)) : null,
       ] : null,
@@ -274,6 +286,38 @@ const Departs = (() => {
       el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Fermer', surclick: () => f.close() }))));
   }
 
+  const texteDate = (d) => (d.prevu ? 'Changer la date' : 'Ajouter une date');
+
+  /** Date prévue d'un départ pas encore parti : ajoutée, déplacée ou retirée (champ vide). */
+  function ouvrirDate(id, apres) {
+    const d = parId(id);
+    if (!d || d.etape !== 'a-amener') return;
+    const message = el('p', { classe: 'message erreur', role: 'alert' });
+    const date = el('input', { type: 'date', min: aujourdhui(), valeur: d.prevu || '' });
+    const f = fenetre(`${texteDate(d)} · ${d.nom || d.cible}`, el('form', {
+      classe: 'mat-form', novalidate: true,
+      sursubmit: (e) => {
+        e.preventDefault();
+        const prevu = date.value;
+        message.textContent = '';
+        if (prevu === (d.prevu || '')) {
+          if (prevu) f.close(); else { message.textContent = 'Indiquez une date.'; date.focus(); }
+          return;
+        }
+        if (prevu && prevu < aujourdhui()) { message.textContent = 'Cette date est déjà passée.'; date.focus(); return; }
+        if (!App.mettreEnFile({ action: 'avancerDepart', donnees: { id, etape: 'programmer', prevu }, agent: App.agent() })) { message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).'; return; }
+        f.close();
+        signaler();
+        if (apres) apres();
+      },
+    },
+    champ('Départ prévu le', date, d.prevu ? `Date actuelle : ${dateFr(d.prevu)}. Videz le champ si la nouvelle date n'est pas connue.` : ''),
+    message,
+    el('div', { classe: 'mat-boutons' },
+      el('button', { type: 'submit', classe: 'principal', texte: 'Enregistrer la date' }),
+      el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Fermer', surclick: () => f.close() }))));
+  }
+
   /** Véhicule remis disponible, ou appareil remis en service, depuis un autre écran alors qu'il est noté parti. */
   function surSaisie(saisie) {
     const x = saisie.donnees || {};
@@ -313,6 +357,6 @@ const Departs = (() => {
       if (apres !== serveur) garder(apres.map(({ enAttente, ...d }) => d));
     },
     oublier() { serveur = []; try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } },
-    departDepasse, surSaisie, reference, parId, ouvertPour, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
+    departDepasse, texteDate, ouvrirDate, surSaisie, reference, parId, ouvertPour, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
   };
 })();
