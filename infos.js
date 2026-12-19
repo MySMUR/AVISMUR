@@ -732,6 +732,7 @@ const Infos = (() => {
       type: 'button', classe: 'info-deplier', 'aria-expanded': String(deplie),
       surclick: () => { if (deplie) deplies.delete(info.id); else deplies.add(info.id); rendre(); },
     }, iconeStatut(info, dep), icone(type.icone), el('span', { classe: 'info-titre-texte', texte: info.titre }),
+    deplie ? null : miniature(info),
     nbCom ? el('span', { classe: 'info-nb-com', 'aria-label': `${nbCom} commentaire${nbCom > 1 ? 's' : ''}`, texte: `💬 ${nbCom}` }) : null,
     el('span', { classe: 'info-chevron', 'aria-hidden': 'true', texte: '▾' }))),
     !deplie ? null : el('div', { classe: 'info-corps' },
@@ -1009,6 +1010,53 @@ const Infos = (() => {
         ? el('a', { classe: 'pj-puce', href: p.url, target: '_blank', rel: 'noopener noreferrer' },
           el('span', { 'aria-hidden': 'true', texte: '🔗' }), el('span', { classe: 'pj-nom', texte: p.nom || domaine(p.url) }))
         : boutonDocument(p)))) : null);
+  }
+
+  // Miniatures des encadrés repliés : réduites et gardées sur l'appareil (affichage immédiat, même hors ligne).
+  const CLE_MINIATURES = 'avismur_miniatures';
+  const MINIATURES_MAX = 40;
+  let miniatures = null; // [[id de la pièce, image réduite]], la plus ancienne d'abord
+  function lireMiniatures() {
+    if (!miniatures) {
+      try { miniatures = JSON.parse(localStorage.getItem(CLE_MINIATURES)) || []; } catch (e) { miniatures = []; }
+    }
+    return miniatures;
+  }
+  async function reduireMiniature(id, src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const cote = Math.min(image.naturalWidth, image.naturalHeight);
+    const toile = document.createElement('canvas');
+    toile.width = 144; toile.height = 144;
+    toile.getContext('2d').drawImage(image, (image.naturalWidth - cote) / 2, (image.naturalHeight - cote) / 2, cote, cote, 0, 0, 144, 144);
+    const petite = toile.toDataURL('image/jpeg', 0.7);
+    miniatures = lireMiniatures().filter(([x]) => x !== id).concat([[id, petite]]).slice(-MINIATURES_MAX);
+    try { localStorage.setItem(CLE_MINIATURES, JSON.stringify(miniatures)); } catch (e) { /* stockage plein : gardée en mémoire seulement */ }
+    return petite;
+  }
+
+  /** Première photo de l'information, en miniature dans l'en-tête replié. Un toucher déplie l'encadré, comme le titre. */
+  function miniature(info) {
+    const photos = (info.pieces || []).map(piece).filter((p) => p.t === 'photo');
+    const p = photos[0];
+    if (!p || !(p.donnees || p.id)) return null;
+    const img = el('img', { alt: '', classe: 'info-miniature-img' });
+    const cadre = el('span', { classe: 'info-miniature', role: 'img', 'aria-label': `${photos.length} photo${photos.length > 1 ? 's' : ''}` }, img,
+      photos.length > 1 ? el('span', { classe: 'info-miniature-nb', texte: `+${photos.length - 1}` }) : null);
+    const deja = p.donnees || (lireMiniatures().find(([id]) => id === p.id) || [])[1];
+    if (deja) { img.src = deja; return cadre; }
+    cadre.classList.add('chargement');
+    const charger = () => chargerPiece(p.id).then((src) => reduireMiniature(p.id, src))
+      .then((src) => { img.src = src; cadre.classList.remove('chargement'); })
+      .catch(() => cadre.remove()); // hors ligne : pas de cadre vide ; nouvel essai au prochain affichage
+    // Téléchargée seulement quand l'encadré arrive à l'écran (pas pour les informations terminées, repliées en bas).
+    if (typeof IntersectionObserver === 'undefined') charger();
+    else {
+      const guet = new IntersectionObserver((vues) => { if (vues.some((v) => v.isIntersecting)) { guet.disconnect(); charger(); } }, { rootMargin: '150px' });
+      guet.observe(cadre);
+    }
+    return cadre;
   }
 
   function vignette(p) {
@@ -1638,6 +1686,8 @@ const Infos = (() => {
       deplies.clear();
       brouillons.clear();
       editions.clear();
+      miniatures = null;
+      try { localStorage.removeItem(CLE_MINIATURES); } catch (e) { /* stockage indisponible */ }
       brouillonsCommandes.clear();
       correctionsCommandes.clear();
       cachePieces.clear();

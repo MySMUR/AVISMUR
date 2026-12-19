@@ -107,6 +107,8 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 
 **Commentaires** : l'auteur d'un commentaire peut en corriger le texte (« Modifier » ; la mention « (modifié) » s'affiche ensuite, sans nouvelle notification) ou le retirer. Le droit COMMUNICATION permet de retirer ceux des autres, pas de les modifier. Fonctionne aussi hors ligne, même sur un commentaire pas encore envoyé.
 
+**Miniature** : encadré replié, la première photo jointe s'affiche en petit (« +2 » s'il y en a d'autres). Réduite et gardée sur l'appareil (40 au plus), effacée à la déconnexion.
+
 **Départs et retours** (`departs.js`) : appareil envoyé au biomédical (ou ailleurs), véhicule au garage. Même cycle : à amener → parti → revenu, ou annulé (tout agent, motif obligatoire).
 
 - Le dossier s'ouvre avec le signalement, l'envoi en maintenance ou le passage au garage, même si aucune information n'est publiée. Un seul départ en cours par appareil ou véhicule.
