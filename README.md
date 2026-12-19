@@ -105,6 +105,8 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 
 **Mettre fin** : tout le monde peut mettre fin à une information jugée obsolète (« Clôturer », avec confirmation) ; le nom de la personne est noté.
 
+**Commentaires** : l'auteur d'un commentaire peut en corriger le texte (« Modifier » ; la mention « (modifié) » s'affiche ensuite, sans nouvelle notification) ou le retirer. Le droit COMMUNICATION permet de retirer ceux des autres, pas de les modifier. Fonctionne aussi hors ligne, même sur un commentaire pas encore envoyé.
+
 **Hors ligne** : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin passe par la file d'attente (« En attente d'envoi » sur la carte). Une publication pas encore envoyée peut être annulée.
 
 ### Notifications push

@@ -2455,7 +2455,12 @@ details.inv-tb-legende li { display: inline-flex; align-items: center; gap: 0.35
 .commentaire.attente { opacity: 0.75; border: 1px dashed var(--trait); }
 .commentaire-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0; font-size: 0.85rem; color: var(--gris); }
 .commentaire-meta strong { color: var(--encre); }
-.commentaire-retirer { margin-left: auto; font-size: 0.85rem; }
+.commentaire-actions { display: flex; gap: 1rem; margin-left: auto; }
+.commentaire-actions .lien { font-size: 0.85rem; }
+.commentaire-edition { display: flex; flex-direction: column; gap: 0.5rem; }
+.commentaire-edition textarea { width: 100%; resize: vertical; }
+.commentaire-edition-boutons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.commentaire-edition .envoyer { color: #fff; background: var(--bleu); border-color: var(--bleu); }
 .commentaire-texte { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .commentaire-saisie { display: flex; flex-direction: column; gap: 0.5rem; }
 .commentaire-saisie textarea { width: 100%; resize: vertical; }

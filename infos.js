@@ -9,6 +9,7 @@
  * Pièces jointes : photos (réduites à 1280 px), documents (PDF, Office, texte ; 2 Mo au plus) et liens,
  * jusqu'à 6 par information ou commentaire. Commentaires : tout agent peut commenter une information
  * (bouton « Commenter » de la carte) ; l'auteur de l'information et les autres commentateurs sont notifiés.
+ * L'auteur d'un commentaire peut en corriger le texte (« Modifier », mention « modifié » ensuite) ou le retirer.
  *
  * Classement : urgentes en tête, puis en cours (importance, puis les plus récentes), à venir
  * (par date de début), et terminées depuis moins d'une semaine (repliées).
@@ -21,7 +22,7 @@
  *
  * Hors ligne : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin
  * passe par la file d'attente de app.js (actions « creerInfo », « terminerInfo », « commenterInfo »,
- * « supprimerCommentaire »). Backend : Infos.gs, CommentairesInfos.gs, PiecesJointes.gs et Push.gs (dépôt AVISMUR-backend).
+ * « modifierCommentaire », « supprimerCommentaire »). Backend : Infos.gs, CommentairesInfos.gs, PiecesJointes.gs et Push.gs (dépôt AVISMUR-backend).
  */
 const Infos = (() => {
   const CLE_MUR = 'avismur_infos';
@@ -987,14 +988,23 @@ const Infos = (() => {
   const brouillons = new Map(); // id d'information → { texte, pieces } (garde la saisie entre deux affichages)
   const brouillon = (id) => { if (!brouillons.has(id)) brouillons.set(id, { texte: '', pieces: [] }); return brouillons.get(id); };
 
+  const editions = new Map(); // commentaires en cours de modification : cleCommentaire → texte saisi
+  /** Clé stable d'un commentaire, la même avant et après son envoi au serveur. */
+  const cleCommentaire = (c) => c.saisie || c.id;
+
   /** Commentaires reçus du serveur + ceux qui attendent dans la file d'attente de cet appareil. */
   function commentairesDe(info) {
     const file = App.fileAttente();
     const retires = new Set(file.filter((e) => e.action === 'supprimerCommentaire').map((e) => e.donnees.id));
     const locaux = file.filter((e) => e.action === 'commenterInfo' && e.donnees.info === info.id).map((e) => ({
-      ...e.donnees, id: `local-${e.id}`, idFile: e.id, auteur: e.agent || agent(), creee: e.date, enAttente: true,
+      ...e.donnees, id: `local-${e.id}`, idFile: e.id, saisie: e.id, auteur: e.agent || agent(), creee: e.date, enAttente: true,
     }));
-    return (info.commentaires || []).filter((c) => !retires.has(c.id)).concat(locaux);
+    // Corrections pas encore envoyées : la dernière saisie l'emporte.
+    const corrections = file.filter((e) => e.action === 'modifierCommentaire').map((e) => ({ ...e.donnees, date: e.date }));
+    return (info.commentaires || []).filter((c) => !retires.has(c.id)).concat(locaux).map((c) => {
+      const m = corrections.filter((x) => (x.id ? x.id === c.id : x.saisie === c.saisie)).pop();
+      return m ? { ...c, texte: m.texte, modifie: m.date, enAttente: true } : c;
+    });
   }
 
   function filCommentaires(info, commentaires) {
@@ -1009,10 +1019,14 @@ const Infos = (() => {
       commentaires.length ? el('ul', { classe: 'commentaires' }, commentaires.map((c) => el('li', { classe: `commentaire${c.enAttente ? ' attente' : ''}` },
         el('p', { classe: 'commentaire-meta' },
           el('strong', { texte: c.auteur || '' }), c.creee ? ` · ${relatif(c.creee)}` : '',
+          c.modifie ? el('span', { title: `Modifié ${relatif(c.modifie)}`, texte: '(modifié)' }) : null,
           c.enAttente ? el('span', { classe: 'info-pastille attente', texte: 'En attente d\'envoi' }) : null,
-          c.auteur === agent() || admin
-            ? el('button', { type: 'button', classe: 'lien commentaire-retirer', texte: 'Retirer', surclick: () => retirerCommentaire(c) }) : null),
-        c.texte ? el('p', { classe: 'commentaire-texte', texte: c.texte }) : null,
+          (c.auteur === agent() || admin) && !editions.has(cleCommentaire(c))
+            ? el('span', { classe: 'commentaire-actions' },
+              c.auteur === agent() ? el('button', { type: 'button', classe: 'lien', texte: 'Modifier', surclick: () => ouvrirEdition(c) }) : null,
+              el('button', { type: 'button', classe: 'lien', texte: 'Retirer', surclick: () => retirerCommentaire(c) })) : null),
+        editions.has(cleCommentaire(c)) ? editionCommentaire(c)
+          : (c.texte ? el('p', { classe: 'commentaire-texte', texte: c.texte }) : null),
         affichagePieces(c.pieces)))) : el('p', { classe: 'info-note', texte: 'Aucun commentaire pour l\'instant.' }),
       el('form', { classe: 'commentaire-saisie', novalidate: true, sursubmit: (e) => { e.preventDefault(); envoyerCommentaire(info); } },
         el('label', { for: idTexte, classe: 'invisible', texte: 'Commentaire' }),
@@ -1036,8 +1050,58 @@ const Infos = (() => {
     rendre();
   }
 
+  function ouvrirEdition(c) {
+    editions.set(cleCommentaire(c), c.texte || '');
+    rendre();
+    const champ = zone.querySelector(`[data-edition="${CSS.escape(cleCommentaire(c))}"] textarea`);
+    if (champ) { champ.focus(); champ.setSelectionRange(champ.value.length, champ.value.length); }
+  }
+
+  /** Texte du commentaire modifiable sur place (les pièces jointes ne changent pas). */
+  function editionCommentaire(c) {
+    const cle = cleCommentaire(c);
+    const idTexte = nouvelId();
+    const fermer = () => { editions.delete(cle); rendre(); };
+    const erreur = el('p', { classe: 'message erreur', role: 'status', hidden: true });
+    const signaler = (texte) => { erreur.textContent = texte; erreur.hidden = false; };
+    return el('form', {
+      classe: 'commentaire-edition', novalidate: true, 'data-edition': cle,
+      sursubmit: (e) => { e.preventDefault(); modifierCommentaire(c, signaler); },
+      surkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } },
+    },
+    el('label', { for: idTexte, classe: 'invisible', texte: 'Modifier le commentaire' }),
+    el('textarea', { id: idTexte, rows: '3', maxlength: '1000', valeur: editions.get(cle), surinput: (e) => { editions.set(cle, e.target.value); } }),
+    erreur,
+    el('div', { classe: 'commentaire-edition-boutons' },
+      el('button', { type: 'button', classe: 'info-bouton', texte: 'Annuler', surclick: fermer }),
+      el('button', { type: 'submit', classe: 'info-bouton envoyer', texte: 'Enregistrer' })));
+  }
+
+  function modifierCommentaire(c, signaler) {
+    const cle = cleCommentaire(c);
+    const texte = (editions.get(cle) || '').trim();
+    if (!texte && !(c.pieces || []).length) {
+      signaler('Un commentaire ne peut pas être vide. Pour l\'enlever : « Annuler », puis « Retirer ».');
+      return;
+    }
+    if (texte !== (c.texte || '')) {
+      // Commentaire pas encore envoyé : désigné par sa saisie, la correction part juste après lui.
+      const cible = c.idFile ? { saisie: c.idFile } : { id: c.id };
+      if (!App.mettreEnFile({ action: 'modifierCommentaire', donnees: { ...cible, texte }, agent: agent() })) {
+        signaler('Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).');
+        return;
+      }
+    }
+    editions.delete(cle);
+    avis = navigator.onLine ? { texte: '', classe: '' } : { texte: 'Modification enregistrée sur cet appareil : elle sera envoyée au retour du réseau.', classe: 'succes' };
+    rendre();
+  }
+
   function retirerCommentaire(c) {
-    if (c.enAttente) App.retirerDeFile(c.idFile);
+    // Corrections en attente devenues inutiles.
+    App.fileAttente().filter((e) => e.action === 'modifierCommentaire' && (e.donnees.id ? e.donnees.id === c.id : e.donnees.saisie === c.saisie))
+      .forEach((e) => App.retirerDeFile(e.id));
+    if (c.idFile) App.retirerDeFile(c.idFile);
     else App.mettreEnFile({ action: 'supprimerCommentaire', donnees: { id: c.id }, agent: agent() });
     rendre();
   }
@@ -1491,6 +1555,7 @@ const Infos = (() => {
       ouverts.clear();
       deplies.clear();
       brouillons.clear();
+      editions.clear();
       brouillonsCommandes.clear();
       correctionsCommandes.clear();
       cachePieces.clear();
