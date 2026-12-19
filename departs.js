@@ -60,8 +60,8 @@ const Departs = (() => {
     const cible = genre === 'V' ? x.vehicule : (x.materiel || (x.materiels || [])[0]);
     const id = reference(genre, cible, e.id);
     if (liste.some((d) => d.id === id || (d.genre === genre && d.cible === cible && ouvert(d)))) return liste;
-    const { etape, motif = '', lieu = '', retour = '', nom = '' } = x.depart;
-    return [...liste, { id, genre, cible, nom, etape, motif, lieu, retour, info: '', journal: [{ e: etape, le: e.date, par: e.agent || '', lieu, retour }], enAttente: true }];
+    const { etape, motif = '', lieu = '', prevu = '', retour = '', nom = '' } = x.depart;
+    return [...liste, { id, genre, cible, nom, etape, motif, lieu, prevu, retour, info: '', journal: [{ e: etape, le: e.date, par: e.agent || '', lieu, prevu, retour }], enAttente: true }];
   }
   const tous = () => (App.fileAttente ? App.fileAttente() : []).reduce(appliquer, serveur);
   const reference = (genre, cible, saisie) => `${genre}|${cible}|${saisie}`;
@@ -76,10 +76,13 @@ const Departs = (() => {
 
   // ---------- Textes ----------
   const enRetard = (d) => ouvert(d) && d.etape === 'parti' && Boolean(d.retour) && d.retour < aujourdhui();
+  /** Départ programmé dont la date est passée, toujours pas parti. */
+  const departDepasse = (d) => d.etape === 'a-amener' && Boolean(d.prevu) && d.prevu < aujourdhui();
   const ou = (d) => (d.genre === 'V' ? (d.lieu || 'garage') : (d.lieu || BIOMED));
   function libelle(d, etape = d.etape) {
-    if (d.genre === 'V') return { 'a-amener': 'À amener au garage', parti: d.lieu ? `Au garage · ${d.lieu}` : 'Au garage', revenu: 'Revenu du garage', annule: 'Départ annulé' }[etape];
-    return { 'a-amener': `À amener · ${ou(d)}`, parti: `Parti · ${ou(d)}`, revenu: `Revenu · ${ou(d)}`, annule: 'Départ annulé' }[etape];
+    const le = d.prevu ? ` le ${dateFr(d.prevu)}` : ''; // départ programmé
+    if (d.genre === 'V') return { 'a-amener': `À amener au garage${le}`, parti: d.lieu ? `Au garage · ${d.lieu}` : 'Au garage', revenu: 'Revenu du garage', annule: 'Départ annulé' }[etape];
+    return { 'a-amener': `À amener · ${ou(d)}${le && ` ·${le}`}`, parti: `Parti · ${ou(d)}`, revenu: `Revenu · ${ou(d)}`, annule: 'Départ annulé' }[etape];
   }
   const PICTOS = { 'a-amener': '📦', parti: '🚚', revenu: '✅', annule: '✖' };
 
@@ -89,6 +92,7 @@ const Departs = (() => {
       el('span', { classe: `info-pastille depart-${d.etape}`, texte: libelle(d) }),
       d.etape === 'parti' && d.retour && !enRetard(d) ? el('span', { classe: 'info-pastille depart-prevu', texte: `Retour prévu le ${dateFr(d.retour)}` }) : null,
       enRetard(d) ? el('span', { classe: 'info-pastille depart-retard', texte: `⚠ Retour en retard (prévu le ${dateFr(d.retour)})` }) : null,
+      departDepasse(d) ? el('span', { classe: 'info-pastille depart-retard', texte: '⚠ Date de départ dépassée' }) : null,
       d.enAttente ? el('span', { classe: 'info-pastille attente', texte: 'En attente d\'envoi' }) : null,
     ].filter(Boolean);
   }

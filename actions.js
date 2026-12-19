@@ -334,10 +334,13 @@ const Actions = (() => {
     const idLieu = id(); const idRetour = id();
     const champLieu = el('input', { type: 'text', id: idLieu, maxlength: '80', placeholder: 'Nom du garage' });
     const champRetour = el('input', { type: 'date', id: idRetour, min: new Date().toLocaleDateString('fr-CA') });
-    const blocDepart = el('div', {},
+    const idPrevu = id();
+    const champPrevu = el('input', { type: 'date', id: idPrevu, min: new Date().toLocaleDateString('fr-CA') });
+    const blocPrevu = el('div', { classe: 'champ' }, el('label', { for: idPrevu, texte: 'Rendez-vous prévu le (facultatif)' }), champPrevu);
+    const blocDepart = el('div', {}, blocPrevu,
       el('div', { classe: 'champ' }, el('label', { for: idLieu, texte: 'Garage (facultatif)' }), champLieu),
       el('div', { classe: 'champ' }, el('label', { for: idRetour, texte: 'Retour prévu (facultatif)' }), champRetour));
-    const majEtape = () => { blocDepart.hidden = etape !== 'parti' && etape !== 'a-amener'; };
+    const majEtape = () => { blocDepart.hidden = etape !== 'parti' && etape !== 'a-amener'; blocPrevu.hidden = etape !== 'a-amener'; };
     majEtape();
     const idCom = id();
     // Prochain contrôle technique : date connue pré-remplie ; cocher « Contrôle technique » propose dans un an.
@@ -365,28 +368,31 @@ const Actions = (() => {
         saisie.motifs = ordre.filter((o) => motifs.has(o));
         if (!saisie.motifs.length) { message(panneauGarage, 'Choisissez au moins un motif.', 'erreur'); return; }
         if (!depart && !etape) { message(panneauGarage, 'Indiquez où en est le véhicule.', 'erreur'); return; }
+        const prevu = etape === 'a-amener' ? champPrevu.value : '';
+        if (prevu && champRetour.value && champRetour.value < prevu) { message(panneauGarage, 'Le retour prévu est avant le rendez-vous.', 'erreur'); return; }
         saisie.motif = saisie.motifs.join(', ');
         if (champCT.value && champCT.value !== ctConnu) saisie.prochainCT = champCT.value;
         const nom = v.nom || v.id;
         const ref = App.identifiantUnique();
         const suivre = !depart && etape !== 'fini';
-        const dossier = suivre ? { etape, motif: saisie.motif, lieu: champLieu.value.trim(), retour: champRetour.value, nom } : undefined;
+        const dossier = suivre ? { etape, motif: saisie.motif, lieu: champLieu.value.trim(), prevu, retour: champRetour.value, nom } : undefined;
         if (!App.envoyerEvenement('garage', v.id, saisie, { id: ref, ...(dossier ? { depart: dossier } : {}) })) return;
         const origine = Departs.reference('V', v.id, ref);
         if (options.apres) apresFermeture = () => options.apres(origine);
-        else if (suivre) apresFermeture = () => suiteGarage(v, nom, etape, saisie, origine);
+        else if (suivre) apresFermeture = () => suiteGarage(v, nom, etape, saisie, origine, prevu);
         fermer();
       } }),
       options.apres ? el('button', { type: 'button', classe: 'lien', texte: 'Plus tard', surclick: fermer }) : boutonRetour(v, info, etatV));
   }
 
   /** Après un départ noté depuis le menu : disponibilité (jamais changée sans demander), puis information sur le mur. */
-  function suiteGarage(v, nom, etape, saisie, origine) {
+  function suiteGarage(v, nom, etape, saisie, origine, prevu) {
     const publier = () => dialogue('Publier sur le mur ?', [
       el('p', { texte: `Informer l'équipe du départ de ${nom} au garage (${saisie.motif.toLowerCase()}) ?` }),
       el('button', { type: 'button', classe: 'principal', texte: 'Publier sur le mur', surclick: () => {
         fermer();
-        Infos.publier({ types: ['vehicule', 'information'], importance: 'normale', origine, texte: saisie.commentaire,
+        Infos.publier({ types: ['vehicule', 'information'], importance: 'normale', origine,
+          texte: [prevu ? `Rendez-vous le ${prevu.split('-').reverse().join('/')}.` : '', saisie.commentaire].filter(Boolean).join('\n'), // lisible aussi dans la notification
           titre: `${nom}${etape === 'parti' ? ' au garage' : ''} : ${saisie.motif.toLowerCase()}${etape === 'parti' ? '' : ' — à amener au garage'}` });
       } }),
       el('button', { type: 'button', classe: 'lien', texte: 'Non merci', surclick: () => fermer() }),

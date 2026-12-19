@@ -111,6 +111,7 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 
 - Le dossier s'ouvre avec le signalement, l'envoi en maintenance ou le passage au garage, même si aucune information n'est publiée. Un seul départ en cours par appareil ou véhicule.
 - L'information publiée porte le bouton de l'étape suivante. « Clôturer » n'apparaît pas tant que ce n'est pas revenu ; l'information se clôt au retour. Retour prévu dépassé : pastille « Retour en retard ».
+- « À amener plus tard » : date de départ facultative, affichée partout avec l'étape ; date passée sans départ : « Date de départ dépassée ».
 - Véhicule : l'appli demande toujours avant de changer la disponibilité.
 - Véhicule remis disponible, ou appareil remis en service depuis un autre écran : l'appli propose d'enregistrer le retour.
 - Les étapes et les commentaires du mur restent visibles dans l'historique du véhicule et la main courante de l'appareil, sous l'entrée d'origine. Une information écrite librement n'est reliée à rien.

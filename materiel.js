@@ -1237,9 +1237,12 @@ const Materiel = (() => {
     const champDestination = champ('Envoyé à', destination);
     const retourPrevu = el('input', { type: 'date', min: aujourdhui() });
     const champRetour = champ('Retour prévu (facultatif)', retourPrevu);
+    const departPrevu = el('input', { type: 'date', min: aujourdhui() });
+    const champDepart = champ('Départ prévu le (facultatif)', departPrevu);
     function maj() {
       champDestination.hidden = aAmener.checked;
       champRetour.hidden = aAmener.checked;
+      champDepart.hidden = !aAmener.checked;
       aide.textContent = aAmener.checked
         ? 'Le départ est noté dans la main courante ; l\'appareil passera « En maintenance » quand quelqu\'un validera « Envoyé au biomédical ».'
         : 'L\'appareil passe « En maintenance » ; c\'est consigné dans sa main courante. Une information pour le mur vous est proposée ensuite.';
@@ -1259,7 +1262,7 @@ const Materiel = (() => {
         const origine = Departs.reference('M', f.id, ref);
         if (!enfiler('signalerMateriel', {
           materiel: f.id, date: aujourdhui(), type: amener ? 'Départ prévu' : 'Envoi en maintenance', statut: amener ? '' : 'En maintenance', destination: lieu,
-          depart: { etape: amener ? 'a-amener' : 'parti', motif: objet, lieu, retour: amener ? '' : retourPrevu.value, nom: nomAppareil(f) },
+          depart: { etape: amener ? 'a-amener' : 'parti', motif: objet, lieu, prevu: amener ? departPrevu.value : '', retour: amener ? '' : retourPrevu.value, nom: nomAppareil(f) },
           description: [`Motif : ${motif.value}${plan && motif.value === PERIODIQUE ? ` — ${plan.libelle}, échéance ${dateFr(plan.prochaine)}` : ''}`, precisions].filter(Boolean).join('\n'),
         }, ref)) { aide.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).'; return; }
         d.close();
@@ -1269,7 +1272,7 @@ const Materiel = (() => {
         Infos.publier({
           types: ['information'], importance: plan && plan.prochaine < aujourdhui() ? 'importante' : 'normale',
           titre: `${nomAppareil(f)} : ${objet} — à amener au biomed`,
-          texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '', ...details, ou ? `Dernier contenant : ${ou}` : '', 'À amener au service biomédical.'].filter(Boolean).join('\n'),
+          texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '', ...details, departPrevu.value ? `Départ prévu le ${dateFr(departPrevu.value)}.` : '', ou ? `Dernier contenant : ${ou}` : '', 'À amener au service biomédical.'].filter(Boolean).join('\n'),
           materiel: f.id, origine,
           apres: () => ouvrirRapide(f.id), // la fiche confirme : statut et information sur le mur
         });
@@ -1279,7 +1282,7 @@ const Materiel = (() => {
     peutPublier ? el('fieldset', { classe: 'mat-cadre' }, el('legend', { texte: 'Où en est l\'appareil ?' }),
       el('label', { classe: 'mat-case-libelle' }, parti, el('span', { texte: 'Il part maintenant' })),
       el('label', { classe: 'mat-case-libelle' }, aAmener, el('span', { texte: 'Il reste à amener au biomédical' }))) : null,
-    champDestination, champRetour, champ('Précisions (facultatif)', texte), aide,
+    champDestination, champDepart, champRetour, champ('Précisions (facultatif)', texte), aide,
     el('div', { classe: 'mat-boutons' }, boutonRetourRapide({ close: () => d.close() }, f), valider));
     d = fenetre(`${plan ? 'Maintenance périodique' : 'Envoyer en maintenance'} · ${nomAppareil(f)}`, contenu);
   }
