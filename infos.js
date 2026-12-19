@@ -20,6 +20,10 @@
  *
  * Rappels des commandes (pharmacie, magasin) : cartes hebdomadaires en tête de l'accueil, « Fait » ou « Complète » / « Incomplète » (RappelsCommandes.gs).
  *
+ * Départs et retours (appareil au biomédical, véhicule au garage, departs.js) : l'information porte les boutons d'étape du
+ * dossier, ne peut pas être clôturée avant le retour, et se clôt toute seule ensuite. Ses commentaires restent visibles dans
+ * l'historique de l'appareil ou du véhicule, sous l'entrée d'origine (champ « origine »).
+ *
  * Hors ligne : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin
  * passe par la file d'attente de app.js (actions « creerInfo », « terminerInfo », « commenterInfo »,
  * « modifierCommentaire », « supprimerCommentaire »). Backend : Infos.gs, CommentairesInfos.gs, PiecesJointes.gs et Push.gs (dépôt AVISMUR-backend).
@@ -176,7 +180,7 @@ const Infos = (() => {
     file.filter((e) => e.action === 'enregistrerSterilisation' && e.donnees && ['envoi', 'reception'].includes(e.donnees.operation))
       .forEach((e) => { steril[e.donnees.kit] = e; });
     return mur.infos.concat(locales).map((i0) => {
-      let i = i0;
+      let i = selonDepart(i0);
       const es = i.kit && steril[i.kit];
       if (es && ORDRE_STERIL.indexOf(i.suivi) !== -1) {
         const cibleS = es.donnees.operation === 'reception' ? 'steril-recupere' : 'steril-en-cours';
@@ -212,6 +216,20 @@ const Infos = (() => {
    * Le titre et le texte d'une information d'appareil en panne sont écrits à la publication (« — à amener au biomed »,
    * « À amener au service biomédical. ») : on les fait suivre l'étape réelle du suivi pour qu'ils ne contredisent pas la pastille.
    */
+  /** Information liée à un dossier de départ : l'étape est portée par la pastille, pas par le titre ; close avec le dossier. */
+  const departDe = (i) => (i.origine ? Departs.parId(i.origine) : null);
+  function selonDepart(i) {
+    const d = departDe(i);
+    if (!d) return i;
+    const fin = d.journal[d.journal.length - 1] || {};
+    return {
+      ...i,
+      suivi: '',
+      titre: (i.titre || '').replace(/ — (à amener au|au) (biomed|garage)$/, ''),
+      texte: (i.texte || '').replace(/\n?^(À amener au|Au) service biomédical\.$/m, ''),
+      ...(!Departs.ouvert(d) && !i.terminee ? { terminee: fin.le, termineePar: fin.par } : {}),
+    };
+  }
   const SUIVI_TITRE = { 'au-biomed': ' — au biomed', recupere: ' — récupéré du biomed' };
   const SUIVI_TEXTE = { 'au-biomed': 'Au service biomédical.', recupere: 'Récupéré du service biomédical.' };
   function selonSuivi(i) {
@@ -237,6 +255,7 @@ const Infos = (() => {
   const TITRE_MOIS_COMMANDEE = 'Commande effectuée, en attente de réception du détecteur de CO';
 
   function statut(info, aujourdhui) {
+    if (!info.terminee && info.debut <= aujourdhui && Departs.ouvert(departDe(info))) return 'encours'; // pas encore revenu
     if (info.terminee || (info.fin && info.fin < aujourdhui)) return 'terminee';
     if (info.debut > aujourdhui) return 'avenir';
     return 'encours';
@@ -257,7 +276,8 @@ const Infos = (() => {
     try {
       const rep = await App.appeler('lireInfos');
       if (rep.ok) {
-        mur = { aujourdhui: rep.aujourdhui, metier: rep.metier || '', types: rep.types && rep.types.length ? rep.types : TYPES_DEFAUT, infos: rep.infos || [], commandes: rep.commandes || mur.commandes || null, recu: new Date().toISOString() };
+        mur = { aujourdhui: rep.aujourdhui, metier: rep.metier || '', types: rep.types && rep.types.length ? rep.types : TYPES_DEFAUT, infos: rep.infos || [], commandes: rep.commandes || mur.commandes || null, rattachement: rep.rattachement || null, recu: new Date().toISOString() };
+        Departs.majServeur(rep.departs);
         try { localStorage.setItem(CLE_MUR, JSON.stringify(mur)); } catch (e) { /* stockage plein */ }
       } else if (/Action inconnue/.test(rep.erreur || '')) {
         avis = { texte: 'Le serveur n\'a pas encore le mur d\'informations : prévenez l\'administrateur (Infos.gs à installer).', classe: 'erreur' };
@@ -387,6 +407,7 @@ const Infos = (() => {
       blocNotifications(),
       blocRappelsCommandes(),
       blocRappelsMaintenance(),
+      blocRattachement(),
       avis.texte ? el('p', { classe: `message ${avis.classe}`, role: 'status', texte: avis.texte }) : null,
       barreFiltres(visibles, aujourdhui, portee),
     );
@@ -419,6 +440,22 @@ const Infos = (() => {
       }
       cible = '';
     }
+  }
+
+  /** Bilan du rattachement des anciennes informations (administrateur principal), une fois. */
+  function blocRattachement() {
+    const r = mur.rattachement;
+    const CLE_VU = 'avismur_rattachement_vu';
+    let vu = null;
+    try { vu = localStorage.getItem(CLE_VU); } catch (e) { /* stockage indisponible */ }
+    if (!r || vu) return null;
+    const restantes = r.restantes || [];
+    return el('section', { classe: 'mur-section', 'aria-label': 'Anciennes informations' },
+      el('div', { classe: 'mur-rappel' },
+        el('strong', { texte: 'Anciennes informations rattachées aux historiques' }),
+        el('p', { classe: 'info-note', texte: `${r.rattachees} rattachée(s), ${r.dossiers} départ(s) en cours repris, ${restantes.length} non rattachée(s).${r.erreur ? ` Erreur : ${r.erreur}` : ''}` }),
+        restantes.length ? el('details', {}, el('summary', { texte: 'Voir celles qui ne le sont pas' }), el('ul', {}, restantes.map((t) => el('li', { texte: t })))) : null,
+        el('button', { type: 'button', classe: 'info-bouton', texte: 'J\'ai vu', surclick: () => { try { localStorage.setItem(CLE_VU, '1'); } catch (e) { /* rien */ } mur.rattachement = null; rendre(); } })));
   }
 
   /** zone.append sans les éléments absents (append écrirait « null »). */
@@ -635,12 +672,15 @@ const Infos = (() => {
     const type = typeDe(info.type);
     const st = statut(info, aujourdhui);
     const tous = !info.destinataires || info.destinataires.length === METIERS.length;
-    const enConfirmation = confirmerFin === info.id;
+    const dep = departDe(info);
+    const departEnCours = Departs.ouvert(dep);
+    const enConfirmation = confirmerFin === info.id && !departEnCours;
     const pastilles = [];
     if (info.importance === 'urgente') pastilles.push(el('span', { classe: 'info-pastille urgente', texte: 'Urgent' }));
     else if (info.importance === 'importante') pastilles.push(el('span', { classe: 'info-pastille importante', texte: 'Important' }));
     if (st === 'encours' && info.fin === aujourdhui) pastilles.push(el('span', { classe: 'info-pastille dernier-jour', texte: 'Dernier jour' }));
     if (info.suivi) pastilles.push(el('span', { classe: `info-pastille suivi-${info.suivi}`, texte: LIBELLES_SUIVI[info.suivi] }));
+    if (dep) pastilles.push(...Departs.pastilles(info.enAttente ? { ...dep, enAttente: false } : dep)); // une seule pastille « En attente d'envoi »
     if (info.enAttente || info.finEnAttente || info.suiviEnAttente) pastilles.push(el('span', { classe: 'info-pastille attente', texte: 'En attente d\'envoi' }));
     // Commentaires : pas sur une information pas encore publiée (elle n'a pas d'identifiant sur le serveur).
     const commentaires = info.enAttente ? [] : commentairesDe(info);
@@ -687,7 +727,9 @@ const Infos = (() => {
       : el('div', { classe: 'info-actions' },
         boutonCommentaires,
         boutonSuivi(info),
-        st === 'terminee' ? null : el('button', {
+        departEnCours ? Departs.boutons(dep, rendre) : null,
+        // Départ en cours : c'est le retour (ou l'annulation) qui clôt l'information.
+        st === 'terminee' || (departEnCours && !info.enAttente) ? null : el('button', {
           type: 'button', classe: 'info-bouton', surclick: () => { confirmerFin = info.id; rendre(); focaliser(`[data-id="${CSS.escape(info.id)}"] .info-confirmation .danger`); },
         }, info.enAttente ? 'Annuler la publication' : 'Clôturer')),
     ouvert ? filCommentaires(info, commentaires) : null));
@@ -1127,7 +1169,7 @@ const Infos = (() => {
   // ---------- Publication ----------
   /**
    * Formulaire de publication. `prerempli` (facultatif, depuis un autre module) :
-   * { types: [ids de type préférés, dans l'ordre], importance, titre, texte, pieces, surPublie() }.
+   * { types: [ids de type préférés, dans l'ordre], importance, titre, texte, pieces, origine, surPublie() }.
    */
   function formulaire(prerempli = {}) {
     const actifs = typesActifs();
@@ -1219,6 +1261,7 @@ const Infos = (() => {
       };
       // Information d'un appareil en panne (depuis le suivi du matériel) : suivi du biomédical dans l'information.
       if (prerempli.materiel) { donnees.materiel = prerempli.materiel; donnees.suivi = prerempli.suivi === 'au-biomed' ? 'au-biomed' : prerempli.suivi === true; }
+      if (prerempli.origine) { donnees.origine = prerempli.origine; donnees.suivi = false; } // entrée d'historique d'origine (departs.js)
       const ok = App.mettreEnFile({ action: 'creerInfo', donnees, agent: agent() });
       if (!ok) {
         message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine : pièces jointes trop lourdes ?).';
@@ -1460,6 +1503,17 @@ const Infos = (() => {
     metier: () => mur.metier || '',
     /** Publication depuis un autre module (ex. contenant mobile à retrouver) : formulaire pré-rempli. */
     publier(prerempli) { formulaire(prerempli); },
+    /** Commentaires d'une entrée d'historique, si son information est encore sur le mur ; sinon null. */
+    commentairesOrigine(origine) {
+      const liste = mur.infos.filter((i) => i.origine && i.origine === origine);
+      return liste.length ? liste.flatMap((i) => commentairesDe(i)) : null;
+    },
+    affichagePieces,
+    /** Titre de l'information publiée pour cette entrée d'historique ('' si aucune). */
+    titreOrigine(origine) {
+      const i = infosAffichees().find((x) => x.origine === origine && !x.terminee);
+      return i ? i.titre : '';
+    },
     /** Information ouverte qui suit cet appareil au biomédical (à amener / au biomédical), sinon null. */
     suiviMateriel(id) {
       return infosAffichees().find((i) => i.materiel === id && ['a-amener', 'au-biomed'].includes(i.suivi) && statut(i, jour()) !== 'terminee') || null;
@@ -1501,6 +1555,7 @@ const Infos = (() => {
     /** Après connexion : abonnement push silencieux si l'agent l'a déjà accepté sur cet appareil. */
     demarrer() {
       lireCache();
+      document.addEventListener('avismur-departs', () => { if (estVisible() && !saisieEnCours()) rendre(); });
       document.addEventListener('avismur-materiel', () => { if (estVisible() && !saisieEnCours()) rendre(); });
       abonner();
       signalerCompteur();

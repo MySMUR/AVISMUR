@@ -428,7 +428,7 @@ async function envoyerFileAttente() {
       try {
         if (suivante.donnees) { // mur d'informations (creerInfo, terminerInfo) ; suivi du matériel (Materiel.actions)
           rep = await appeler(suivante.action, { ...suivante.donnees, idSaisie: suivante.id, dateSaisie: suivante.date });
-          if (suivante.action === 'avancerSuiviBiomed') { materielEnvoye = true; infosEnvoyees = true; } // touche le mur et le suivi du matériel
+          if (suivante.action === 'avancerSuiviBiomed' || suivante.action === 'avancerDepart' || suivante.donnees.depart) { materielEnvoye = true; infosEnvoyees = true; } // touche le mur et le suivi du matériel
           else if (Materiel.actions.includes(suivante.action)) materielEnvoye = true;
           else if (suivante.action === 'envoyerFicheRegulation') ficheEnvoyee = true;
           else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage' || suivante.action === 'supprimerMessages') messagesEnvoyes = true;
@@ -459,7 +459,7 @@ async function envoyerFileAttente() {
           rep = await appeler(action, { ...reste, idSaisie: id, dateSaisie: date });
         } else rep = suivante.action === 'enregistrerEvenement'
           ? await appeler('enregistrerEvenement', {
-            type: suivante.type, vehicule: suivante.vehicule, detail: suivante.detail, idSaisie: suivante.id, dateSaisie: suivante.date,
+            type: suivante.type, vehicule: suivante.vehicule, detail: suivante.detail, depart: suivante.depart, idSaisie: suivante.id, dateSaisie: suivante.date,
           })
           : await appeler('saveChecklist', {
           liste: suivante.liste,
@@ -479,7 +479,9 @@ async function envoyerFileAttente() {
       marquerReseau(true);
       if (rep.reconnecter) { reconnecter = true; break; } // session expirée : les entrées restent, envoyées après reconnexion
       if (rep.ok) {
+        Departs.surEnvoye(suivante); // avant de quitter la file : le dossier ne disparaît pas le temps de relire le mur
         fileAttente.ecrire(fileAttente.lire().filter((e) => e.id !== suivante.id));
+        if (suivante.depart) infosEnvoyees = true;
         envoyees += 1;
         if (rep.avertissement) avertissement = rep.avertissement;
         // Désarmement / réarmement : péremptions déplacées sur le serveur → inventaires rechargés, bilan affiché.
@@ -646,6 +648,7 @@ $('deconnexion').addEventListener('click', async () => {
     await requete('logout', { jetonAppareil: enregistre && enregistre.jetonAppareil });
   } catch (err) { /* déconnexion locale quand même */ }
   Infos.oublier();
+  Departs.oublier();
   Materiel.oublier();
   Profil.oublier();
   Stupefiants.oublier(); // saisie en cours et signature de l'agent
@@ -702,6 +705,7 @@ function mettreEnFile(saisie) {
   }
   statut('Enregistrement…');
   envoyerFileAttente();
+  Departs.surSaisie(saisie); // véhicule redevenu disponible, appareil remis en service : proposer de valider le retour
   return true;
 }
 
@@ -709,9 +713,10 @@ function mettreEnFile(saisie) {
  * Plein, passage au garage ou vérification extérieure : gardé sur l'appareil puis envoyé,
  * comme les check-lists. Affiché tout de suite sur la case du véhicule.
  */
-function envoyerEvenement(type, vehicule, detail) {
+function envoyerEvenement(type, vehicule, detail, options = {}) {
   const agent = (session.lire() || {}).identifiant || '';
-  const ok = mettreEnFile({ action: 'enregistrerEvenement', type, vehicule, detail, agent });
+  // options : { id, depart } d'un passage au garage suivi (departs.js)
+  const ok = mettreEnFile({ action: 'enregistrerEvenement', type, vehicule, detail, agent, ...options });
   if (ok) Ambulancier.noterEvenement(type, vehicule, detail, agent);
   return ok;
 }
@@ -1042,7 +1047,8 @@ function ouvrirInfoDuLien(lien) {
 }
 
 // Accès pour les écrans d'actions (actions.js).
-window.App = { appeler, envoyerEvenement, ouvrirChecklist, aDroit };
+window.App = { appeler, envoyerEvenement, ouvrirChecklist, aDroit, identifiantUnique };
+Departs.initialiser({ mettreEnFile, fileAttente: () => fileAttente.lire(), agent: () => (session.lire() || appareil.lire() || {}).identifiant || '' });
 Infos.initialiser({
   appeler,
   mettreEnFile,

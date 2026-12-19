@@ -543,7 +543,9 @@ const Parc = (() => {
       pleins[0] && pleins[0].detail && pleins[0].detail.km ? petit(`à ${km(pleins[0].detail.km)}`) : null);
 
     // Garage
+    const depart = Departs.ouvertPour('V', v.id);
     const tGarage = v.sansGarage ? null : tuile('garage', '🔧', 'Garage',
+      depart ? petit(`${Departs.enRetard(depart) ? '⚠ Retour en retard' : 'En cours'} : ${Departs.libelle(depart)}`, Departs.enRetard(depart) ? 'alerte' : '') : null,
       garages[0] ? grand(ilYa(garages[0].date)) : grand('Aucun passage', 'attenue'),
       garages[0] ? petit(`${jour(garages[0].date)} · ${(garages[0].detail && garages[0].detail.motif) || ''}`) : null,
       garages[1] ? petit(`Précédent : ${jour(garages[1].date)} · ${(garages[1].detail && garages[1].detail.motif) || ''}`) : null,
@@ -808,6 +810,9 @@ const Parc = (() => {
         d.repare ? el('small', { classe: 'repare-le', texte: `✓ Réparé le ${date(d.repareLe)}${d.reparePar ? ` · ${d.reparePar}` : ''}` }) : null)))))];
   }
 
+  /** Étape d'un départ au garage : les historiques déjà chargés sont relus. */
+  function oublierGarages() { [...memo.keys()].filter((k) => k.includes('|garage|')).forEach((k) => memo.delete(k)); }
+
   function panneauListe(corps, type, conteneur = corps) {
     const cleEtat = `liste-${type}`;
     const aujourdhui = jourISO(new Date());
@@ -834,6 +839,7 @@ const Parc = (() => {
             return el('li', { classe: 'entree' },
               el('span', { classe: 'entree-titre' }, el('strong', { texte: `${ICONES[type] || ''} ${date(x.date)}` }), el('span', { texte: x.agent || '' })),
               el('span', { classe: 'entree-resume', texte: resumeEvenement(type, d) }),
+              type === 'garage' ? Departs.bloc(Departs.reference('V', choisi, x.saisie), { depart: x.depart, commentaires: x.commentaires, apres: () => { oublierGarages(); redessiner(); } }) : null,
               type === 'plein' && d.photo ? el('button', { type: 'button', classe: 'lien', texte: 'Voir le ticket', surclick: () => Actions.afficherPhotoServeur(photo, d.photo) }) : null,
               photo);
           }))];

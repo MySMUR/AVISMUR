@@ -164,7 +164,7 @@ const Simulation = (() => {
     const noms = {
       saveChecklist: 'Check-list', enregistrerEvenement: 'Événement', majPeremption: 'Péremption', majLots: 'Lots (pharmacie)', verifierInventaire: 'Inventaire',
       deplacerContenant: 'Déplacement de contenant', ignorerDesaffectation: 'Désaffectation', envoyerFicheRegulation: 'Fiche régulation',
-      creerInfo: 'Information', terminerInfo: 'Information (fin)', commenterInfo: 'Commentaire', modifierCommentaire: 'Commentaire (modification)',
+      creerInfo: 'Information', terminerInfo: 'Information (fin)', commenterInfo: 'Commentaire', modifierCommentaire: 'Commentaire (modification)', avancerDepart: 'Départ ou retour',
     };
     const quoi = [noms[e.action] || e.action || 'Check-list', e.liste, e.vehicule || e.type, e.contenant].filter(Boolean).join(' · ');
     const quand = e.date ? new Date(e.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';

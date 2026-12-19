@@ -107,6 +107,14 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 
 **Commentaires** : l'auteur d'un commentaire peut en corriger le texte (« Modifier » ; la mention « (modifié) » s'affiche ensuite, sans nouvelle notification) ou le retirer. Le droit COMMUNICATION permet de retirer ceux des autres, pas de les modifier. Fonctionne aussi hors ligne, même sur un commentaire pas encore envoyé.
 
+**Départs et retours** (`departs.js`) : appareil envoyé au biomédical (ou ailleurs), véhicule au garage. Même cycle : à amener → parti → revenu, ou annulé (tout agent, motif obligatoire).
+
+- Le dossier s'ouvre avec le signalement, l'envoi en maintenance ou le passage au garage, même si aucune information n'est publiée. Un seul départ en cours par appareil ou véhicule.
+- L'information publiée porte le bouton de l'étape suivante. « Clôturer » n'apparaît pas tant que ce n'est pas revenu ; l'information se clôt au retour. Retour prévu dépassé : pastille « Retour en retard ».
+- Véhicule : l'appli demande toujours avant de changer la disponibilité.
+- Véhicule remis disponible, ou appareil remis en service depuis un autre écran : l'appli propose d'enregistrer le retour.
+- Les étapes et les commentaires du mur restent visibles dans l'historique du véhicule et la main courante de l'appareil, sous l'entrée d'origine. Une information écrite librement n'est reliée à rien.
+
 **Hors ligne** : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin passe par la file d'attente (« En attente d'envoi » sur la carte). Une publication pas encore envoyée peut être annulée.
 
 ### Notifications push

@@ -148,7 +148,7 @@ const Regulation = (() => {
     if (typeof Ambulancier !== 'undefined' && Ambulancier.noterDisponibilite) Ambulancier.noterDisponibilite(id, valeur);
     return true;
   }
-  function appliquerDisponibilite(v, s, valeur) {
+  function appliquerDisponibilite(v, s, valeur, sansQuestion = false) {
     const positions = positionsPour(v);
     s.disponible = valeur;
     if (valeur === 'NON' && positions.includes('HS')) s.position = 'HS';
@@ -158,7 +158,7 @@ const Regulation = (() => {
     garderBrouillon();
     enregistrerDisponibilite(v.id, valeur);
     rendre();
-    if (valeur === 'NON') demanderRaison(v, s);
+    if (valeur === 'NON' && !sansQuestion) demanderRaison(v, s);
   }
 
   function ligneVehicule(v) {
@@ -232,7 +232,14 @@ const Regulation = (() => {
 
   function suite(v, nom, raison, detail) {
     const vehicule = (typeof VEHICULES !== 'undefined' && VEHICULES.find((x) => x.id === v.id)) || { id: v.id, nom };
-    const publier = () => proposerPublication(nom, raison, detail);
+    // origine : passage au garage enregistré ; l'information publiée y reste reliée (commentaires, retour). Vide : « Plus tard ».
+    const publier = (origine = '') => proposerPublication(nom, raison, detail, origine);
+    const depart = Departs.ouvertPour('V', v.id);
+    if (depart && RAISONS_GARAGE[raison]) { // départ déjà suivi : on passe à l'étape « parti » au lieu d'ouvrir un second dossier
+      Actions.fermer();
+      if (depart.etape === 'a-amener') Departs.ouvrirEtape(depart.id, 'parti');
+      return;
+    }
     if (RAISONS_GARAGE[raison] && !vehicule.sansGarage && typeof Ambulancier !== 'undefined') {
       // Suivi mécanique : la fenêtre du passage au garage remplace celle-ci ; la publication est proposée à sa fermeture.
       Actions.ouvrirAction('garage', vehicule, Ambulancier.infosVehicule(v.id), Ambulancier.etatVehicule(vehicule),
@@ -243,7 +250,7 @@ const Regulation = (() => {
     publier();
   }
 
-  function proposerPublication(nom, raison, detail) {
+  function proposerPublication(nom, raison, detail, origine) {
     if (typeof Infos === 'undefined' || !Infos.publier) return;
     const titre = `${nom} indisponible : ${raison.toLowerCase()}`;
     Actions.dialogue('Publier sur le mur ?', [
@@ -252,7 +259,7 @@ const Regulation = (() => {
         type: 'button', classe: 'principal', texte: 'Publier sur le mur',
         surclick: () => {
           Actions.fermer();
-          Infos.publier({ types: ['vehicule', 'information'], importance: 'normale', titre, texte: detail });
+          Infos.publier({ types: ['vehicule', 'information'], importance: 'normale', titre, texte: detail, origine });
         },
       }),
       el('button', { type: 'button', classe: 'lien', texte: 'Non merci', surclick: () => Actions.fermer() }),
@@ -472,14 +479,14 @@ const Regulation = (() => {
      * Interrupteur « Disponible » d'ailleurs (fiche véhicule du tableau de bord) : modifie la fiche régulation
      * du jour (brouillon) et enregistre tout de suite dans le Sheet. Renvoie false si rien n'a pu être enregistré.
      */
-    changerDisponibilite(id, disponible) {
+    changerDisponibilite(id, disponible, { sansQuestion = false } = {}) { // sansQuestion : raison déjà connue (departs.js)
       if (!donnees) donnees = copieDuJour(lireStockage(CLE));
       if (!donnees || !donnees.vehicules) return enregistrerDisponibilite(id, disponible ? 'OUI' : 'NON');
       if (!saisie) initialiserSaisie();
       const v = donnees.vehicules.find((x) => x.id === id);
       if (!v) return false;
       const s = saisie.vehicules[id] || (saisie.vehicules[id] = { disponible: 'OUI', position: v.position || '', commentaire: '' });
-      appliquerDisponibilite(v, s, disponible ? 'OUI' : 'NON');
+      appliquerDisponibilite(v, s, disponible ? 'OUI' : 'NON', sansQuestion);
       return true;
     },
     /** La fiche du jour est-elle envoyée (ou partie dans la file d'attente) ? */

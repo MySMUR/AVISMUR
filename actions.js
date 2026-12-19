@@ -89,10 +89,17 @@ const Actions = (() => {
           () => voirCheckList(v, info, etatV, info.derniereCL)),
         v.sansPlein ? null : action('⛽', 'Signaler un plein', info.dernierPlein ? `Dernier : ${date(info.dernierPlein.date)}` : 'Carburant, AdBlue, ticket', () => plein(v, info, etatV)),
         v.sansExterieur ? null : action('🚐', 'Vérification extérieure', info.defauts.length ? `${info.defauts.length} défaut(s) connu(s)` : 'Carrosserie : rayures, impacts', () => exterieur(v, info, etatV)),
-        v.sansGarage ? null : action('🔧', 'Passage au garage', info.dernierGarage ? `Dernier : ${date(info.dernierGarage.date)}` : 'Entretien, réparation, contrôle', () => garage(v, info, etatV)),
+        v.sansGarage ? null : action('🔧', 'Passage au garage', resumeGarage(v, info), () => garage(v, info, etatV)),
         v.sansNettoyage ? null : action('🧽', 'Nettoyage', resumeNettoyage(info), () => nettoyage(v, info, etatV)),
         action('🕘', 'Historique du véhicule', 'Check-lists, pleins, garage, carrosserie', () => historique(v, info, etatV)),
         actionArmement(v, action)));
+  }
+
+  /** Départ en cours, sinon dernier passage. */
+  function resumeGarage(v, info) {
+    const d = Departs.ouvertPour('V', v.id);
+    if (d) return `En cours : ${Departs.libelle(d)}${Departs.enRetard(d) ? ' · retour en retard' : ''}`;
+    return info.dernierGarage ? `Dernier : ${date(info.dernierGarage.date)}` : 'Entretien, réparation, contrôle';
   }
 
   /** VML et UMH : désarmer (que devient le contenu des tiroirs et placards ?) ou réarmer (desarmement.js). */
@@ -316,7 +323,22 @@ const Actions = (() => {
     // Plusieurs motifs possibles (ex. carrosserie et pneus) : enregistrés « Carrosserie, Pneus ».
     const motifs = new Set(options.motifs || []);
     const saisie = { motif: '', motifs: [], commentaire: options.commentaire || '' };
-    if (options.apres) apresFermeture = options.apres;
+    if (options.apres) apresFermeture = () => options.apres();
+    // Départ déjà en cours : on propose d'abord l'étape suivante.
+    const depart = Departs.ouvertPour('V', v.id);
+    const suivi = depart ? Departs.bloc(depart.id, { apres: fermer }) : null;
+    // Où en est le véhicule ? « Parti » et « prévu » ouvrent un dossier, suivi jusqu'au retour (departs.js).
+    let etape = options.motifs ? 'parti' : '';
+    const nomEtape = id();
+    const choixEtape = (valeur, texte) => { const i = id(); return [el('input', { type: 'radio', name: nomEtape, id: i, value: valeur, checked: etape === valeur, surchange: () => { etape = valeur; majEtape(); } }), el('label', { for: i, texte })]; };
+    const idLieu = id(); const idRetour = id();
+    const champLieu = el('input', { type: 'text', id: idLieu, maxlength: '80', placeholder: 'Nom du garage' });
+    const champRetour = el('input', { type: 'date', id: idRetour, min: new Date().toLocaleDateString('fr-CA') });
+    const blocDepart = el('div', {},
+      el('div', { classe: 'champ' }, el('label', { for: idLieu, texte: 'Garage (facultatif)' }), champLieu),
+      el('div', { classe: 'champ' }, el('label', { for: idRetour, texte: 'Retour prévu (facultatif)' }), champRetour));
+    const majEtape = () => { blocDepart.hidden = etape !== 'parti' && etape !== 'a-amener'; };
+    majEtape();
     const idCom = id();
     // Prochain contrôle technique : date connue pré-remplie ; cocher « Contrôle technique » propose dans un an.
     const idCT = id();
@@ -325,6 +347,7 @@ const Actions = (() => {
     const dansUnAn = () => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('fr-CA'); };
     const proposerCT = (coche) => { if (coche && (!champCT.value || champCT.value === ctConnu)) champCT.value = dansUnAn(); };
     const panneauGarage = fenetre(`${v.nom || v.id} · passage au garage`,
+      suivi, suivi ? el('h3', { texte: 'Noter un autre passage' }) : null,
       info.dernierGarage ? el('p', { classe: 'aide-question', texte: `Dernier passage : ${date(info.dernierGarage.date)}${info.dernierGarage.motif ? ` (${info.dernierGarage.motif})` : ''}` }) : null,
       el('fieldset', { classe: 'question' }, el('legend', { texte: 'Motifs (plusieurs possibles)' }),
         el('div', { classe: 'puces motifs' }, ...['Entretien', 'Réparation', 'Contrôle technique', 'Pneus', 'Carrosserie', 'Autre'].flatMap((o) => {
@@ -332,6 +355,8 @@ const Actions = (() => {
           return [el('input', { type: 'checkbox', id: i, value: o, checked: motifs.has(o), surchange: (e) => { if (e.target.checked) motifs.add(o); else motifs.delete(o); if (o === 'Contrôle technique') proposerCT(e.target.checked); } }),
             el('label', { for: i, texte: o })];
         }))),
+      depart ? null : el('fieldset', { classe: 'question' }, el('legend', { texte: 'Où en est le véhicule ?' }),
+        el('div', { classe: 'puces motifs' }, ...choixEtape('parti', 'Au garage maintenant'), ...choixEtape('a-amener', 'À amener plus tard'), ...choixEtape('fini', 'Déjà revenu')), blocDepart),
       el('div', { classe: 'champ' }, el('label', { for: idCT, texte: 'Prochain contrôle technique' }), champCT),
       el('div', { classe: 'champ' }, el('label', { for: idCom, texte: 'Commentaire' }),
         (() => { const t = el('textarea', { id: idCom, rows: 3, surinput: (e) => { saisie.commentaire = e.target.value; } }); t.value = saisie.commentaire; return t; })()),
@@ -339,11 +364,39 @@ const Actions = (() => {
         const ordre = ['Entretien', 'Réparation', 'Contrôle technique', 'Pneus', 'Carrosserie', 'Autre'];
         saisie.motifs = ordre.filter((o) => motifs.has(o));
         if (!saisie.motifs.length) { message(panneauGarage, 'Choisissez au moins un motif.', 'erreur'); return; }
+        if (!depart && !etape) { message(panneauGarage, 'Indiquez où en est le véhicule.', 'erreur'); return; }
         saisie.motif = saisie.motifs.join(', ');
         if (champCT.value && champCT.value !== ctConnu) saisie.prochainCT = champCT.value;
-        if (App.envoyerEvenement('garage', v.id, saisie)) fermer();
+        const nom = v.nom || v.id;
+        const ref = App.identifiantUnique();
+        const suivre = !depart && etape !== 'fini';
+        const dossier = suivre ? { etape, motif: saisie.motif, lieu: champLieu.value.trim(), retour: champRetour.value, nom } : undefined;
+        if (!App.envoyerEvenement('garage', v.id, saisie, { id: ref, ...(dossier ? { depart: dossier } : {}) })) return;
+        const origine = Departs.reference('V', v.id, ref);
+        if (options.apres) apresFermeture = () => options.apres(origine);
+        else if (suivre) apresFermeture = () => suiteGarage(v, nom, etape, saisie, origine);
+        fermer();
       } }),
       options.apres ? el('button', { type: 'button', classe: 'lien', texte: 'Plus tard', surclick: fermer }) : boutonRetour(v, info, etatV));
+  }
+
+  /** Après un départ noté depuis le menu : disponibilité (jamais changée sans demander), puis information sur le mur. */
+  function suiteGarage(v, nom, etape, saisie, origine) {
+    const publier = () => dialogue('Publier sur le mur ?', [
+      el('p', { texte: `Informer l'équipe du départ de ${nom} au garage (${saisie.motif.toLowerCase()}) ?` }),
+      el('button', { type: 'button', classe: 'principal', texte: 'Publier sur le mur', surclick: () => {
+        fermer();
+        Infos.publier({ types: ['vehicule', 'information'], importance: 'normale', origine, texte: saisie.commentaire,
+          titre: `${nom}${etape === 'parti' ? ' au garage' : ''} : ${saisie.motif.toLowerCase()}${etape === 'parti' ? '' : ' — à amener au garage'}` });
+      } }),
+      el('button', { type: 'button', classe: 'lien', texte: 'Non merci', surclick: () => fermer() }),
+    ]);
+    if (etape !== 'parti' || Departs.indisponible(v.id)) { publier(); return; }
+    dialogue(`${nom} part au garage`, [
+      el('p', { texte: `Passer ${nom} indisponible ?` }),
+      el('button', { type: 'button', classe: 'principal', texte: 'Oui, le passer indisponible', surclick: () => { Departs.changerDisponibilite(v.id, false); fermer(); } }),
+      el('button', { type: 'button', classe: 'lien', texte: 'Non, il reste disponible', surclick: () => fermer() }),
+    ], publier);
   }
 
   // ---------- Nettoyage ----------
@@ -701,6 +754,9 @@ const Actions = (() => {
       if (e.type === 'checklist') {
         ligne.append(el('button', { type: 'button', classe: 'lien', texte: 'Voir le détail', surclick: () => voirCheckList(v, info, etatV, e) }));
       }
+      // Passage au garage : étapes du départ et commentaires du mur.
+      const suivi = e.type === 'garage' ? Departs.bloc(Departs.reference('V', v.id, e.saisie), { depart: e.depart, commentaires: e.commentaires, apres: () => historique(v, info, etatV) }) : null;
+      if (suivi) ligne.append(suivi);
       liste.append(ligne);
     });
     fenetre(`${v.nom || v.id} · historique`,

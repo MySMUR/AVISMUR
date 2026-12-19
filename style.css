@@ -4574,3 +4574,18 @@ body.synth-lecteur-ouvert { overflow: hidden; }
 html[data-palette="dalto"] .inv-tb-ligne.fait { --tb-fond: #8DB8DE; --tb-bord: #0B5A94; }
 html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bord: #8E2C64; background-color: #FBF0F6; }
 @media print { .inv-tb-ligne { break-inside: avoid; } }
+
+/* ---------- Départs et retours (departs.js) ---------- */
+.info-pastille.depart-a-amener { color: #93370D; background: #FDEAD7; }
+.info-pastille.depart-parti, .info-pastille.depart-prevu { color: var(--bleu); background: var(--ciel); }
+.info-pastille.depart-revenu { color: #166534; background: #DCFCE7; }
+.info-pastille.depart-annule { color: var(--gris); background: #EEF1F5; }
+.info-pastille.depart-retard { color: #fff; background: var(--urgente); }
+.info-actions { flex-wrap: wrap; }
+.depart-bloc { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.4rem 0; padding: 0.6rem 0.7rem; background: #fff; border: 1px solid var(--trait); border-left: 4px solid var(--bleu); border-radius: 10px; }
+.depart-bloc > * { margin: 0; }
+.depart-etat, .depart-boutons { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.depart-etapes { display: flex; flex-direction: column; gap: 0.3rem; padding: 0; list-style: none; font-size: 0.9rem; }
+.mat-historique .depart-etapes li::before, .mat-historique .commentaires li::before { content: none; }
+.depart-detail { display: block; padding-left: 1.5rem; color: var(--gris); white-space: pre-line; overflow-wrap: anywhere; }
+.depart-titre { font-size: 0.9rem; font-weight: 700; }
