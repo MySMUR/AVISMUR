@@ -313,6 +313,6 @@ const Departs = (() => {
       if (apres !== serveur) garder(apres.map(({ enAttente, ...d }) => d));
     },
     oublier() { serveur = []; try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } },
-    surSaisie, reference, parId, ouvertPour, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
+    departDepasse, surSaisie, reference, parId, ouvertPour, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
   };
 })();

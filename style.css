@@ -4589,3 +4589,12 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 .mat-historique .depart-etapes li::before, .mat-historique .commentaires li::before { content: none; }
 .depart-detail { display: block; padding-left: 1.5rem; color: var(--gris); white-space: pre-line; overflow-wrap: anywhere; }
 .depart-titre { font-size: 0.9rem; font-weight: 700; }
+
+/* Icône de statut en tête des encadrés du mur (infos.js) */
+.info-statut { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border: 2px solid currentColor; border-radius: 50%; }
+.info-statut-picto { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.info-statut.statut-attente { color: #93370D; background: #FDEAD7; }
+.info-statut.statut-parti { color: #fff; background: var(--bleu); border-color: var(--bleu); }
+.info-statut.statut-revenu { color: #166534; background: #DCFCE7; }
+.info-statut.statut-annule { color: var(--gris); background: #EEF1F5; }
+.info-statut.statut-retard { color: #fff; background: var(--urgente); border-color: var(--urgente); border-radius: 6px; }

@@ -668,6 +668,33 @@ const Infos = (() => {
     return `${depuis} · jusqu'au ${dateCourte(info.fin)}`;
   }
 
+  // Icône de statut, en tête de l'encadré (visible même replié). Une forme par statut : la couleur ne fait que renforcer.
+  const STATUTS = {
+    attente: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.4 2"/>', // horloge : reste à faire
+    parti: '<path d="M4 12h15M13 6l6 6-6 6"/>', // flèche : parti
+    revenu: '<path d="M5 12.5l4.8 4.8L19.5 7"/>', // coche : terminé
+    annule: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', // croix : annulé
+    retard: '<path d="M12 4v10.5M12 19v.3"/>', // point d'exclamation : date dépassée
+  };
+  const STATUT_SUIVI = {
+    'a-amener': 'attente', 'au-biomed': 'parti', recupere: 'revenu', 'mois-a-commander': 'attente', 'mois-commandee': 'parti', 'mois-recu': 'revenu',
+    'steril-a-amener': 'attente', 'steril-en-cours': 'parti', 'steril-recupere': 'revenu',
+  };
+  /** Statut de l'information suivie par étapes (départ, stérilisation, commande) ; null pour une information simple. */
+  function iconeStatut(info, dep) {
+    let forme = STATUT_SUIVI[info.suivi];
+    let texte = LIBELLES_SUIVI[info.suivi];
+    if (dep) {
+      forme = { 'a-amener': 'attente', parti: 'parti', revenu: 'revenu', annule: 'annule' }[dep.etape];
+      texte = Departs.libelle(dep);
+      if (Departs.enRetard(dep)) { forme = 'retard'; texte += ', retour en retard'; } else if (Departs.departDepasse(dep)) { forme = 'retard'; texte += ', date de départ dépassée'; }
+    }
+    if (!forme) return null;
+    const dessin = icone('info', 'info-statut-picto');
+    dessin.innerHTML = STATUTS[forme]; // contenu fixe, défini ci-dessus
+    return el('span', { classe: `info-statut statut-${forme}`, role: 'img', 'aria-label': `Statut : ${texte}.`, title: texte }, dessin);
+  }
+
   function carte(info, aujourdhui) {
     const type = typeDe(info.type);
     const st = statut(info, aujourdhui);
@@ -704,7 +731,7 @@ const Infos = (() => {
     el('h3', { classe: 'info-titre' }, el('button', {
       type: 'button', classe: 'info-deplier', 'aria-expanded': String(deplie),
       surclick: () => { if (deplie) deplies.delete(info.id); else deplies.add(info.id); rendre(); },
-    }, icone(type.icone), el('span', { classe: 'info-titre-texte', texte: info.titre }),
+    }, iconeStatut(info, dep), icone(type.icone), el('span', { classe: 'info-titre-texte', texte: info.titre }),
     nbCom ? el('span', { classe: 'info-nb-com', 'aria-label': `${nbCom} commentaire${nbCom > 1 ? 's' : ''}`, texte: `💬 ${nbCom}` }) : null,
     el('span', { classe: 'info-chevron', 'aria-hidden': 'true', texte: '▾' }))),
     !deplie ? null : el('div', { classe: 'info-corps' },
