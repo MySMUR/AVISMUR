@@ -2676,7 +2676,7 @@ dialog.inv-recadrage:not([open]) { display: none; }
 .inv-recadrage-tete h2 { flex: 1; margin: 0; font-size: 1.05rem; }
 .inv-recadrage-zone { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .inv-recadrage-scene { position: relative; line-height: 0; touch-action: none; user-select: none; }
-.inv-recadrage-toile { display: block; max-width: calc(100vw - 1.6rem); max-height: calc(100dvh - 10rem); }
+.inv-recadrage-toile { display: block; max-width: calc(100vw - 1.6rem); max-height: calc(100dvh - 16.2rem); }
 .inv-recadrage-cadre { position: absolute; box-sizing: border-box; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); cursor: move; touch-action: none; }
 .inv-recadrage-scene { overflow: hidden; }
 .inv-recadrage-poignee { position: absolute; width: 1.6rem; height: 1.6rem; background: #fff; border: 2px solid var(--bleu); border-radius: 50%; }
@@ -2685,6 +2685,13 @@ dialog.inv-recadrage:not([open]) { display: none; }
 .inv-recadrage-poignee.sw { left: -2px; bottom: -2px; cursor: nesw-resize; }
 .inv-recadrage-poignee.se { right: -2px; bottom: -2px; cursor: nwse-resize; }
 .inv-recadrage .aide-question { margin: 0; text-align: center; color: #dbe6f5; }
+/* Redressement : curseur sous la photo, grille visible pendant le réglage */
+.inv-recadrage-inclinaison { display: flex; align-items: center; gap: .5rem; width: 100%; max-width: 34rem; margin: 0 auto; }
+.inv-recadrage-inclinaison input { flex: 1; min-width: 0; height: 2.75rem; margin: 0; accent-color: #6F9BE0; touch-action: none; }
+.inv-recadrage-inclinaison .cfg-mini { min-width: 2.75rem; min-height: 2.75rem; }
+.inv-recadrage-inclinaison .inv-recadrage-angle { min-width: 4.2rem; font-variant-numeric: tabular-nums; }
+.inv-recadrage-grille { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s; background-image: linear-gradient(to right, rgba(255, 255, 255, .85) 1px, rgba(0, 0, 0, .45) 1px 2px, transparent 2px), linear-gradient(to bottom, rgba(255, 255, 255, .85) 1px, rgba(0, 0, 0, .45) 1px 2px, transparent 2px); background-size: 12.5% 100%, 100% 12.5%; }
+.inv-recadrage-scene.incline .inv-recadrage-grille { opacity: 1; }
 .inv-recadrage-actions { display: flex; justify-content: flex-end; gap: .6rem; }
 .inv-recadrage-actions .cfg-bouton { flex: 1; max-width: 12rem; }
 
@@ -3071,6 +3078,13 @@ body.inv-dans-modele .inv-barre-haut { background: #FFE7A8; border-bottom-color:
 .inv-recadrage-variante.choisie { background: var(--bleu); color: #fff; border-color: #6F9BE0; }
 .inv-recadrage-tete:has(.inv-recadrage-variante) { flex-wrap: wrap; }
 .inv-recadrage-tete:has(.inv-recadrage-variante) h2 { flex-basis: 100%; }
+/* Téléphone à l'horizontale : une seule ligne d'en-tête et pas d'aide, pour laisser la place à la photo */
+@media (max-height: 500px) {
+  .inv-recadrage-tete:has(.inv-recadrage-variante) { flex-wrap: nowrap; }
+  .inv-recadrage-tete:has(.inv-recadrage-variante) h2 { flex-basis: auto; }
+  .inv-recadrage .aide-question { display: none; }
+  .inv-recadrage-toile { max-height: calc(100dvh - 13rem); }
+}
 
 /* Miniature de la photo d'un article (base des articles : tableau et liste) */
 .inv-miniature {

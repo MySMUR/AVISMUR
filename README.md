@@ -201,6 +201,8 @@ Menu > Inventaires > Tableau de bord. Un contenant primaire à la fois (onglets 
 
 Un contenant **primaire** (pièce, cellule sanitaire…) peut avoir plusieurs photos, sous plusieurs angles. En gestion des inventaires, « **＋ Vue** » ajoute une vue ; chaque vue a un nom (ex. « Côté gauche »), sa photo et ses propres gommettes. Un sous-inventaire peut être placé sur plusieurs vues (« aussi sur : … »). En check-list, les vues s'affichent en onglets au-dessus de la photo, avec le nombre de gommettes de chacune.
 
+**Redresser une photo** : dans l'outil « Recadrer et redresser » (ouvert après chaque photo, ou avec « ✂ Recadrer »), le curseur incline la photo de -45° à +45°, par demi-degré avec − et +. Toucher la valeur revient à 0°. Les gommettes et les flèches déjà posées suivent la photo.
+
 **Vue immersive** : « ＋ 🌐 Vue immersive » (ou la case « Vue immersive » d'une vue existante) transforme une vue en panorama que l'on fait pivoter du doigt. Le panorama se prend avec l'appareil photo du téléphone (mode « Panorama » ou « Photo Sphere »), debout au centre de la pièce, puis se choisit avec « Choisir le panorama » ; il est réduit à 4096 px de large au plus, sans recadrage. Si le panorama ne fait pas le tour complet, régler « Angle couvert par le panorama ». Les gommettes et les flèches se placent comme sur une photo (toucher l'endroit) ; pour déplacer une gommette : appui long, puis toucher le nouvel endroit. Les vues classiques restent disponibles à côté (tiroirs, compartiments). L'afficheur (Pannellum, licence MIT, `lib/pannellum.*`) est gardé en cache pour fonctionner hors ligne.
 
 ### Contenant mobile dans un autre (ex. ampoulier dans un sac)
