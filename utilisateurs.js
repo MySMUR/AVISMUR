@@ -65,7 +65,7 @@ const Utilisateurs = (() => {
     };
     return agents.filter((a) => {
       if (!garder(a)) return false;
-      return !f || sansAccent(a.nom).includes(f) || (!a.sansCri && a.cri.includes(f)) || sansAccent(a.fonction).includes(f);
+      return !f || sansAccent(a.nom).includes(f) || (!a.sansCri && a.cri.toLowerCase().includes(f)) || sansAccent(a.fonction).includes(f);
     });
   }
 
@@ -362,7 +362,7 @@ const Utilisateurs = (() => {
     ] : [
       champTexte('usr-f-nomseul', 'Nom', 'nomSeul', { autocomplete: 'off', maxlength: 40 }),
       champTexte('usr-f-prenom', 'Prénom', 'prenom', { autocomplete: 'off', maxlength: 40 }),
-      champTexte('usr-f-cri', 'Code CRI (6 chiffres ; sans lui, l\'agent ne peut pas se connecter)', 'cri', { inputmode: 'numeric', maxlength: 6, autocomplete: 'off' }),
+      champTexte('usr-f-cri', 'Code CRI (6 chiffres, ou une lettre et 5 chiffres pour un intérimaire ; sans lui, l\'agent ne peut pas se connecter)', 'cri', { maxlength: 12, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: '123456 ou E13423' }),
       champTexte('usr-f-tel', 'Téléphone portable (pour le SMS de connexion)', 'telephone', { type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: '06 12 34 56 78' }),
       el('p', { classe: 'aide-question', texte: 'Changer le code CRI ou la fonction déconnecte l\'agent de ses sessions en cours.' }),
     ];
@@ -383,7 +383,7 @@ const Utilisateurs = (() => {
   async function enregistrerFiche() {
     const e = edition;
     const etudiant = e.code === 'ETUDIANT IADE';
-    const cri = String(e.cri || '').replace(/\s/g, '');
+    const cri = String(e.cri || '').replace(/\s/g, '').toUpperCase(); // intérimaire : E13423
     let charge;
     if (!e.code) { message('Choisissez une fonction.', 'erreur'); return; }
     if (etudiant) {
@@ -396,7 +396,7 @@ const Utilisateurs = (() => {
       charge = { ancienCri: e.ancienCri, code: e.code, nomSeul: e.nomSeul, prenom: e.prenom, telephone: e.telephone, debut: e.debut, fin: e.fin, ifia: e.ifia };
     } else {
       if (!String(e.nomSeul || '').trim() || !String(e.prenom || '').trim()) { message('Indiquez le nom et le prénom.', 'erreur'); return; }
-      if (cri && !/^\d{6}$/.test(cri)) { message('Le code CRI comporte 6 chiffres.', 'erreur'); return; }
+      if (cri && !/^[A-Z\d]\d{5}$/.test(cri)) { message('Le code CRI comporte 6 chiffres, ou une lettre et 5 chiffres pour un intérimaire (ex. E13423).', 'erreur'); return; }
       charge = { ancienCri: e.ancienCri, ancienNom: e.ancienNom, nomSeul: e.nomSeul, prenom: e.prenom, cri, code: e.code, telephone: e.telephone };
     }
     message('Enregistrement dans DB_SMUR…');

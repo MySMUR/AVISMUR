@@ -93,7 +93,7 @@
       <h1>Connexion</h1>
       <div class="champ">
         <label for="cri">Code CRI ou identifiant</label>
-        <input id="cri" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="6 chiffres, ou nom-prenom pour les étudiants" required>
+        <input id="cri" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Code CRI, ou nom-prenom (étudiants)" required>
       </div>
       <div class="champ">
         <label for="mdp">Mot de passe</label>
@@ -122,10 +122,10 @@
         <li>Mot de passe</li>
       </ol>
       <h1>Votre code CRI ou identifiant</h1>
-      <p class="consigne">Agents : votre matricule hospitalier à 6 chiffres. Étudiants : l'identifiant communiqué par le service (nom-prenom). Vous recevrez un code par SMS sur le numéro enregistré au service.</p>
+      <p class="consigne">Agents : votre matricule hospitalier à 6 chiffres. Intérimaires : une lettre et 5 chiffres (ex. E13423). Étudiants : l'identifiant communiqué par le service (nom-prenom). Vous recevrez un code par SMS sur le numéro enregistré au service.</p>
       <div class="champ">
         <label for="cri-sms">Code CRI ou identifiant</label>
-        <input id="cri-sms" autocapitalize="none" spellcheck="false" placeholder="6 chiffres, ou nom-prenom" required>
+        <input id="cri-sms" autocapitalize="none" spellcheck="false" placeholder="Code CRI, ou nom-prenom" required>
       </div>
       <button type="submit" class="principal">Recevoir le code par SMS</button>
       <p class="message erreur" role="alert"></p>
@@ -383,7 +383,7 @@
   <script src="ambulancier.js?v=34"></script>
   <script src="actions.js?v=19"></script>
   <script src="config-admin.js?v=9"></script>
-  <script src="utilisateurs.js?v=13"></script>
+  <script src="utilisateurs.js?v=14"></script>
   <script src="audience.js?v=2"></script>
   <script src="parc.js?v=17"></script>
   <script src="lib/qrcode.js?v=1"></script>
