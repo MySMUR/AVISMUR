@@ -74,15 +74,31 @@ const appareil = {
   },
 };
 
-async function requete(action, charge) {
+// Délai maximal d'une requête : sans lui, une connexion perdue en route (zone blanche, téléphone mis en veille)
+// laissait la requête sans réponse et bloquait tous les envois suivants jusqu'à la fermeture de l'appli.
+const DELAI_LECTURE_MS = 5 * 60 * 1000;
+const DELAI_ENVOI_MS = 90 * 1000; // plus 1 s par 10 000 caractères envoyés (photos sur un réseau lent)
+
+async function requete(action, charge, delai = DELAI_LECTURE_MS) {
   // text/plain évite la requête de pré-vérification CORS, non supportée par Apps Script.
   const actuelle = session.lire();
-  const r = await fetch(CONFIG.API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    // Mode simulation (simulation.js) : le serveur range les saisies à part.
-    body: JSON.stringify({ action, jeton: actuelle && actuelle.jeton, ...(Simulation.actif() ? { simulation: true, simulationMode: Simulation.mode() } : {}), ...charge }),
-  });
+  // Mode simulation (simulation.js) : le serveur range les saisies à part.
+  const corpsRequete = JSON.stringify({ action, jeton: actuelle && actuelle.jeton, ...(Simulation.actif() ? { simulation: true, simulationMode: Simulation.mode() } : {}), ...charge });
+  const arret = new AbortController();
+  const minuterie = setTimeout(() => arret.abort(), delai + Math.round(corpsRequete.length / 10));
+  try {
+    return await lireReponse(await fetch(CONFIG.API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: corpsRequete,
+      signal: arret.signal,
+    }));
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+async function lireReponse(r) {
   // Le serveur a répondu, mais pas en JSON (page d'erreur Google : script en échec, déploiement, quota…) :
   // ce n'est pas un problème de réseau, on remonte l'extrait pour l'afficher.
   const texte = await r.text();
@@ -112,7 +128,7 @@ function reprendreSession() {
     repriseEnCours = (async () => {
       const enregistre = appareil.lire();
       if (!enregistre) return 'refuse';
-      const rep = await requete('reprendre', { jetonAppareil: enregistre.jetonAppareil });
+      const rep = await requete('reprendre', { jetonAppareil: enregistre.jetonAppareil }, DELAI_ENVOI_MS);
       if (rep.ok) {
         session.ecrire({
           jeton: rep.jeton, identifiant: rep.identifiant, role: rep.role, nom: rep.nom, prenom: rep.prenom, fonction: rep.fonction, debut: Date.now(),
@@ -136,12 +152,12 @@ function reprendreSession() {
   return repriseEnCours;
 }
 
-async function appeler(action, charge = {}) {
-  let rep = await requete(action, charge);
+async function appeler(action, charge = {}, delai = undefined) {
+  let rep = await requete(action, charge, delai);
   if (!rep.reconnecter) return rep;
   // Session courte expirée : on la renouvelle avec le jeton d'appareil, puis on rejoue la requête.
   const reprise = await reprendreSession();
-  if (reprise === 'ok') return requete(action, charge);
+  if (reprise === 'ok') return requete(action, charge, delai);
   if (reprise === 'indisponible') {
     // Appareil toujours mémorisé : on ne renvoie pas l'agent à l'écran de connexion.
     return { ...rep, erreur: 'Serveur momentanément indisponible, réessayez dans un instant.' };
@@ -397,16 +413,39 @@ function identifiantUnique() {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Envoie les check-lists en attente, dans l'ordre de saisie. Relancée à chaque reconnexion. */
+// Nouvel essai automatique tant qu'il reste des enregistrements : auparavant, après une coupure, ils attendaient
+// la saisie suivante ou la réouverture de l'appli.
+const RELANCES_MS = [10, 20, 40, 60, 120].map((s) => s * 1000); // puis toutes les 2 min
+let minuterieRelance = null;
+let essaisRates = 0;
+
+/** Refus passager (serveur occupé, verrou, erreur interne) : à réessayer. Les autres refus demandent une correction. */
+const refusPassager = (motif) => /^(Erreur serveur|Serveur momentanément)/.test(motif || '');
+
+function programmerRelance() {
+  clearTimeout(minuterieRelance);
+  minuterieRelance = setTimeout(relancerEnvoi, RELANCES_MS[Math.min(essaisRates, RELANCES_MS.length - 1)]);
+  essaisRates += 1;
+}
+
+/** Renvoie ce qui attend, sans l'animation de chargement : l'agent n'a rien demandé. */
+function relancerEnvoi() {
+  if (!document.body.classList.contains('connecte') || !fileAttente.lire().length) return;
+  if (!navigator.onLine) { programmerRelance(); return; }
+  envoyerFileAttente(true);
+}
+
 /**
- * Envoie la file d'attente. Renvoie le bilan : `refusees` (id → motif du refus serveur), `reconnecter` (session expirée),
+ * Envoie la file d'attente, dans l'ordre de saisie. Relancée à chaque reconnexion, au retour sur l'appli et par
+ * programmerRelance (`silencieux`). Renvoie le bilan : `refusees` (id → motif du refus serveur), `reconnecter` (session expirée),
  * `horsLigne` (réseau coupé), `occupe` (un envoi était déjà en cours).
  */
-async function envoyerFileAttente() {
+async function envoyerFileAttente(silencieux = false) {
   if (envoiEnCours) return { refusees: new Map(), occupe: true };
   envoiEnCours = true;
+  clearTimeout(minuterieRelance);
   const nb = fileAttente.lire().length;
-  const finAnim = nb ? chargement.debut(nb > 1 ? `Envoi de ${nb} enregistrements…` : 'Envoi en cours…') : () => {};
+  const finAnim = nb && !silencieux ? chargement.debut(nb > 1 ? `Envoi de ${nb} enregistrements…` : 'Envoi en cours…') : () => {};
   const finIcone = nb ? Synchro.debut() : () => {};
   const fin = () => { finAnim(); finIcone(); };
   let envoyees = 0;
@@ -421,47 +460,48 @@ async function envoyerFileAttente() {
   const messagesArmement = [];
   let reconnecter = false;
   let horsLigne = false;
+  const envoyer = (action, charge) => appeler(action, charge, DELAI_ENVOI_MS);
   try {
     let suivante;
     while ((suivante = fileAttente.lire().find((e) => !refusees.has(e.id)))) {
       let rep;
       try {
         if (suivante.donnees) { // mur d'informations (creerInfo, terminerInfo) ; suivi du matériel (Materiel.actions)
-          rep = await appeler(suivante.action, { ...suivante.donnees, idSaisie: suivante.id, dateSaisie: suivante.date });
+          rep = await envoyer(suivante.action, { ...suivante.donnees, idSaisie: suivante.id, dateSaisie: suivante.date });
           if (suivante.action === 'avancerSuiviBiomed' || suivante.action === 'avancerDepart' || suivante.donnees.depart) { materielEnvoye = true; infosEnvoyees = true; } // touche le mur et le suivi du matériel
           else if (Materiel.actions.includes(suivante.action)) materielEnvoye = true;
           else if (suivante.action === 'envoyerFicheRegulation') ficheEnvoyee = true;
           else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage' || suivante.action === 'supprimerMessages') messagesEnvoyes = true;
           else infosEnvoyees = true;
         } else if (suivante.action === 'deplacerContenant') {
-          rep = await appeler('deplacerContenant', {
+          rep = await envoyer('deplacerContenant', {
             contenant: suivante.contenant, place: suivante.place, dans: suivante.dans, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
         } else if (suivante.action === 'supprimerCaisse') { // sans ce cas, partait comme une check-list → « Requête invalide »
-          rep = await appeler('supprimerCaisse', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
+          rep = await envoyer('supprimerCaisse', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
         } else if (suivante.action === 'lierAppareilContenant') {
-          rep = await appeler('lierAppareilContenant', {
+          rep = await envoyer('lierAppareilContenant', {
             appareil: suivante.appareil, contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
         } else if (suivante.action === 'ignorerDesaffectation') {
-          rep = await appeler('ignorerDesaffectation', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
+          rep = await envoyer('ignorerDesaffectation', { contenant: suivante.contenant, idSaisie: suivante.id, dateSaisie: suivante.date });
         } else if (suivante.action === 'majPeremption' || suivante.action === 'majLots') {
-          rep = await appeler(suivante.action, {
+          rep = await envoyer(suivante.action, {
             contenant: suivante.contenant, article: suivante.article, detail: suivante.detail, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
         } else if (suivante.action === 'verifierInventaire') {
-          rep = await appeler('verifierInventaire', {
+          rep = await envoyer('verifierInventaire', {
             contenant: suivante.contenant, detail: suivante.detail, idSaisie: suivante.id, dateSaisie: suivante.date,
           });
         } else if (suivante.action && suivante.action !== 'enregistrerEvenement' && suivante.action !== 'saveChecklist') {
           // Filet de sécurité : une action nommée sans cas dédié part telle quelle, jamais comme une check-list.
           const { id, date, action, agent, ...reste } = suivante;
-          rep = await appeler(action, { ...reste, idSaisie: id, dateSaisie: date });
+          rep = await envoyer(action, { ...reste, idSaisie: id, dateSaisie: date });
         } else rep = suivante.action === 'enregistrerEvenement'
-          ? await appeler('enregistrerEvenement', {
+          ? await envoyer('enregistrerEvenement', {
             type: suivante.type, vehicule: suivante.vehicule, detail: suivante.detail, depart: suivante.depart, idSaisie: suivante.id, dateSaisie: suivante.date,
           })
-          : await appeler('saveChecklist', {
+          : await envoyer('saveChecklist', {
           liste: suivante.liste,
           items: suivante.items,
           vehicule: suivante.vehicule,
@@ -472,9 +512,9 @@ async function envoyerFileAttente() {
           dateSaisie: suivante.date,
         });
       } catch (err) {
-        marquerReseau(false);
+        marquerReseau(Boolean(err.serveur)); // page d'erreur de Google : le réseau, lui, fonctionne
         horsLigne = true;
-        break; // réseau coupé : on garde tout et on réessaiera au retour du réseau
+        break; // on garde tout et on réessaiera (programmerRelance)
       }
       marquerReseau(true);
       if (rep.reconnecter) { reconnecter = true; break; } // session expirée : les entrées restent, envoyées après reconnexion
@@ -498,9 +538,12 @@ async function envoyerFileAttente() {
     envoiEnCours = false;
     fin();
   }
+  if (envoyees) essaisRates = 0;
+  const aRelancer = fileAttente.lire().some((e) => !refusees.has(e.id) || refusPassager(refusees.get(e.id)));
+  if (aRelancer) programmerRelance(); else essaisRates = 0;
   if (messagesEnvoyes) Messages.actualiser();
   if (envoyees) chargerReleves();
-  bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
+  if (envoyees || !silencieux) bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
   if (messagesArmement.length) {
     $('statut').textContent = messagesArmement.join(' ');
     $('statut').className = 'message succes';
@@ -1163,6 +1206,10 @@ window.addEventListener('online', () => {
   if (document.body.classList.contains('connecte') && accesVehicules()) Regulation.precharger();
 });
 window.addEventListener('offline', () => marquerReseau(false));
+// Retour sur l'appli (téléphone sorti de veille) : ce qui attend part tout de suite.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { essaisRates = 0; relancerEnvoi(); }
+});
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* PWA hors ligne indisponible */ });

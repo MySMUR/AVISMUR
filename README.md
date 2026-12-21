@@ -7,7 +7,7 @@ Application du SMUR d'Avignon, servies par GitHub Pages. Fonctionne hors ligne :
 - `parc.js` : tableau de bord du parc (ordinateur, écran ≥ 1100 px) : menu Véhicules > Check-list ambulancier → cases empilées à gauche, tableau de tous les éléments des check-lists du jour au centre ; tableau limité aux véhicules disponibles ; clic sur un véhicule → fiche en pavés sans défilement (check-lists, kilométrage, pleins, garage, carrosserie, nettoyages) ; clic sur un pavé → historique détaillé (check-lists jour par jour ou entre deux dates, kilomètres par jour/mois/année, pleins, garage, nettoyages), action `historiquePlage` du backend (Historique.gs).
 - `inventaires.js` : inventaires emboîtés des IADE (voir plus bas). `lib/qrcode.js` : génération des QR codes (bibliothèque « qrcode-generator », licence MIT), utilisable hors ligne.
 - `infos.js` : page d'accueil, mur d'informations et rappels, notifications push (voir plus bas).
-- `app.js` : connexion, file d'attente hors ligne, envoi.
+- `app.js` : connexion, file d'attente hors ligne, envoi. Tant qu'il reste des enregistrements, l'envoi est réessayé tout seul (10 s, puis de plus en plus espacé jusqu'à 2 min) et au retour sur l'appli ; une requête sans réponse est abandonnée après 90 s pour ne pas bloquer les suivantes.
 - `simulation.js` : mode simulation (voir plus bas). Chargé juste après `config.js`.
 - `sw.js` : service worker (hors ligne, réception et clic des notifications push).
 - `config.js` : URL de l'Apps Script (dépôt `AVISMUR-backend`).
