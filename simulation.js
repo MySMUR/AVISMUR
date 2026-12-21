@@ -162,7 +162,7 @@ const Simulation = (() => {
   /** Libellé lisible d'un enregistrement de la file d'attente. */
   function libelleEnAttente(e) {
     const noms = {
-      saveChecklist: 'Check-list', enregistrerEvenement: 'Événement', majPeremption: 'Péremption', majLots: 'Lots (pharmacie)', verifierInventaire: 'Inventaire',
+      saveChecklist: 'Check-list', enregistrerEvenement: 'Événement', majPeremption: 'Péremption', majLots: 'Lots (pharmacie)', majOuverture: 'Flacon ouvert', verifierInventaire: 'Inventaire',
       deplacerContenant: 'Déplacement de contenant', ignorerDesaffectation: 'Désaffectation', envoyerFicheRegulation: 'Fiche régulation',
       creerInfo: 'Information', terminerInfo: 'Information (fin)', commenterInfo: 'Commentaire', modifierCommentaire: 'Commentaire (modification)', avancerDepart: 'Départ ou retour',
     };

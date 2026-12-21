@@ -3153,6 +3153,7 @@ dialog.appareil:not([open]) { display: none; }
 .inv-groupe-reglages > h2 { margin: 0 0 0.6rem; font-size: 1.02rem; }
 .inv-groupe-reglages .inv-case-fiche { margin: 0.35rem 0; }
 .inv-groupe-reglages .champ:last-child, .inv-groupe-reglages .cfg-actions:last-child { margin-bottom: 0; }
+.inv-bloc-desactivation { margin-top: 0.8rem; }
 .inv-zone-danger { margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px dashed var(--trait); }
 .inv-details-reglages { margin: 0.6rem 0; }
 .inv-details-reglages > summary { cursor: pointer; font-weight: 700; color: var(--bleu); padding: 0.3rem 0; }
@@ -4160,6 +4161,13 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-mois-zone { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .25rem 0 .25rem 2rem; }
 .inv-mois-zone[hidden] { display: none; }
 .inv-mois-zone .inv-mois { width: 4.5rem; }
+/* Flacon ouvert (articles ouvrables) : date d'ouverture et échéance. */
+.inv-ouverture { display: flex; align-items: center; gap: .4rem .6rem; flex-wrap: wrap; margin: .2rem 0 .45rem 2.1rem; font-size: .88rem; }
+.inv-liste-modele .inv-ouverture, .inv-perem-ligne .inv-ouverture { margin-left: 0; }
+.inv-ouverture .cfg-mini { min-height: 2.3rem; }
+.inv-ouverture input[type="date"] { width: 10rem; min-height: 2.3rem; padding: .2rem .5rem; }
+.inv-ouverture.perime strong, .inv-ouverture-erreur { color: var(--erreur); }
+.inv-ouverture.proche strong { color: #8A4B00; }
 .inv-mois-alerte { color: var(--orange, #b45309); font-weight: 700; }
 .info-case-commande { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
 
