@@ -2807,6 +2807,9 @@ body.inv-dans-modele .inv-barre-haut { background: #FFE7A8; border-bottom-color:
 .mat-icone { width: 2.3rem; height: 2.3rem; padding: 0.45rem; border: 0; border-radius: 0.5rem; background: transparent; color: var(--bleu); cursor: pointer; }
 .mat-icone svg { width: 100%; height: 100%; display: block; }
 .mat-icone:hover, .mat-icone:focus-visible { background: var(--ciel); }
+/* Appareil déjà suivi (à amener, au biomed, à récupérer) : l'icône reste allumée. */
+.mat-icone-biomed.actif { background: #FDEAD7; color: #93370D; }
+.mat-choix-motif .choisi { border-color: var(--bleu); background: var(--ciel); box-shadow: 0 0 0 2px var(--bleu); }
 .mat-icone-deplier svg { transition: transform 0.15s; }
 .mat-icone-deplier.ouvert svg { transform: rotate(180deg); }
 .mat-emplacement { font-size: 0.85rem; color: var(--gris); }
@@ -4611,8 +4614,8 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 @media print { .inv-tb-ligne { break-inside: avoid; } }
 
 /* ---------- Départs et retours (departs.js) ---------- */
-.info-pastille.depart-a-amener { color: #93370D; background: #FDEAD7; }
-.info-pastille.depart-parti, .info-pastille.depart-prevu { color: var(--bleu); background: var(--ciel); }
+.info-pastille.depart-a-amener, .info-pastille.depart-a-recuperer, .mat-pastille.depart-a-amener, .mat-pastille.depart-a-recuperer { color: #93370D; background: #FDEAD7; }
+.info-pastille.depart-parti, .info-pastille.depart-prevu, .mat-pastille.depart-parti { color: var(--bleu); background: var(--ciel); }
 .info-pastille.depart-revenu { color: #166534; background: #DCFCE7; }
 .info-pastille.depart-annule { color: var(--gris); background: #EEF1F5; }
 .info-pastille.depart-retard { color: #fff; background: var(--urgente); }
@@ -4628,7 +4631,7 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 /* Icône de statut en tête des encadrés du mur (infos.js) */
 .info-statut { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border: 2px solid currentColor; border-radius: 50%; }
 .info-statut-picto { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.info-statut.statut-attente { color: #93370D; background: #FDEAD7; }
+.info-statut.statut-attente, .info-statut.statut-recuperer { color: #93370D; background: #FDEAD7; }
 .info-statut.statut-parti { color: #fff; background: var(--bleu); border-color: var(--bleu); }
 .info-statut.statut-revenu { color: #166534; background: #DCFCE7; }
 .info-statut.statut-annule { color: var(--gris); background: #EEF1F5; }

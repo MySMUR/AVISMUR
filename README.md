@@ -76,6 +76,7 @@ Tous les écrans d'administration suivent les mêmes règles (classes CSS commun
 - **En-tête** : titre, puis les actions principales alignées à droite (« + Nouveau », actualiser…).
 - **Recherche toujours visible**, filtres secondaires repliés derrière un bouton « Filtres (n) » qui indique le nombre de filtres actifs (Suivi du matériel, Base des articles).
 - **Pastilles modifiables** (liste du suivi du matériel) : un appui sur le statut (droit MATERIEL) ou sur la localisation ouvre les choix, un second appui enregistre, même hors ligne. « Dans les locaux » retire aussi « À récupérer ».
+- **Envoyer au biomed** (icône camion de la liste, tous les agents) : motif (réparation, maintenance, contrôle), étape de départ (à amener, envoyé, à récupérer) et publication sur le mur. Départ en cours : l'icône reste allumée et ouvre le suivi, avec le bouton de l'étape suivante.
 - **Une ligne par élément**, détail déplié au toucher (véhicules et questions de la Configuration, sous-inventaires, fiches).
 - **Actions sensibles à part** : suppression, réinitialisation, déconnexion… dans une zone séparée ou repliée (« Autres actions », « Avancé »).
 - **Onglets** quand un écran a plusieurs parties : Gestion des inventaires (Contenu, Réglages, Étiquette, Exemplaires), Configuration (Véhicules, Par véhicule, Check-lists).
@@ -114,8 +115,9 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 
 - Le dossier s'ouvre avec le signalement, l'envoi en maintenance ou le passage au garage, même si aucune information n'est publiée. Un seul départ en cours par appareil ou véhicule.
 - L'information publiée porte le bouton de l'étape suivante. « Clôturer » n'apparaît pas tant que ce n'est pas revenu ; l'information se clôt au retour. Retour prévu dépassé : pastille « Retour en retard ».
+- Appareil : étape facultative « à récupérer » entre « parti » et « revenu » (prêt, à aller chercher). Serveur : `Departs.gs` à jour nécessaire.
 - « À amener plus tard » : date de départ facultative, affichée partout avec l'étape ; date passée sans départ : « Date de départ dépassée ». « Changer la date » (ou « Ajouter une date ») la déplace sans annuler le départ ; l'ancienne reste dans l'historique.
-- Icône de statut en tête de l'encadré, même replié : horloge (à amener), flèche (parti), coche (revenu), croix (annulé), point d'exclamation (date dépassée). Aussi pour la stérilisation et les commandes suivies.
+- Icône de statut en tête de l'encadré, même replié : horloge (à amener), flèche (parti), flèche de retour (à récupérer), coche (revenu), croix (annulé), point d'exclamation (date dépassée). Aussi pour la stérilisation et les commandes suivies.
 - Véhicule : l'appli demande toujours avant de changer la disponibilité.
 - Véhicule remis disponible, ou appareil remis en service depuis un autre écran : l'appli propose d'enregistrer le retour.
 - Les étapes et les commentaires du mur restent visibles dans l'historique du véhicule et la main courante de l'appareil, sous l'entrée d'origine. Une information écrite librement n'est reliée à rien.
