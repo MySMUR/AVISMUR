@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 40;
+  const VERSION_SERVEUR = 42;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -255,6 +255,8 @@ const Inventaires = (() => {
       ...(c.source ? { source: c.source } : {}), // exemplaire : contenant du modèle dont il est la copie
       ...(c.base ? { base: c.base } : {}), // exemplaire : état du modèle lors de la dernière répercussion
       ...(c.supprime ? { supprime: true } : {}),
+      // Désactivé (plus dans les locaux) : caché des check-lists, réactivable depuis la gestion des inventaires.
+      ...(c.inactif ? { inactif: { le: String(c.inactif.le || ''), par: String(c.inactif.par || '') } } : {}),
       // Vérifié par la check-list ambulancier de ce véhicule (bouteilles d'oxygène) : pas de liste à cocher ici.
       // 'auto' : véhicule du contenant primaire (utile dans un inventaire type). `clElements` : éléments de la
       // check-list vérifiés ici (clés des réponses) ; vide = tous les niveaux d'oxygène.
@@ -898,8 +900,24 @@ const Inventaires = (() => {
     const liste = Object.values(structure.contenants)
       .filter((c) => !c.supprime && (c.parent || '') === (idParent || ''))
       .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'));
-    // Check-list : un emplacement conditionnel dont la condition n'est pas remplie n'existe pas (ni carte, ni gommette, ni compte).
-    return gestion || simulation ? liste : liste.filter((f) => !enSommeil(f));
+    // Check-list : un contenant désactivé n'existe pas ; un emplacement conditionnel dont la condition n'est pas remplie n'existe pas (ni carte, ni gommette, ni compte).
+    return gestion || simulation ? liste : liste.filter((f) => !estDesactive(f) && !enSommeil(f));
+  }
+  /**
+   * Contenant désactivé (plus dans les locaux) : lui-même, un contenant qui le renferme ou l'inventaire type dont il est
+   * la copie (directement ou via un autre type). Un emplacement l'est quand tous les types qu'il accepte le sont.
+   * Il disparaît des check-lists, des péremptions et des choix proposés, mais reste visible en gestion, avec son historique.
+   */
+  function estDesactive(c, vus = new Set()) {
+    for (let x = c; x && !vus.has(x.id); x = contenant(x.parent)) {
+      vus.add(x.id);
+      if (x.inactif) return true;
+      const source = contenant(x.source);
+      if (source && estDesactive(source, new Set(vus))) return true;
+      const types = modelesEmplacement(x).map(contenant).filter(Boolean);
+      if (types.length && types.every((t) => estDesactive(t, new Set(vus)))) return true;
+    }
+    return false;
   }
   const calculsSommeil = new Set(); // garde-fou contre deux conditions qui se renverraient l'une à l'autre
   /**
@@ -998,6 +1016,7 @@ const Inventaires = (() => {
   const enConsultation = (c) => {
     if (contexte.consultation) return true;
     if (!c) return false;
+    if (estDesactive(c)) return true;
     const ici = contenant(contexte.primaire);
     const structurel = primaireDe(c.id);
     if (!ici) return dansUnMobile(c) || !structurel;
@@ -1051,7 +1070,7 @@ const Inventaires = (() => {
       if (!p || !p.date) return;
       const [idC, idA] = cle.split('/');
       const x = contenant(idC);
-      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id) || estDesactive(x)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
       if (!a || !suiviPeremption(a)) return;
       const k = cleArticle(a);
@@ -1068,7 +1087,7 @@ const Inventaires = (() => {
       if (!p || !p.date || !marcheEnArriere(datePharma, p.date)) return;
       const [idC, idA] = k.split('/');
       const x = contenant(idC);
-      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id) || estDesactive(x)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
       if (a && suiviPeremption(a) && cleArticle(a) === cleRef) lieux.push({ ou: cheminNoms(x.id, ' › '), date: p.date, contenant: x, article: a });
     });
@@ -1338,7 +1357,7 @@ const Inventaires = (() => {
     // listeManquants : le détail des manquants (affiché au clic sur le badge) ; remarques : notées à part, jamais comptées.
     const b = { total: 0, faits: 0, manquants: 0, perimes: 0, proches: 0, sansDate: 0, listeManquants: [], remarques: [], racine: id };
     descendants(id).forEach((c) => {
-      if (dansUnModele(c.id)) return; // un inventaire type ne se vérifie pas
+      if (dansUnModele(c.id) || estDesactive(c)) return; // ni un inventaire type, ni un contenant désactivé, ne se vérifie
       if (c.emplacement && !occupantDuJour(c)) { b.total += 1; b.vides = (b.vides || 0) + 1; }
       // Bouteilles d'oxygène : vérifiées par la check-list ambulancier du véhicule.
       const r = c.clAmbulancier ? releveAmbulancier(c) : null;
@@ -2387,7 +2406,7 @@ const Inventaires = (() => {
   }
   /** Liste « Je suis dans… » : tous les contenants primaires, celui donné en premier (toujours modifiable). */
   function choixPrimaire(actuel = '', suggere = '') {
-    const primaires = Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'primaire' && !dansUnModele(x.id))
+    const primaires = Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'primaire' && !dansUnModele(x.id) && !estDesactive(x))
       .sort((x, y) => (y.id === suggere) - (x.id === suggere) || x.nom.localeCompare(y.nom, 'fr'));
     if (!primaires.length) return null;
     return el('select', { classe: 'inv-bande-action', 'aria-label': 'Je suis dans…', title: 'Changer le contenant primaire où je me trouve',
@@ -2409,7 +2428,7 @@ const Inventaires = (() => {
       // Sans contenant primaire connu : l'agent dit dans lequel il se trouve pour pouvoir vérifier.
       return el('div', { classe: 'inv-bande-primaire consultation', role: 'status' }, picto('consultation'),
         el('span', { classe: 'inv-bande-texte' }, el('strong', { texte: 'Consultation seule' }), structurel ? ` · ${structurel.nom}` : ''),
-        choixPrimaire('', structurel ? structurel.id : ''));
+        c && estDesactive(c) ? null : choixPrimaire('', structurel ? structurel.id : ''));
     }
     const p = contenant(contexte.primaire) || structurel;
     // Contenant mobile (ou rangé dans un mobile) : il ne dit pas où l'on est, le contenant primaire reste modifiable.
@@ -2461,7 +2480,7 @@ const Inventaires = (() => {
   function vueRacine() {
     if (gestion && estAdmin()) reparerEmplacements();
     const racines = enfants('');
-    const tous = Object.values(structure.contenants).filter((c) => !c.supprime && (gestion || !dansUnModele(c.id)));
+    const tous = Object.values(structure.contenants).filter((c) => !c.supprime && (gestion || (!dansUnModele(c.id) && !estDesactive(c))));
     // Base des articles et tableau de bord : par le menu. Ici, une loupe discrète déplie la recherche.
     const panneau = encadreRecherche(tous);
     const loupe = el('button', {
@@ -2501,7 +2520,7 @@ const Inventaires = (() => {
     tous.forEach((c) => aCocher(c).filter(suiviPeremption).forEach((a) => {
       const date = datePeremption(c.id, a.id);
       const p = etatPeremption(date);
-      if (dansUnModele(c.id)) return;
+      if (dansUnModele(c.id) || estDesactive(c)) return;
       if (p.niveau === 'perime' || p.niveau === 'proche') alertes.push({ c, a, date, p, jours: joursRestants(date) });
     }));
     if (alertes.length) {
@@ -2534,7 +2553,7 @@ const Inventaires = (() => {
     }
     if (!gestion) noeuds.push(blocArmement());
     // Inventaires types : visibles des administrateurs seulement.
-    const modeles = racines.filter((c) => c.modele);
+    const modeles = racines.filter((c) => c.modele && !c.inactif);
     if (gestion) {
       const immobiles = modeles.filter((c) => c.categorie === 'immobile');
       const mobiles = modeles.filter((c) => c.categorie !== 'immobile');
@@ -2555,7 +2574,7 @@ const Inventaires = (() => {
         el('ul', { classe: 'inv-liste' }, ...aClasser.map((c) => el('li', {}, carte(c)))));
     }
 
-    if (edition) noeuds.push(blocSupprimes());
+    if (edition) noeuds.push(blocDesactives(), blocSupprimes());
     if (edition) {
       const champ = idChamp();
       noeuds.push(el('section', { classe: 'inv-groupe-reglages inv-outils-gestion' },
@@ -3503,7 +3522,7 @@ const Inventaires = (() => {
       },
     });
     // Emplacement : « ici, on attend un exemplaire de tel inventaire type » (ex. un Ampoulier A dans le sac).
-    const types = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && x.id !== (racineModele(c.id) || {}).id)
+    const types = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !x.inactif && x.id !== (racineModele(c.id) || {}).id)
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const idType = idChamp();
     // Types immobiles destinés à un véhicule : ceux prévus pour le véhicule où l'on se trouve passent en premier ;
@@ -4980,7 +4999,7 @@ const Inventaires = (() => {
   }
   /** Contenants mobiles désaffectés (à retrouver), du plus ancien au plus récent. */
   const aRetrouver = () => Object.values(structure.contenants)
-    .filter((c) => !c.supprime && c.desaffecte && !c.desaffecte.ignore && !c.parent && !c.emplacement && !dansUnModele(c.id))
+    .filter((c) => !c.supprime && c.desaffecte && !c.desaffecte.ignore && !c.parent && !c.emplacement && !dansUnModele(c.id) && !estDesactive(c))
     .sort((a, b) => String(a.desaffecte.depuis).localeCompare(String(b.desaffecte.depuis)));
   /** Publie sur le mur d'accueil un contenant mobile à retrouver, avec le commentaire libre de l'agent. */
   function publierARetrouver(c) {
@@ -5103,6 +5122,65 @@ const Inventaires = (() => {
   const stocks = () => Object.values(structure.contenants).filter((c) => !c.supprime && c.stock && c.categorie === 'primaire' && !c.parent)
     .map((c) => ({ id: c.id, nom: c.nom, vehicule: c.stock.vehicule || '' }));
 
+  /** Gestion : contenants désactivés, hors des autres listes. On les ouvre ou on les réactive ici. */
+  function blocDesactives() {
+    const liste = Object.values(structure.contenants).filter((c) => !c.supprime && c.inactif)
+      .sort((a, b) => Number(Boolean(b.modele)) - Number(Boolean(a.modele)) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
+    if (!liste.length) return null;
+    return el('details', { classe: 'inv-groupe-reglages inv-desactives' },
+      el('summary', { texte: `Contenants désactivés (${liste.length})` }),
+      el('p', { classe: 'aide-question', texte: 'Ils n\'apparaissent plus dans les check-lists ni dans les péremptions. Leur contenu et leur historique sont conservés.' }),
+      el('ul', { classe: 'inv-liste' }, ...liste.map((c) => el('li', {},
+        el('a', { href: lien(c.id) }, el('strong', { texte: c.nom })), el('span', { texte: `${c.modele ? ' (inventaire type)' : ''} — ${texteInactif(c)} ` }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Réactiver', 'aria-label': `Réactiver ${c.nom}`, surclick: () => reactiver(c) })))));
+  }
+  const texteInactif = (c) => `désactivé${c.inactif.le ? ` le ${new Date(c.inactif.le).toLocaleDateString('fr-FR')}` : ''}${c.inactif.par ? ` par ${c.inactif.par}` : ''}`;
+  /**
+   * Désactive un inventaire type (et donc ses exemplaires) ou un contenant mobile. Rien n'est supprimé. Les contenants
+   * mobiles concernés quittent leur emplacement, qui redevient libre ; un mobile d'un autre type rangé dedans reste actif, à retrouver.
+   */
+  function desactiver(c) {
+    const date = new Date().toISOString();
+    c.inactif = { le: date, par: App.agent() };
+    marquer(c.id);
+    const sortis = Object.values(structure.contenants).filter((x) => !x.supprime && mobileRange(x) && !dansUnModele(x.id) && estDesactive(x));
+    // Chemins lus avant tout déplacement : un mobile peut être rangé dans un autre.
+    const chemins = sortis.map((x) => cheminNoms(x.parent));
+    sortis.forEach((x, i) => {
+      x.desaffecte = { depuis: date, de: x.parent, deNom: chemins[i], par: App.agent() };
+      x.parent = '';
+      marquer(x.id);
+    });
+    const autres = sortis.filter((x) => !estDesactive(x));
+    avis = `« ${c.nom} » désactivé.${autres.length ? ` Toujours actif${autres.length > 1 ? 's' : ''}, à retrouver : ${autres.map((x) => x.nom).join(', ')}.` : ''}`;
+    rendre({ garderPosition: true });
+  }
+  function reactiver(c) {
+    delete c.inactif;
+    marquer(c.id);
+    avis = `« ${c.nom} » réactivé. Les contenants mobiles retrouvent leur place dès qu'on les identifie en check-list.`;
+    rendre({ garderPosition: true });
+  }
+  /** Réglages : désactiver ou réactiver un inventaire type, ou un exemplaire mobile. */
+  function blocDesactivation(c) {
+    if (c.inactif) {
+      return el('div', { classe: 'inv-bloc-desactivation' },
+        el('p', { classe: 'note-parc', texte: `Ce contenant est ${texteInactif(c)}.` }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Réactiver', surclick: () => reactiver(c) }));
+    }
+    if (!c.modele && !(estExemplaireMobile(c) && !dansUnModele(c.id))) return null;
+    const nb = c.modele ? exemplairesReels(c.id).length : 0;
+    const enAttente = confirmer === `desactiver-${c.id}`;
+    return el('div', { classe: 'inv-bloc-desactivation' },
+      el('p', { classe: 'aide-question', texte: `Plus dans les locaux ? Désactivé, ${c.modele ? 'ce type et ses exemplaires disparaissent' : 'ce contenant disparaît'} des check-lists et des péremptions, sans rien supprimer. Réactivable à tout moment.` }),
+      el('button', { type: 'button', classe: 'cfg-bouton', texte: enAttente ? `Confirmer : désactiver${nb ? ` avec ${pluriel(nb, 'exemplaire')}` : ''}` : (c.modele ? 'Désactiver cet inventaire type' : 'Désactiver ce contenant'),
+        surclick: () => {
+          if (!enAttente) { confirmer = `desactiver-${c.id}`; rendre({ garderPosition: true }); return; }
+          confirmer = '';
+          desactiver(c);
+        } }));
+  }
+
   /** Contenants supprimés par erreur : la suppression est douce (drapeau `supprime`), on peut les restaurer avec leurs sous-inventaires. */
   function blocSupprimes() {
     // Supprimés pendant cette session (encore en mémoire) ou connus du serveur.
@@ -5190,6 +5268,7 @@ const Inventaires = (() => {
     if ((y && dansUnModele(y.id)) || (dans && dansUnModele(dans))) { messageVue('Un inventaire type ne se range pas dans un contenant.', 'erreur'); return null; }
     const x = contenant(idX);
     if (!x) { messageVue('Inventaire inconnu : vérifiez l\'étiquette ou la saisie.', 'erreur'); return null; }
+    if (estDesactive(x)) { messageVue(`« ${x.nom} » est désactivé : un administrateur doit d'abord le réactiver (Gestion des inventaires).`, 'erreur'); return null; }
     if (y && x.id === y.id) { noterPointage(y.parent, y.id); identification = ''; return x; }
     if (!y && x.parent === dans) { noterPointage(dans, x.id); identification = ''; return x; }
     if (x.categorie !== 'mobile' || x.emplacement || dansUnModele(x.id)) { messageVue(`« ${x.nom} » n'est pas un contenant mobile : choisissez celui qui se trouve réellement ici.`, 'erreur'); return null; }
@@ -5370,7 +5449,7 @@ const Inventaires = (() => {
     // Plusieurs inventaires types acceptés : l'agent choisit d'abord, sur photo, le modèle présent.
     // Tous les modèles acceptés par l'emplacement sont proposés, même sans exemplaire pour l'instant
     // (le nombre d'exemplaires est indiqué sous chaque photo).
-    const typesTous = emp ? modelesEmplacement(emp).map(contenant).filter(Boolean) : [];
+    const typesTous = emp ? modelesEmplacement(emp).map(contenant).filter((t) => t && !estDesactive(t)) : [];
     const typesAcceptes = typesTous;
     if (typeChoisi && !typesAcceptes.some((t) => t.id === typeChoisi)) typeChoisi = '';
     const plusieurs = typesAcceptes.length > 1;
@@ -5381,15 +5460,15 @@ const Inventaires = (() => {
     const typeAttendu = plusieurs ? (typeChoisi ? contenant(typeChoisi) : null) : (typesAcceptes[0] || null);
     // Emplacement à un seul modèle, qui n'a qu'un exemplaire : rien à choisir, il est pris d'office.
     if (emp && !plusieurs && typeAttendu && autoIdentifie !== emp.id) {
-      const ex = exemplairesDe(typeAttendu.id).filter((x) => x.categorie === 'mobile' && !dansUnModele(x.id));
+      const ex = exemplairesDe(typeAttendu.id).filter((x) => x.categorie === 'mobile' && !dansUnModele(x.id) && !estDesactive(x));
       if (ex.length === 1) { autoIdentifie = emp.id; queueMicrotask(() => choisir(ex[0].id)); }
     }
     const familleOuverte = groupes.find((g) => g.cle === familleChoisie);
     const filtreTypes = typeAttendu ? [typeAttendu.id] : (familleOuverte || { types: typesAcceptes }).types.map((t) => t.id);
-    const mobiles = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id)
+    const mobiles = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id) && !estDesactive(c)
       && (!emp || filtreTypes.includes(c.source)));
     // Appareil scanné (étiquette biomed, n° de série, puce) : le contenant qui lui est lié, parmi tous les modèles acceptés.
-    const candidatsAppareil = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id)
+    const candidatsAppareil = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id) && !estDesactive(c)
       && (!emp || typesAcceptes.some((t) => t.id === c.source)));
     const parAppareil = (code) => {
       const app = appareilParCode(code);
@@ -5839,6 +5918,8 @@ const Inventaires = (() => {
   function enfantsSynthese(id, ctx) {
     return Object.values(structure.contenants)
       .filter((c) => !c.supprime && (c.parent || '') === id && !c.clAmbulancier && (!estPharmacie(c) || meneAuScan(c)))
+      // Désactivé depuis : gardé seulement les jours où il a été vérifié ou identifié.
+      .filter((c) => !estDesactive(c) || vuCeJour(c, ctx) || Boolean(ctx.pointages[c.id]))
       .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'))
       // Emplacement conditionnel (pochette accessoires d'un Schiller…) : seulement s'il était attendu ce jour-là.
       .filter((f) => !(f.emplacement && f.emplacement.si) || (ctx.auj ? !enSommeil(f) : Boolean(resoudreSynthese(f, ctx).cont)));
@@ -6023,7 +6104,7 @@ const Inventaires = (() => {
     const ctx = donneesSynthese(j);
     ctx.utilisees = [];
     const primaires = Object.values(structure.contenants)
-      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)))
+      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)) && (!estDesactive(c) || vuCeJour(c, ctx)))
       .map((p) => ({ p, fam: famillePrimaire(p) }))
       .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam)
         || Number(/\bPSM\b/i.test(a.p.nom)) - Number(/\bPSM\b/i.test(b.p.nom)) // PSM en bas de sa colonne
@@ -6576,7 +6657,7 @@ const Inventaires = (() => {
   }
 
   function vueTableau() {
-    const primaires = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id))
+    const primaires = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !estDesactive(c))
       .sort((x, y) => x.ordre - y.ordre || x.nom.localeCompare(y.nom, 'fr'));
     const legende = (p, texte) => el('li', {}, p, texte);
     return [
@@ -7886,6 +7967,7 @@ const Inventaires = (() => {
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Dupliquer (avec son contenu)', surclick: () => dupliquer(c) }),
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Imprimer la liste papier', surclick: () => imprimerListe(c) }),
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Exporter en Word', surclick: (e) => exporterWord(c, e.currentTarget) })),
+      blocDesactivation(c),
       el('div', { classe: 'inv-zone-danger' }, supprimer));
   }
 
@@ -8063,6 +8145,7 @@ const Inventaires = (() => {
   function copierDepuisModele(m, parent, ordre) {
     const copie = normaliser({ ...copieProfonde(m), id: nouvelId(), parent, ordre, source: m.id, base: instantane(m) });
     delete copie.modele;
+    delete copie.inactif;
     delete copie.destinataires; // la destination appartient au type, pas à ses exemplaires
     delete copie.refDoc; // lue dans le type (referenceHeritee) : la changer dans le type suffit
     structure.contenants[copie.id] = copie;
@@ -8421,7 +8504,7 @@ const Inventaires = (() => {
         } }) : null;
       liste.append(el('div', { classe: 'inv-exemplaire' },
         el('label', { classe: 'cfg-case', for: i }, el('input', { type: 'checkbox', id: i, checked: true, value: e.id }),
-          el('span', {}, el('a', { href: lien(e.id), texte: e.nom }),
+          el('span', {}, el('a', { href: lien(e.id), texte: e.nom }), e.inactif ? el('small', { classe: 'inv-attente', texte: ' — désactivé' }) : null,
             // Type immobile : un exemplaire n'a ni numéro ni identification, on le situe par son véhicule (contenant primaire).
             m.categorie === 'immobile' && chemin(e.id).length > 1 ? el('small', { classe: 'inv-attente', texte: ` — ${chemin(e.id)[0].nom}` }) : null)),
         bouton, panneau));
@@ -8528,6 +8611,7 @@ const Inventaires = (() => {
     const copies = descendants(c.id).map((x) => {
       const copie = normaliser(JSON.parse(JSON.stringify(x)));
       copie.id = nouvelId();
+      delete copie.inactif;
       delete copie.refDoc; // une référence qualité désigne un seul document
       delete copie.traceur; // un traceur est collé sur un seul objet : la copie n'en a pas
       correspondance[x.id] = copie.id;
@@ -9143,6 +9227,7 @@ const Inventaires = (() => {
         boite = contenant(idInv);
         const refus = !boite || boite.supprime ? 'Inventaire inconnu : vérifiez l\'étiquette.'
           : (boite.modele || boite.emplacement) ? `« ${boite.nom} » est un inventaire type, pas un contenant réel : ignoré.`
+            : estDesactive(boite) ? `« ${boite.nom} » est désactivé : ignoré.`
             : boite.id === c.id ? 'C\'est l\'étiquette du contenant en cours de relevé : ignoré.' : '';
         if (refus) { annonce(refus, 'erreur'); signalVrac(false); return; }
         nouveau = { code: `#inv=${boite.id}` };
@@ -9645,7 +9730,7 @@ const Inventaires = (() => {
     const sansNumero = (x) => cle(x.nom).replace(/\d+|n°/g, '').trim();
     const modeles = s.emplacement ? modelesEmplacement(s) : [];
     return Object.values(structure.contenants)
-      .filter((x) => !x.supprime && x.categorie === 'mobile' && !x.emplacement && !dansUnModele(x.id)
+      .filter((x) => !x.supprime && x.categorie === 'mobile' && !x.emplacement && !dansUnModele(x.id) && !estDesactive(x)
         && (s.emplacement ? modeles.includes(x.source)
           : x.id === s.id || (s.source ? x.source === s.source : sansNumero(x) === sansNumero(s))))
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
@@ -9749,7 +9834,7 @@ const Inventaires = (() => {
   /** Administration d'un emplacement : inventaires types acceptés (un ou plusieurs). */
   function blocTypesEmplacement(c) {
     const acceptes = modelesEmplacement(c);
-    const autres = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !acceptes.includes(x.id))
+    const autres = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !x.inactif && !acceptes.includes(x.id))
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const idSel = idChamp();
     const sel = el('select', { id: idSel }, el('option', { value: '', texte: autres.length ? 'Choisir un autre inventaire type…' : 'Aucun autre inventaire type' }),
@@ -9979,6 +10064,7 @@ const Inventaires = (() => {
     const r = racineExemplaire(c.id);
     const veh = c.categorie === 'primaire' && !dansUnModele(c.id) ? vehiculeDuPrimaire(c) : null;
     return el('div', { classe: 'inv-pastilles-etat' },
+      estDesactive(c) ? p('Désactivé', 'alerte', 'Caché des check-lists et des péremptions') : null,
       c.emplacement ? p('Emplacement', 'emplacement', 'Place attendant un contenant mobile')
         : (c.categorie ? p(CATEGORIES_CONTENANT[c.categorie].nom, c.categorie, CATEGORIES_CONTENANT[c.categorie].aide) : p('Sans catégorie', 'alerte', 'Choisissez une catégorie dans Réglages')),
       c.modele ? p('Inventaire type', 'type') : (dansUnModele(c.id) ? p('Dans un inventaire type', 'type') : null),
@@ -10074,7 +10160,7 @@ const Inventaires = (() => {
       bandeauGestion(c),
       boutonRepercuter(c),
       ligneSynchro(), ligneAvis(),
-      c.desaffecte && !c.parent ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
+      c.desaffecte && !c.parent && !estDesactive(c) ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
         `Était dans ${c.desaffecte.deNom || '?'}. `,
         el('button', { type: 'button', classe: 'lien', texte: 'Publier une alerte sur le mur', surclick: () => publierARetrouver(c) })) : null,
       el('div', { id: 'inv-panneau-gestion', role: 'tabpanel', classe: 'inv-panneau-gestion' }, ...panneau.flat().filter(Boolean)),
@@ -10227,7 +10313,7 @@ const Inventaires = (() => {
     const datesInv = pharmacie ? datesInventairesParArticle() : null;
     const lignes = [];
     Object.values(structure.contenants).forEach((c) => {
-      if (c.supprime || dansUnModele(c.id) || estPharmacie(c) !== pharmacie) return;
+      if (c.supprime || dansUnModele(c.id) || estPharmacie(c) !== pharmacie || estDesactive(c)) return;
       (c.articles || []).filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && suiviPeremption(a)).forEach((a) => {
         const lots = pharmacie ? lotsEnregistres(c.id, a.id) : [];
         const date = pharmacie && lots.length ? dateProcheDesLots(lots) : datePeremption(c.id, a.id);
@@ -10340,6 +10426,7 @@ const Inventaires = (() => {
       bandeauGestion(c),
       ligneSynchro(), ligneAvis(),
       blocCaisse(c),
+      estDesactive(c) && !modele ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Contenant désactivé. ' }), 'Il n\'est plus dans les locaux : consultation seule. S\'il est de retour, un administrateur peut le réactiver dans la gestion des inventaires.') : null,
       blocModele(c),
       c.emplacement ? (() => {
         const type = contenant(c.emplacement.modele);
@@ -10354,7 +10441,7 @@ const Inventaires = (() => {
           `Attend : ${type ? type.nom : '(supprimé)'}. `,
           occ ? `Actuellement : « ${occ.nom} ».` : 'Vide pour l\'instant : l\'exemplaire sera identifié en check-list.');
       })() : null,
-      c.desaffecte && !c.parent ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
+      c.desaffecte && !c.parent && !estDesactive(c) ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
         `Était dans ${c.desaffecte.deNom || '?'}. Il sera réaffecté dès qu'on l'identifiera à sa place lors d'une vérification. `,
         c.desaffecte.ignore ? el('small', { classe: 'inv-trace', texte: `Alerte ignorée${c.desaffecte.ignore.par ? ` par ${c.desaffecte.ignore.par}` : ''}${c.desaffecte.ignore.le ? ` le ${new Date(c.desaffecte.ignore.le).toLocaleDateString('fr-FR')}` : ''}. ` }) : null,
         el('button', { type: 'button', classe: 'lien', texte: 'Publier une alerte sur le mur', surclick: () => publierARetrouver(c) })) : null,
@@ -10406,12 +10493,12 @@ const Inventaires = (() => {
     if (!articles.length) return null;
     const p = primaireDe(c.id);
     // Sans contenant primaire précisé : pas d'inventaire, mais les péremptions restent modifiables (quel que soit l'accès).
-    const datesModifiables = true;
+    const datesModifiables = !estDesactive(c); // désactivé : plus suivi
     const ici = contenant(contexte.primaire);
     const ailleurs = ici && p && p.id !== ici.id && !contexte.consultation;
     return el('section', { classe: 'inv-section inv-consultation' },
       el('div', { classe: 'inv-liste-entete' }, el('h2', {}, 'Contenu ', el('span', { classe: 'inv-compte', texte: String(articles.length) }))),
-      el('p', { classe: 'aide-question', texte: ailleurs
+      estDesactive(c) ? null : el('p', { classe: 'aide-question', texte: ailleurs
         ? `Consultation seule : ce contenant est enregistré dans ${p.nom}. Pour le vérifier dans ${ici.nom}, ouvrez sa place dans ${ici.nom} et identifiez-le (QR code, NFC ou liste).`
         : p
         ? `Consultation seule. Pour vérifier : touchez « Je suis dans ${p.nom} » en haut, ou scannez l'étiquette sur place.`
@@ -10958,7 +11045,7 @@ const Inventaires = (() => {
 
   /** Contenants qui ont une étiquette : réels (hors inventaires types), sauf les emplacements vides de sens. */
   function etiquetables() {
-    return Object.values(structure.contenants).filter((c) => !c.supprime && !c.emplacement && !dansUnModele(c.id));
+    return Object.values(structure.contenants).filter((c) => !c.supprime && !c.emplacement && !dansUnModele(c.id) && !estDesactive(c));
   }
 
   /**
@@ -11492,7 +11579,7 @@ const Inventaires = (() => {
       // « Quel contenant se trouve ici ? » affiché : le n° biomed désigne d'abord le contenant lié à l'appareil.
       const identifier = zone && !zone.hidden && !gestion ? identificationEnCours() : null;
       const app = identifier ? appareilParCode(texte) : null;
-      const c = app ? contenantDeAppareil(app, Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'mobile' && !dansUnModele(x.id))) : null;
+      const c = app ? contenantDeAppareil(app, Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'mobile' && !dansUnModele(x.id) && !estDesactive(x))) : null;
       if (c) return () => { identifier(c.id); preRemplirMateriel(c, app); };
       return surAutre(texte);
     }));
