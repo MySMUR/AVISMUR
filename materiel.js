@@ -897,7 +897,8 @@ const Materiel = (() => {
   const ICONES = {
     acquitter: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/><path d="M16 19l2 2 4-4"/></svg>',
     note: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H8l-4 4z"/><path d="M12 7v4M12 13.5v.5"/></svg>',
-    biomed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h11v10H2zM13 9.5h4.5L21 13v3h-8z"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M7.5 8.5v5M5 11h5"/></svg>',
+    // Roue dentée (service technique) et flèche qui y entre : distincte de la clé « acquitter une maintenance ».
+    biomed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.7 8.5L5.8 6.5L8.1 4.2L10.1 6.1L11.9 5.3L12.0 2.5L15.2 2.5L15.3 5.3L17.1 6.1L19.1 4.2L21.4 6.5L19.5 8.5L20.3 10.3L23.1 10.4L23.1 13.6L20.3 13.7L19.5 15.5L21.4 17.5L19.1 19.8L17.1 17.9L15.3 18.7L15.2 21.5L12.0 21.5L11.9 18.7L10.1 17.9L8.1 19.8L5.8 17.5L7.7 15.5"/><path d="M1.5 12h13M11.2 8.7l3.3 3.3-3.3 3.3"/></svg>',
     deplier: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   };
   function icone(nom, libelle, action, attributs = {}) {
