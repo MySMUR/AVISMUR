@@ -23,14 +23,14 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 40;
+  const VERSION_SERVEUR = 42;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
   let App = null; // fonctions de app.js (appeler, mettreEnFile, role, agent, fileAttente)
   let zone = null;
   let structure = { contenants: {}, catalogue: {}, reglages: { alerteJours: 30 } };
-  let etat = { verifs: {}, peremptions: {}, dernierOui: {}, lots: {} };
+  let etat = { verifs: {}, peremptions: {}, dernierOui: {}, lots: {}, ouvertures: {} };
   let brouillons = { jour: '', liste: {} };
   let modifs = { ids: {}, fiches: {}, reglages: false }; // contenants et fiches modifiés sur l'appareil, pas encore envoyés
   let rattacher = ''; // article sans fiche que l'on rattache à la base des articles
@@ -255,6 +255,8 @@ const Inventaires = (() => {
       ...(c.source ? { source: c.source } : {}), // exemplaire : contenant du modèle dont il est la copie
       ...(c.base ? { base: c.base } : {}), // exemplaire : état du modèle lors de la dernière répercussion
       ...(c.supprime ? { supprime: true } : {}),
+      // Désactivé (plus dans les locaux) : caché des check-lists, réactivable depuis la gestion des inventaires.
+      ...(c.inactif ? { inactif: { le: String(c.inactif.le || ''), par: String(c.inactif.par || '') } } : {}),
       // Vérifié par la check-list ambulancier de ce véhicule (bouteilles d'oxygène) : pas de liste à cocher ici.
       // 'auto' : véhicule du contenant primaire (utile dans un inventaire type). `clElements` : éléments de la
       // check-list vérifiés ici (clés des réponses) ; vide = tous les niveaux d'oxygène.
@@ -567,6 +569,28 @@ const Inventaires = (() => {
     BANQUE_MOTS_CLES.forEach((m) => { if (!n.has(cle(m))) n.set(cle(m), { mot: m, n: 0 }); });
     return [...n.values()].sort((a, b) => b.n - a.n || a.mot.localeCompare(b.mot, 'fr')).map((x) => x.mot);
   }
+  // ---------- Flacons ouverts : durée d'utilisation après ouverture ----------
+  const DUREES_OUVERTURE = ['1 jour', '7 jours', '14 jours', '28 jours', '1 mois', '2 mois', '3 mois', '6 mois', '12 mois'];
+  /** Durée reconnue (« 1 mois », « 28 jours »), '' sinon. */
+  function dureeOuverture(v) {
+    const m = /^(\d{1,3}) ?(jours?|mois)$/i.exec(String(v || '').trim());
+    const n = m ? Number(m[1]) : 0;
+    return n ? `${n} ${m[2].toLowerCase() === 'mois' ? 'mois' : `jour${n > 1 ? 's' : ''}`}` : '';
+  }
+  /** Date (AAAA-MM-JJ) à laquelle changer un flacon ouvert à cette date (31/01 + 1 mois = fin février). */
+  function finOuverture(date, duree) {
+    const [a, m, j] = date.split('-').map(Number);
+    const n = parseInt(duree, 10);
+    if (!duree.endsWith('mois')) return jour(new Date(a, m - 1, j + n));
+    return jour(new Date(a, m - 1 + n, Math.min(j, new Date(a, m + n, 0).getDate())));
+  }
+  /** Liste déroulante « Flacon ouvrable » d'une fiche ; une autre durée valide, écrite dans le Sheet, reste proposée. */
+  function choixOuverture(valeur, attributs) {
+    const durees = !valeur || DUREES_OUVERTURE.includes(valeur) ? DUREES_OUVERTURE : [...DUREES_OUVERTURE, valeur];
+    const s = el('select', attributs, el('option', { value: '', texte: 'Non' }), ...durees.map((d) => el('option', { value: d, texte: d })));
+    s.value = valeur || '';
+    return s;
+  }
   function normaliserFiche(f) {
     return {
       id: f.id, denomination: String(f.denomination || ''), categorie: CATEGORIES.includes(f.categorie) ? f.categorie : '',
@@ -574,6 +598,8 @@ const Inventaires = (() => {
       consommable: f.consommable === true, perissable: f.perissable === true, archive: f.archive === true,
       photo: String(f.photo || ''),
       motsCles: nettoyerMotsCles(f.motsCles),
+      // Flacon ouvrable : durée d'utilisation après ouverture (« 1 mois », « 28 jours »…), '' = non suivi.
+      apresOuverture: dureeOuverture(f.apresOuverture),
       // Case « Secrétariat » : propre à la catégorie « Documents ».
       secretariat: f.categorie === 'Documents' && f.secretariat === true,
     };
@@ -585,7 +611,7 @@ const Inventaires = (() => {
   const suiviPeremption = (a) => (fiche(a) ? fiche(a).perissable : a.peremption === true);
   function resumeFiche(f) {
     return [f.categorie || 'Sans catégorie', f.refInterne ? `réf. ${f.refInterne}` : '', f.horsStock ? 'dotation hors stock' : '', f.secretariat ? 'secrétariat' : '',
-      f.consommable ? '' : 'non consommable', f.perissable ? 'périssable' : '', f.archive ? 'archivé' : '', f.motsCles ? `mots-clés : ${f.motsCles}` : ''].filter(Boolean).join(' · ');
+      f.consommable ? '' : 'non consommable', f.perissable ? 'périssable' : '', f.apresOuverture ? `à changer ${f.apresOuverture} après ouverture` : '', f.archive ? 'archivé' : '', f.motsCles ? `mots-clés : ${f.motsCles}` : ''].filter(Boolean).join(' · ');
   }
   /**
    * Fiches correspondant à tous les mots cherchés, les plus pertinentes d'abord.
@@ -898,8 +924,24 @@ const Inventaires = (() => {
     const liste = Object.values(structure.contenants)
       .filter((c) => !c.supprime && (c.parent || '') === (idParent || ''))
       .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'));
-    // Check-list : un emplacement conditionnel dont la condition n'est pas remplie n'existe pas (ni carte, ni gommette, ni compte).
-    return gestion || simulation ? liste : liste.filter((f) => !enSommeil(f));
+    // Check-list : un contenant désactivé n'existe pas ; un emplacement conditionnel dont la condition n'est pas remplie n'existe pas (ni carte, ni gommette, ni compte).
+    return gestion || simulation ? liste : liste.filter((f) => !estDesactive(f) && !enSommeil(f));
+  }
+  /**
+   * Contenant désactivé (plus dans les locaux) : lui-même, un contenant qui le renferme ou l'inventaire type dont il est
+   * la copie (directement ou via un autre type). Un emplacement l'est quand tous les types qu'il accepte le sont.
+   * Il disparaît des check-lists, des péremptions et des choix proposés, mais reste visible en gestion, avec son historique.
+   */
+  function estDesactive(c, vus = new Set()) {
+    for (let x = c; x && !vus.has(x.id); x = contenant(x.parent)) {
+      vus.add(x.id);
+      if (x.inactif) return true;
+      const source = contenant(x.source);
+      if (source && estDesactive(source, new Set(vus))) return true;
+      const types = modelesEmplacement(x).map(contenant).filter(Boolean);
+      if (types.length && types.every((t) => estDesactive(t, new Set(vus)))) return true;
+    }
+    return false;
   }
   const calculsSommeil = new Set(); // garde-fou contre deux conditions qui se renverraient l'une à l'autre
   /**
@@ -998,6 +1040,7 @@ const Inventaires = (() => {
   const enConsultation = (c) => {
     if (contexte.consultation) return true;
     if (!c) return false;
+    if (estDesactive(c)) return true;
     const ici = contenant(contexte.primaire);
     const structurel = primaireDe(c.id);
     if (!ici) return dansUnMobile(c) || !structurel;
@@ -1021,6 +1064,86 @@ const Inventaires = (() => {
     const vus = new Set([c.id]);
     for (let p = parentVisible(c); p && !vus.has(p.id); p = parentVisible(p)) { vus.add(p.id); liste.push(p); }
     return liste;
+  }
+  // ---------- Flacons ouverts ----------
+  // Une ouverture par article et par contenant (s'il y a plusieurs flacons entamés : la date la plus ancienne).
+  // sansDate : flacon trouvé ouvert sans date inscrite, la durée court à partir du constat.
+  const suiviOuverture = (a) => Boolean(a && !a.separateur && !estControle(a) && fiche(a) && fiche(a).apresOuverture);
+  /** Flacon ouvert de cet article : { date, sansDate, fin, jours, niveau, texte }, ou null (non suivi, ou pas de flacon ouvert). */
+  function etatOuverture(c, a) {
+    const o = suiviOuverture(a) ? (etat.ouvertures || {})[`${c.id}/${a.id}`] : null;
+    if (!o || !o.date) return null;
+    const fin = finOuverture(o.date, fiche(a).apresOuverture);
+    const jours = joursRestants(fin);
+    // Prévenu une semaine avant, moins pour les durées courtes.
+    const preavis = Math.min(7, Math.floor((joursRestants(fin) - joursRestants(o.date)) / 4));
+    const niveau = jours <= 0 ? 'perime' : jours <= preavis ? 'proche' : 'ok';
+    return { date: o.date, sansDate: o.sansDate === true, fin, jours, niveau,
+      texte: niveau === 'perime' ? `Flacon à changer (depuis le ${afficherDate(fin)})` : `à changer le ${afficherDate(fin)}` };
+  }
+  const texteOuverture = (o) => `${o.sansDate ? 'Constaté ouvert' : 'Ouvert'} le ${afficherDate(o.date)}${o.sansDate ? ' (sans date inscrite)' : ''}`;
+  /** Niveau le plus grave entre la péremption (niveau déjà calculé, '' si non suivie) et le flacon ouvert. */
+  function pireNiveau(niveau, ouverture) {
+    const rang = ['perime', 'proche'];
+    if (!ouverture || !rang.includes(ouverture.niveau)) return niveau;
+    return rang.includes(niveau) && rang.indexOf(niveau) <= rang.indexOf(ouverture.niveau) ? niveau : ouverture.niveau;
+  }
+  /** Ouverture notée ou effacée (date vide : flacon changé) : locale tout de suite, envoyée au retour du réseau. */
+  function enregistrerOuverture(c, a, date, sansDate) {
+    const ouverture = { date, sansDate: Boolean(date) && sansDate === true };
+    const ok = App.mettreEnFile({ action: 'majOuverture', contenant: c.id, article: a.id,
+      detail: { chemin: cheminNoms(c.id, ' > '), nom: nomArticle(a), ouverture } });
+    if (!ok) { messageVue('Non enregistré : la mémoire de l\'appareil est pleine.', 'erreur'); return false; }
+    if (!etat.ouvertures) etat.ouvertures = {};
+    etat.ouvertures[`${c.id}/${a.id}`] = { ...ouverture, maj: new Date().toISOString() };
+    sauverEtat();
+    return true;
+  }
+  /** Ligne « flacon ouvert » d'un article ouvrable : noter l'ouverture, voir l'échéance, déclarer le flacon changé. */
+  function blocOuverture(c, a, apres = () => {}) {
+    const boite = el('div', { classe: 'inv-ouverture' });
+    let avant = null; // ouverture effacée par « Flacon changé », pour pouvoir annuler
+    let note = '';
+    const bouton = (texte, action, classe = 'cfg-mini') => el('button', { type: 'button', classe, texte, 'aria-label': `${texte} : ${nomArticle(a)}`, surclick: action });
+    const noter = (date, sansDate, message = '') => {
+      if (!enregistrerOuverture(c, a, date, sansDate)) return;
+      note = message;
+      dessiner();
+      apres();
+    };
+    const dessiner = (saisie = false) => {
+      const o = etatOuverture(c, a);
+      boite.className = `inv-ouverture ${o ? o.niveau : ''}`.trim();
+      if (saisie) {
+        const erreur = el('small', { classe: 'inv-ouverture-erreur', role: 'alert' });
+        const champ = el('input', { type: 'date', max: jour(), valeur: o && !o.sansDate ? o.date : '', 'aria-label': `Date d'ouverture inscrite sur le flacon : ${nomArticle(a)}` });
+        boite.replaceChildren(el('span', { texte: 'Date inscrite sur le flacon :' }), champ,
+          bouton('Enregistrer', () => {
+            if (!/^20\d{2}-\d{2}-\d{2}$/.test(champ.value) || champ.value > jour()) { erreur.textContent = 'Indiquez une date, au plus tard aujourd\'hui.'; champ.focus(); return; }
+            avant = null;
+            noter(champ.value, false);
+          }, 'cfg-mini inv-ouverture-ok'),
+          bouton('Pas de date inscrite', () => { avant = null; noter(jour(), true, 'Pensez à écrire la date du jour sur le flacon.'); }),
+          bouton('Annuler', () => dessiner(), 'lien'), erreur);
+        champ.focus();
+        return;
+      }
+      if (o) {
+        boite.replaceChildren(el('span', {}, `${texteOuverture(o)} · `, el('strong', { texte: o.texte })),
+          bouton('Flacon changé', () => {
+            avant = { ...etat.ouvertures[`${c.id}/${a.id}`] };
+            noter('', false, `Flacon changé.${suiviPeremption(a) ? ' Pensez à mettre à jour sa péremption.' : ''}`);
+          }),
+          bouton('Corriger', () => { note = ''; dessiner(true); }, 'lien'),
+          note ? el('small', { role: 'status', texte: note }) : '');
+        return;
+      }
+      boite.replaceChildren(bouton('Flacon ouvert ?', () => { note = ''; dessiner(true); }),
+        note ? el('small', { role: 'status', texte: note }) : '',
+        avant ? bouton('Annuler', () => { const p = avant; avant = null; noter(p.date, p.sansDate); }, 'lien') : '');
+    };
+    dessiner();
+    return boite;
   }
   const datePeremption = (idContenant, idArticle) => (etat.peremptions[`${idContenant}/${idArticle}`] || {}).date || '';
 
@@ -1051,7 +1174,7 @@ const Inventaires = (() => {
       if (!p || !p.date) return;
       const [idC, idA] = cle.split('/');
       const x = contenant(idC);
-      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id) || estDesactive(x)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
       if (!a || !suiviPeremption(a)) return;
       const k = cleArticle(a);
@@ -1068,7 +1191,7 @@ const Inventaires = (() => {
       if (!p || !p.date || !marcheEnArriere(datePharma, p.date)) return;
       const [idC, idA] = k.split('/');
       const x = contenant(idC);
-      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id)) return;
+      if (!x || x.supprime || estPharmacie(x) || dansUnModele(x.id) || estDesactive(x)) return;
       const a = (x.articles || []).find((y) => y.id === idA);
       if (a && suiviPeremption(a) && cleArticle(a) === cleRef) lieux.push({ ou: cheminNoms(x.id, ' › '), date: p.date, contenant: x, article: a });
     });
@@ -1338,7 +1461,7 @@ const Inventaires = (() => {
     // listeManquants : le détail des manquants (affiché au clic sur le badge) ; remarques : notées à part, jamais comptées.
     const b = { total: 0, faits: 0, manquants: 0, perimes: 0, proches: 0, sansDate: 0, listeManquants: [], remarques: [], racine: id };
     descendants(id).forEach((c) => {
-      if (dansUnModele(c.id)) return; // un inventaire type ne se vérifie pas
+      if (dansUnModele(c.id) || estDesactive(c)) return; // ni un inventaire type, ni un contenant désactivé, ne se vérifie
       if (c.emplacement && !occupantDuJour(c)) { b.total += 1; b.vides = (b.vides || 0) + 1; }
       // Bouteilles d'oxygène : vérifiées par la check-list ambulancier du véhicule.
       const r = c.clAmbulancier ? releveAmbulancier(c) : null;
@@ -1363,8 +1486,8 @@ const Inventaires = (() => {
           if (v.remarque && !verifScellee(v)) b.remarques.push({ texte: v.remarque, ou: c.id, agent: v.agent });
         }
       }
-      aCocher(c).filter(suiviPeremption).forEach((a) => {
-        const p = etatPeremption(datePeremption(c.id, a.id)).niveau;
+      aCocher(c).filter((a) => suiviPeremption(a) || suiviOuverture(a)).forEach((a) => {
+        const p = pireNiveau(suiviPeremption(a) ? etatPeremption(datePeremption(c.id, a.id)).niveau : '', etatOuverture(c, a));
         if (p === 'perime') b.perimes += 1;
         else if (p === 'proche') b.proches += 1;
         else if (dateAReclamer(c, a, p)) b.sansDate += 1;
@@ -1726,7 +1849,12 @@ const Inventaires = (() => {
     // Pointages du jour (contenants identifiés par n'importe quel agent) : le serveur fait foi, sauf ce qui attend d'être envoyé.
     const pointages = { ...((rep.etat && rep.etat.pointages) || {}) };
     App.fileAttente().filter((x) => x.action === 'pointerContenant').forEach((x) => { pointages[x.donnees.cle] = x.donnees.valeur; });
-    etat = { verifs, peremptions, dernierOui, pointages, lots };
+    // Flacons ouverts : même règle que les péremptions.
+    const ouvertures = { ...((rep.etat && rep.etat.ouvertures) || {}) };
+    Object.entries(etat.ouvertures || {}).forEach(([cle, p]) => {
+      if (ouvertures[cle] ? (p.maj || '') > (ouvertures[cle].maj || '') : new Date(p.maj || 0).getTime() > recent) ouvertures[cle] = p;
+    });
+    etat = { verifs, peremptions, dernierOui, pointages, lots, ouvertures };
     reappliquerDeplacements();
     sauverStructure();
     sauverEtat();
@@ -2387,7 +2515,7 @@ const Inventaires = (() => {
   }
   /** Liste « Je suis dans… » : tous les contenants primaires, celui donné en premier (toujours modifiable). */
   function choixPrimaire(actuel = '', suggere = '') {
-    const primaires = Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'primaire' && !dansUnModele(x.id))
+    const primaires = Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'primaire' && !dansUnModele(x.id) && !estDesactive(x))
       .sort((x, y) => (y.id === suggere) - (x.id === suggere) || x.nom.localeCompare(y.nom, 'fr'));
     if (!primaires.length) return null;
     return el('select', { classe: 'inv-bande-action', 'aria-label': 'Je suis dans…', title: 'Changer le contenant primaire où je me trouve',
@@ -2409,7 +2537,7 @@ const Inventaires = (() => {
       // Sans contenant primaire connu : l'agent dit dans lequel il se trouve pour pouvoir vérifier.
       return el('div', { classe: 'inv-bande-primaire consultation', role: 'status' }, picto('consultation'),
         el('span', { classe: 'inv-bande-texte' }, el('strong', { texte: 'Consultation seule' }), structurel ? ` · ${structurel.nom}` : ''),
-        choixPrimaire('', structurel ? structurel.id : ''));
+        c && estDesactive(c) ? null : choixPrimaire('', structurel ? structurel.id : ''));
     }
     const p = contenant(contexte.primaire) || structurel;
     // Contenant mobile (ou rangé dans un mobile) : il ne dit pas où l'on est, le contenant primaire reste modifiable.
@@ -2461,7 +2589,7 @@ const Inventaires = (() => {
   function vueRacine() {
     if (gestion && estAdmin()) reparerEmplacements();
     const racines = enfants('');
-    const tous = Object.values(structure.contenants).filter((c) => !c.supprime && (gestion || !dansUnModele(c.id)));
+    const tous = Object.values(structure.contenants).filter((c) => !c.supprime && (gestion || (!dansUnModele(c.id) && !estDesactive(c))));
     // Base des articles et tableau de bord : par le menu. Ici, une loupe discrète déplie la recherche.
     const panneau = encadreRecherche(tous);
     const loupe = el('button', {
@@ -2501,9 +2629,21 @@ const Inventaires = (() => {
     tous.forEach((c) => aCocher(c).filter(suiviPeremption).forEach((a) => {
       const date = datePeremption(c.id, a.id);
       const p = etatPeremption(date);
-      if (dansUnModele(c.id)) return;
+      if (dansUnModele(c.id) || estDesactive(c)) return;
       if (p.niveau === 'perime' || p.niveau === 'proche') alertes.push({ c, a, date, p, jours: joursRestants(date) });
     }));
+    // Flacons ouverts à changer (ou bientôt).
+    const ouverts = [];
+    tous.forEach((c) => { if (!dansUnModele(c.id) && !estDesactive(c)) aCocher(c).forEach((a) => { const o = etatOuverture(c, a); if (o && o.niveau !== 'ok') ouverts.push({ c, a, o }); }); });
+    if (ouverts.length) {
+      ouverts.sort((x, y) => x.o.jours - y.o.jours);
+      const aChanger = ouverts.filter((x) => x.o.niveau === 'perime').length;
+      noeuds.push(el('details', { classe: 'inv-alertes' },
+        el('summary', {}, 'Flacons ouverts : ', [aChanger ? `${aChanger} à changer` : '', ouverts.length - aChanger ? `${ouverts.length - aChanger} à changer bientôt` : ''].filter(Boolean).join(', ')),
+        el('ul', {}, ...ouverts.map((x) => el('li', { classe: x.o.niveau },
+          el('a', { href: lien(x.c.id) }, el('strong', { texte: nomArticle(x.a) }), ` — ${cheminNoms(x.c.id)}`),
+          el('span', { texte: `${texteOuverture(x.o)} · ${x.o.texte}` }))))));
+    }
     if (alertes.length) {
       alertes.sort((x, y) => x.jours - y.jours);
       const perimes = alertes.filter((x) => x.p.niveau === 'perime').length;
@@ -2534,7 +2674,7 @@ const Inventaires = (() => {
     }
     if (!gestion) noeuds.push(blocArmement());
     // Inventaires types : visibles des administrateurs seulement.
-    const modeles = racines.filter((c) => c.modele);
+    const modeles = racines.filter((c) => c.modele && !c.inactif);
     if (gestion) {
       const immobiles = modeles.filter((c) => c.categorie === 'immobile');
       const mobiles = modeles.filter((c) => c.categorie !== 'immobile');
@@ -2555,7 +2695,7 @@ const Inventaires = (() => {
         el('ul', { classe: 'inv-liste' }, ...aClasser.map((c) => el('li', {}, carte(c)))));
     }
 
-    if (edition) noeuds.push(blocSupprimes());
+    if (edition) noeuds.push(blocDesactives(), blocSupprimes());
     if (edition) {
       const champ = idChamp();
       noeuds.push(el('section', { classe: 'inv-groupe-reglages inv-outils-gestion' },
@@ -3503,7 +3643,7 @@ const Inventaires = (() => {
       },
     });
     // Emplacement : « ici, on attend un exemplaire de tel inventaire type » (ex. un Ampoulier A dans le sac).
-    const types = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && x.id !== (racineModele(c.id) || {}).id)
+    const types = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !x.inactif && x.id !== (racineModele(c.id) || {}).id)
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const idType = idChamp();
     // Types immobiles destinés à un véhicule : ceux prévus pour le véhicule où l'on se trouve passent en premier ;
@@ -4554,13 +4694,13 @@ const Inventaires = (() => {
         g.compte = el('span', { classe: 'inv-sep-compte' });
         // Péremptions de la section, visibles même repliée : nombre de périmés (rouge) et de dates proches (orange).
         const suivisSec = [];
-        for (let j = c.articles.indexOf(a) + 1; j < c.articles.length && !c.articles[j].separateur; j++) if (suiviPeremption(c.articles[j])) suivisSec.push(c.articles[j]);
+        for (let j = c.articles.indexOf(a) + 1; j < c.articles.length && !c.articles[j].separateur; j++) if (suiviPeremption(c.articles[j]) || suiviOuverture(c.articles[j])) suivisSec.push(c.articles[j]);
         g.perimes = el('span', { classe: 'inv-sep-alerte perime', hidden: true });
         g.proches = el('span', { classe: 'inv-sep-alerte proche', hidden: true });
         g.majPeremption = () => {
           let perimes = 0; let proches = 0;
           suivisSec.forEach((x) => {
-            const niveau = b.invalides[x.id] ? 'perime' : etatPeremption(dateCourante(c, x, b)).niveau;
+            const niveau = b.invalides[x.id] ? 'perime' : pireNiveau(suiviPeremption(x) ? etatPeremption(dateCourante(c, x, b)).niveau : '', etatOuverture(c, x));
             if (niveau === 'perime') perimes++; else if (niveau === 'proche') proches++;
           });
           g.perimes.hidden = !perimes; g.perimes.textContent = `! ${perimes}`;
@@ -4653,6 +4793,7 @@ const Inventaires = (() => {
         li.append(blocMois);
         majMois();
       }
+      if (suiviOuverture(a)) li.append(blocOuverture(c, a, () => maj()));
       if (suiviPeremption(a)) {
         const champ = idChamp();
         const echeance = el('span', { classe: 'inv-echeance' });
@@ -4812,7 +4953,7 @@ const Inventaires = (() => {
     const img = el('img', { classe: 'inv-fiche-grande', alt: f.denomination });
     obtenirPhoto(f.photo).then((d) => { if (d) img.src = d; });
     const lignes = [['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur], ['Mots-clés', f.motsCles],
-      ['Consommable', f.consommable ? 'Oui' : 'Non'], ['Périssable', f.perissable ? 'Oui' : 'Non'], ['Dotation hors stock', f.horsStock ? 'Oui' : 'Non'],
+      ['Consommable', f.consommable ? 'Oui' : 'Non'], ['Périssable', f.perissable ? 'Oui' : 'Non'], ['Flacon ouvrable', f.apresOuverture ? `Oui, à changer ${f.apresOuverture} après ouverture` : ''], ['Dotation hors stock', f.horsStock ? 'Oui' : 'Non'],
       ...(f.categorie === 'Documents' ? [['Secrétariat', f.secretariat ? 'Oui' : 'Non']] : [])];
     const titre = idChamp();
     fond.append(el('div', { classe: 'fenetre', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titre },
@@ -4980,7 +5121,7 @@ const Inventaires = (() => {
   }
   /** Contenants mobiles désaffectés (à retrouver), du plus ancien au plus récent. */
   const aRetrouver = () => Object.values(structure.contenants)
-    .filter((c) => !c.supprime && c.desaffecte && !c.desaffecte.ignore && !c.parent && !c.emplacement && !dansUnModele(c.id))
+    .filter((c) => !c.supprime && c.desaffecte && !c.desaffecte.ignore && !c.parent && !c.emplacement && !dansUnModele(c.id) && !estDesactive(c))
     .sort((a, b) => String(a.desaffecte.depuis).localeCompare(String(b.desaffecte.depuis)));
   /** Publie sur le mur d'accueil un contenant mobile à retrouver, avec le commentaire libre de l'agent. */
   function publierARetrouver(c) {
@@ -5103,6 +5244,65 @@ const Inventaires = (() => {
   const stocks = () => Object.values(structure.contenants).filter((c) => !c.supprime && c.stock && c.categorie === 'primaire' && !c.parent)
     .map((c) => ({ id: c.id, nom: c.nom, vehicule: c.stock.vehicule || '' }));
 
+  /** Gestion : contenants désactivés, hors des autres listes. On les ouvre ou on les réactive ici. */
+  function blocDesactives() {
+    const liste = Object.values(structure.contenants).filter((c) => !c.supprime && c.inactif)
+      .sort((a, b) => Number(Boolean(b.modele)) - Number(Boolean(a.modele)) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
+    if (!liste.length) return null;
+    return el('details', { classe: 'inv-groupe-reglages inv-desactives' },
+      el('summary', { texte: `Contenants désactivés (${liste.length})` }),
+      el('p', { classe: 'aide-question', texte: 'Ils n\'apparaissent plus dans les check-lists ni dans les péremptions. Leur contenu et leur historique sont conservés.' }),
+      el('ul', { classe: 'inv-liste' }, ...liste.map((c) => el('li', {},
+        el('a', { href: lien(c.id) }, el('strong', { texte: c.nom })), el('span', { texte: `${c.modele ? ' (inventaire type)' : ''} — ${texteInactif(c)} ` }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Réactiver', 'aria-label': `Réactiver ${c.nom}`, surclick: () => reactiver(c) })))));
+  }
+  const texteInactif = (c) => `désactivé${c.inactif.le ? ` le ${new Date(c.inactif.le).toLocaleDateString('fr-FR')}` : ''}${c.inactif.par ? ` par ${c.inactif.par}` : ''}`;
+  /**
+   * Désactive un inventaire type (et donc ses exemplaires) ou un contenant mobile. Rien n'est supprimé. Les contenants
+   * mobiles concernés quittent leur emplacement, qui redevient libre ; un mobile d'un autre type rangé dedans reste actif, à retrouver.
+   */
+  function desactiver(c) {
+    const date = new Date().toISOString();
+    c.inactif = { le: date, par: App.agent() };
+    marquer(c.id);
+    const sortis = Object.values(structure.contenants).filter((x) => !x.supprime && mobileRange(x) && !dansUnModele(x.id) && estDesactive(x));
+    // Chemins lus avant tout déplacement : un mobile peut être rangé dans un autre.
+    const chemins = sortis.map((x) => cheminNoms(x.parent));
+    sortis.forEach((x, i) => {
+      x.desaffecte = { depuis: date, de: x.parent, deNom: chemins[i], par: App.agent() };
+      x.parent = '';
+      marquer(x.id);
+    });
+    const autres = sortis.filter((x) => !estDesactive(x));
+    avis = `« ${c.nom} » désactivé.${autres.length ? ` Toujours actif${autres.length > 1 ? 's' : ''}, à retrouver : ${autres.map((x) => x.nom).join(', ')}.` : ''}`;
+    rendre({ garderPosition: true });
+  }
+  function reactiver(c) {
+    delete c.inactif;
+    marquer(c.id);
+    avis = `« ${c.nom} » réactivé. Les contenants mobiles retrouvent leur place dès qu'on les identifie en check-list.`;
+    rendre({ garderPosition: true });
+  }
+  /** Réglages : désactiver ou réactiver un inventaire type, ou un exemplaire mobile. */
+  function blocDesactivation(c) {
+    if (c.inactif) {
+      return el('div', { classe: 'inv-bloc-desactivation' },
+        el('p', { classe: 'note-parc', texte: `Ce contenant est ${texteInactif(c)}.` }),
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Réactiver', surclick: () => reactiver(c) }));
+    }
+    if (!c.modele && !(estExemplaireMobile(c) && !dansUnModele(c.id))) return null;
+    const nb = c.modele ? exemplairesReels(c.id).length : 0;
+    const enAttente = confirmer === `desactiver-${c.id}`;
+    return el('div', { classe: 'inv-bloc-desactivation' },
+      el('p', { classe: 'aide-question', texte: `Plus dans les locaux ? Désactivé, ${c.modele ? 'ce type et ses exemplaires disparaissent' : 'ce contenant disparaît'} des check-lists et des péremptions, sans rien supprimer. Réactivable à tout moment.` }),
+      el('button', { type: 'button', classe: 'cfg-bouton', texte: enAttente ? `Confirmer : désactiver${nb ? ` avec ${pluriel(nb, 'exemplaire')}` : ''}` : (c.modele ? 'Désactiver cet inventaire type' : 'Désactiver ce contenant'),
+        surclick: () => {
+          if (!enAttente) { confirmer = `desactiver-${c.id}`; rendre({ garderPosition: true }); return; }
+          confirmer = '';
+          desactiver(c);
+        } }));
+  }
+
   /** Contenants supprimés par erreur : la suppression est douce (drapeau `supprime`), on peut les restaurer avec leurs sous-inventaires. */
   function blocSupprimes() {
     // Supprimés pendant cette session (encore en mémoire) ou connus du serveur.
@@ -5190,6 +5390,7 @@ const Inventaires = (() => {
     if ((y && dansUnModele(y.id)) || (dans && dansUnModele(dans))) { messageVue('Un inventaire type ne se range pas dans un contenant.', 'erreur'); return null; }
     const x = contenant(idX);
     if (!x) { messageVue('Inventaire inconnu : vérifiez l\'étiquette ou la saisie.', 'erreur'); return null; }
+    if (estDesactive(x)) { messageVue(`« ${x.nom} » est désactivé : un administrateur doit d'abord le réactiver (Gestion des inventaires).`, 'erreur'); return null; }
     if (y && x.id === y.id) { noterPointage(y.parent, y.id); identification = ''; return x; }
     if (!y && x.parent === dans) { noterPointage(dans, x.id); identification = ''; return x; }
     if (x.categorie !== 'mobile' || x.emplacement || dansUnModele(x.id)) { messageVue(`« ${x.nom} » n'est pas un contenant mobile : choisissez celui qui se trouve réellement ici.`, 'erreur'); return null; }
@@ -5370,7 +5571,7 @@ const Inventaires = (() => {
     // Plusieurs inventaires types acceptés : l'agent choisit d'abord, sur photo, le modèle présent.
     // Tous les modèles acceptés par l'emplacement sont proposés, même sans exemplaire pour l'instant
     // (le nombre d'exemplaires est indiqué sous chaque photo).
-    const typesTous = emp ? modelesEmplacement(emp).map(contenant).filter(Boolean) : [];
+    const typesTous = emp ? modelesEmplacement(emp).map(contenant).filter((t) => t && !estDesactive(t)) : [];
     const typesAcceptes = typesTous;
     if (typeChoisi && !typesAcceptes.some((t) => t.id === typeChoisi)) typeChoisi = '';
     const plusieurs = typesAcceptes.length > 1;
@@ -5381,15 +5582,15 @@ const Inventaires = (() => {
     const typeAttendu = plusieurs ? (typeChoisi ? contenant(typeChoisi) : null) : (typesAcceptes[0] || null);
     // Emplacement à un seul modèle, qui n'a qu'un exemplaire : rien à choisir, il est pris d'office.
     if (emp && !plusieurs && typeAttendu && autoIdentifie !== emp.id) {
-      const ex = exemplairesDe(typeAttendu.id).filter((x) => x.categorie === 'mobile' && !dansUnModele(x.id));
+      const ex = exemplairesDe(typeAttendu.id).filter((x) => x.categorie === 'mobile' && !dansUnModele(x.id) && !estDesactive(x));
       if (ex.length === 1) { autoIdentifie = emp.id; queueMicrotask(() => choisir(ex[0].id)); }
     }
     const familleOuverte = groupes.find((g) => g.cle === familleChoisie);
     const filtreTypes = typeAttendu ? [typeAttendu.id] : (familleOuverte || { types: typesAcceptes }).types.map((t) => t.id);
-    const mobiles = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id)
+    const mobiles = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id) && !estDesactive(c)
       && (!emp || filtreTypes.includes(c.source)));
     // Appareil scanné (étiquette biomed, n° de série, puce) : le contenant qui lui est lié, parmi tous les modèles acceptés.
-    const candidatsAppareil = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id)
+    const candidatsAppareil = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'mobile' && !dansUnModele(c.id) && !estDesactive(c)
       && (!emp || typesAcceptes.some((t) => t.id === c.source)));
     const parAppareil = (code) => {
       const app = appareilParCode(code);
@@ -5545,7 +5746,7 @@ const Inventaires = (() => {
    */
   function resumeTableau(c) {
     const b = bilan(c.id);
-    const detail = { manquants: [], peremptions: [], controles: [], appareils: [] };
+    const detail = { manquants: [], peremptions: [], ouverts: [], controles: [], appareils: [] };
     let batterie = null; // la plus faible relevée (matériel non biomédical)
     const batteriesAppareils = []; // une par appareil biomédical : aucune n'est masquée par celle d'un autre
     let branchement = null; // { ok }
@@ -5563,6 +5764,8 @@ const Inventaires = (() => {
           const pe = etatPeremption(date);
           if (pe.niveau === 'perime' || pe.niveau === 'proche') detail.peremptions.push({ nom: nomArticle(a), ou: ici, date, pe, jours: joursRestants(date) });
         }
+        const o = etatOuverture(d, a);
+        if (o && o.niveau !== 'ok') detail.ouverts.push({ nom: nomArticle(a), ou: ici, o });
         if (!estControle(a)) return;
         const val = valeurs[a.id];
         const e = evaluer(a, val);
@@ -5636,6 +5839,7 @@ const Inventaires = (() => {
       mentionValidation(v),
       rubrique('Manquants', r.detail.manquants.map((x) => el('li', { classe: 'rouge' }, x.nom, ou(x)))),
       rubrique('Péremptions', r.detail.peremptions.map((x) => el('li', { classe: x.pe.niveau === 'perime' ? 'rouge' : 'orange' }, `${x.nom} : ${afficherDate(x.date)} (${x.pe.texte})`, ou(x)))),
+      rubrique('Flacons ouverts', r.detail.ouverts.map((x) => el('li', { classe: x.o.niveau === 'perime' ? 'rouge' : 'orange' }, `${x.nom} : ${texteOuverture(x.o)}, ${x.o.texte}`, ou(x)))),
       rubrique('Appareils', r.detail.appareils.map((x) => el('li', { classe: x.ok ? '' : 'rouge' }, el('strong', { texte: x.nom }), ou(x)))),
       rubrique('Contrôles', r.detail.controles.map((x) => el('li', { classe: x.rempli && !x.ok && !x.facultatif ? 'rouge' : '' }, `${x.nom}${x.facultatif ? ' (facultatif)' : ''} : ${x.texte}`, ou(x),
         x.dernierOui !== undefined ? el('small', { classe: 'inv-dernier-oui', texte: x.dernierOui ? ` — dernier Oui : ${new Date(x.dernierOui).toLocaleDateString('fr-FR')} à ${heure(x.dernierOui)}` : ' — jamais coché Oui' }) : null))),
@@ -5839,6 +6043,8 @@ const Inventaires = (() => {
   function enfantsSynthese(id, ctx) {
     return Object.values(structure.contenants)
       .filter((c) => !c.supprime && (c.parent || '') === id && !c.clAmbulancier && (!estPharmacie(c) || meneAuScan(c)))
+      // Désactivé depuis : gardé seulement les jours où il a été vérifié ou identifié.
+      .filter((c) => !estDesactive(c) || vuCeJour(c, ctx) || Boolean(ctx.pointages[c.id]))
       .sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, 'fr'))
       // Emplacement conditionnel (pochette accessoires d'un Schiller…) : seulement s'il était attendu ce jour-là.
       .filter((f) => !(f.emplacement && f.emplacement.si) || (ctx.auj ? !enSommeil(f) : Boolean(resoudreSynthese(f, ctx).cont)));
@@ -6023,7 +6229,7 @@ const Inventaires = (() => {
     const ctx = donneesSynthese(j);
     ctx.utilisees = [];
     const primaires = Object.values(structure.contenants)
-      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)))
+      .filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !c.stock && (!estPharmacie(c) || meneAuScan(c)) && (!estDesactive(c) || vuCeJour(c, ctx)))
       .map((p) => ({ p, fam: famillePrimaire(p) }))
       .sort((a, b) => ORDRE_FAMILLES.indexOf(a.fam) - ORDRE_FAMILLES.indexOf(b.fam)
         || Number(/\bPSM\b/i.test(a.p.nom)) - Number(/\bPSM\b/i.test(b.p.nom)) // PSM en bas de sa colonne
@@ -6576,7 +6782,7 @@ const Inventaires = (() => {
   }
 
   function vueTableau() {
-    const primaires = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id))
+    const primaires = Object.values(structure.contenants).filter((c) => !c.supprime && c.categorie === 'primaire' && !dansUnModele(c.id) && !estDesactive(c))
       .sort((x, y) => x.ordre - y.ordre || x.nom.localeCompare(y.nom, 'fr'));
     const legende = (p, texte) => el('li', {}, p, texte);
     return [
@@ -6724,7 +6930,7 @@ const Inventaires = (() => {
   function formulaireFiche(depart, { titre, surEnregistrer, surAnnuler, utiliser, actions = [] }) {
     const f = { ...depart };
     const perissableTouche = { valeur: Boolean(depart.id && structure.catalogue[depart.id]) };
-    const ids = { nom: idChamp(), interne: idChamp(), fourn: idChamp(), cat: idChamp(), mots: idChamp() };
+    const ids = { nom: idChamp(), interne: idChamp(), fourn: idChamp(), cat: idChamp(), mots: idChamp(), ouverture: idChamp() };
     const erreur = el('p', { classe: 'message erreur', role: 'alert', hidden: true });
     const caseFiche = (champ, texte, aide) => {
       const i = idChamp();
@@ -6839,6 +7045,9 @@ const Inventaires = (() => {
         casePerissable,
         caseFiche('horsStock', 'Dotation hors stock', 'ne fait pas partie du stock de la pharmacie'),
         caseSecretariat),
+      el('div', { classe: 'champ' }, el('label', { for: ids.ouverture, texte: 'Flacon ouvrable : à changer après ouverture' }),
+        choixOuverture(f.apresOuverture, { id: ids.ouverture, 'aria-describedby': `${ids.ouverture}-aide`, surchange: (e) => { f.apresOuverture = e.target.value; } }),
+        el('small', { id: `${ids.ouverture}-aide`, classe: 'aide-question', texte: 'Durée d\'utilisation une fois ouvert. La date d\'ouverture se note alors pendant la check-list.' })),
       blocPhotoFiche,
       erreur,
       el('div', { classe: 'cfg-actions' },
@@ -7188,7 +7397,7 @@ const Inventaires = (() => {
     const photoReprise = !cib.photo && Boolean(src.photo);
     enregistrerFicheEtInventaires(normaliserFiche({
       ...cib, categorie: cib.categorie || src.categorie, refInterne: cib.refInterne || src.refInterne,
-      refFournisseur: cib.refFournisseur || src.refFournisseur, photo: cib.photo || src.photo,
+      refFournisseur: cib.refFournisseur || src.refFournisseur, photo: cib.photo || src.photo, apresOuverture: cib.apresOuverture || src.apresOuverture,
       motsCles: nettoyerMotsCles([cib.motsCles, src.motsCles, src.denomination].filter(Boolean).join(', ')),
     }));
     touches.forEach(marquer);
@@ -7224,7 +7433,7 @@ const Inventaires = (() => {
     const modifier = (f, champ, v) => {
       const d = { ...valeur(f), [champ]: v };
       const origine = structure.catalogue[f.id];
-      const pareil = ['denomination', 'categorie', 'refInterne', 'refFournisseur', 'motsCles', 'consommable', 'perissable', 'horsStock', 'archive', 'photo', 'secretariat']
+      const pareil = ['denomination', 'categorie', 'refInterne', 'refFournisseur', 'motsCles', 'consommable', 'perissable', 'horsStock', 'archive', 'photo', 'secretariat', 'apresOuverture']
         .every((k) => String(d[k]) === String(origine[k]));
       if (pareil) brouillonsBase.delete(f.id); else brouillonsBase.set(f.id, d);
       majCompte();
@@ -7350,6 +7559,7 @@ const Inventaires = (() => {
         texte('motsCles', 'Mots-clés', '400'),
         caseC('consommable', 'Consommable'),
         caseC('perissable', 'Périssable'),
+        el('td', {}, choixOuverture(f.apresOuverture, { 'aria-label': `À changer après ouverture : ${f0.denomination}`, surchange: (e) => { modifier(f0, 'apresOuverture', e.target.value); } })),
         caseC('horsStock', 'Hors stock'),
         el('td', { classe: 'inv-tb-base-case' }, inputSecr),
         el('td', { classe: 'inv-tb-base-outils' },
@@ -7362,7 +7572,7 @@ const Inventaires = (() => {
           archive));
       corps.append(tr);
     });
-    const tete = el('thead', {}, el('tr', {}, ...['Photo', 'Dénomination', 'Catégorie', 'Réf. interne', 'Réf. fournisseur', 'Mots-clés', 'Consommable', 'Périssable', 'Hors stock', 'Secrétariat', '']
+    const tete = el('thead', {}, el('tr', {}, ...['Photo', 'Dénomination', 'Catégorie', 'Réf. interne', 'Réf. fournisseur', 'Mots-clés', 'Consommable', 'Périssable', 'Après ouverture', 'Hors stock', 'Secrétariat', '']
       .map((t) => el('th', { scope: 'col', texte: t }))));
     const bloc = el('div', { classe: 'inv-tb-base' }, barre(), compteur, erreur,
       el('div', { classe: 'inv-tb-base-defile' }, el('table', { classe: 'inv-tb-base-table' }, tete, corps)), barre());
@@ -7670,6 +7880,7 @@ const Inventaires = (() => {
         return el('div', { classe: 'inv-fiche-detail' },
           el('dl', { classe: 'reponses' }, ...[['Catégorie', f.categorie], ['Réf. interne', f.refInterne], ['Réf. fournisseur', f.refFournisseur], ['Mots-clés', f.motsCles],
             ['Dotation hors stock', f.horsStock ? 'Oui' : 'Non'], ['Consommable', f.consommable ? 'Oui' : 'Non'], ['Périssable', f.perissable ? 'Oui' : 'Non'],
+            ['Flacon ouvrable', f.apresOuverture ? `Oui, à changer ${f.apresOuverture} après ouverture` : 'Non'],
             ...(f.categorie === 'Documents' ? [['Secrétariat', f.secretariat ? 'Oui' : 'Non']] : [])]
             .map(([k, v]) => el('div', { classe: 'reponse' }, el('dt', { texte: k }), el('dd', { texte: v || '—' })))), lieux);
       }
@@ -7886,6 +8097,7 @@ const Inventaires = (() => {
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Dupliquer (avec son contenu)', surclick: () => dupliquer(c) }),
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Imprimer la liste papier', surclick: () => imprimerListe(c) }),
         c.emplacement ? null : el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Exporter en Word', surclick: (e) => exporterWord(c, e.currentTarget) })),
+      blocDesactivation(c),
       el('div', { classe: 'inv-zone-danger' }, supprimer));
   }
 
@@ -8063,6 +8275,7 @@ const Inventaires = (() => {
   function copierDepuisModele(m, parent, ordre) {
     const copie = normaliser({ ...copieProfonde(m), id: nouvelId(), parent, ordre, source: m.id, base: instantane(m) });
     delete copie.modele;
+    delete copie.inactif;
     delete copie.destinataires; // la destination appartient au type, pas à ses exemplaires
     delete copie.refDoc; // lue dans le type (referenceHeritee) : la changer dans le type suffit
     structure.contenants[copie.id] = copie;
@@ -8421,7 +8634,7 @@ const Inventaires = (() => {
         } }) : null;
       liste.append(el('div', { classe: 'inv-exemplaire' },
         el('label', { classe: 'cfg-case', for: i }, el('input', { type: 'checkbox', id: i, checked: true, value: e.id }),
-          el('span', {}, el('a', { href: lien(e.id), texte: e.nom }),
+          el('span', {}, el('a', { href: lien(e.id), texte: e.nom }), e.inactif ? el('small', { classe: 'inv-attente', texte: ' — désactivé' }) : null,
             // Type immobile : un exemplaire n'a ni numéro ni identification, on le situe par son véhicule (contenant primaire).
             m.categorie === 'immobile' && chemin(e.id).length > 1 ? el('small', { classe: 'inv-attente', texte: ` — ${chemin(e.id)[0].nom}` }) : null)),
         bouton, panneau));
@@ -8528,6 +8741,7 @@ const Inventaires = (() => {
     const copies = descendants(c.id).map((x) => {
       const copie = normaliser(JSON.parse(JSON.stringify(x)));
       copie.id = nouvelId();
+      delete copie.inactif;
       delete copie.refDoc; // une référence qualité désigne un seul document
       delete copie.traceur; // un traceur est collé sur un seul objet : la copie n'en a pas
       correspondance[x.id] = copie.id;
@@ -9143,6 +9357,7 @@ const Inventaires = (() => {
         boite = contenant(idInv);
         const refus = !boite || boite.supprime ? 'Inventaire inconnu : vérifiez l\'étiquette.'
           : (boite.modele || boite.emplacement) ? `« ${boite.nom} » est un inventaire type, pas un contenant réel : ignoré.`
+            : estDesactive(boite) ? `« ${boite.nom} » est désactivé : ignoré.`
             : boite.id === c.id ? 'C\'est l\'étiquette du contenant en cours de relevé : ignoré.' : '';
         if (refus) { annonce(refus, 'erreur'); signalVrac(false); return; }
         nouveau = { code: `#inv=${boite.id}` };
@@ -9645,7 +9860,7 @@ const Inventaires = (() => {
     const sansNumero = (x) => cle(x.nom).replace(/\d+|n°/g, '').trim();
     const modeles = s.emplacement ? modelesEmplacement(s) : [];
     return Object.values(structure.contenants)
-      .filter((x) => !x.supprime && x.categorie === 'mobile' && !x.emplacement && !dansUnModele(x.id)
+      .filter((x) => !x.supprime && x.categorie === 'mobile' && !x.emplacement && !dansUnModele(x.id) && !estDesactive(x)
         && (s.emplacement ? modeles.includes(x.source)
           : x.id === s.id || (s.source ? x.source === s.source : sansNumero(x) === sansNumero(s))))
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
@@ -9749,7 +9964,7 @@ const Inventaires = (() => {
   /** Administration d'un emplacement : inventaires types acceptés (un ou plusieurs). */
   function blocTypesEmplacement(c) {
     const acceptes = modelesEmplacement(c);
-    const autres = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !acceptes.includes(x.id))
+    const autres = Object.values(structure.contenants).filter((x) => !x.supprime && x.modele && !x.inactif && !acceptes.includes(x.id))
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const idSel = idChamp();
     const sel = el('select', { id: idSel }, el('option', { value: '', texte: autres.length ? 'Choisir un autre inventaire type…' : 'Aucun autre inventaire type' }),
@@ -9979,6 +10194,7 @@ const Inventaires = (() => {
     const r = racineExemplaire(c.id);
     const veh = c.categorie === 'primaire' && !dansUnModele(c.id) ? vehiculeDuPrimaire(c) : null;
     return el('div', { classe: 'inv-pastilles-etat' },
+      estDesactive(c) ? p('Désactivé', 'alerte', 'Caché des check-lists et des péremptions') : null,
       c.emplacement ? p('Emplacement', 'emplacement', 'Place attendant un contenant mobile')
         : (c.categorie ? p(CATEGORIES_CONTENANT[c.categorie].nom, c.categorie, CATEGORIES_CONTENANT[c.categorie].aide) : p('Sans catégorie', 'alerte', 'Choisissez une catégorie dans Réglages')),
       c.modele ? p('Inventaire type', 'type') : (dansUnModele(c.id) ? p('Dans un inventaire type', 'type') : null),
@@ -10074,7 +10290,7 @@ const Inventaires = (() => {
       bandeauGestion(c),
       boutonRepercuter(c),
       ligneSynchro(), ligneAvis(),
-      c.desaffecte && !c.parent ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
+      c.desaffecte && !c.parent && !estDesactive(c) ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
         `Était dans ${c.desaffecte.deNom || '?'}. `,
         el('button', { type: 'button', classe: 'lien', texte: 'Publier une alerte sur le mur', surclick: () => publierARetrouver(c) })) : null,
       el('div', { id: 'inv-panneau-gestion', role: 'tabpanel', classe: 'inv-panneau-gestion' }, ...panneau.flat().filter(Boolean)),
@@ -10142,7 +10358,7 @@ const Inventaires = (() => {
   // « Pharmacie / réserve » : tous les lots (date + quantité) de chaque référence des contenants « pharmacie ».
   // « Sur le terrain » : la date de chaque produit placé dans les inventaires (sacs, véhicules, tiroirs…).
   // Ouvert à tous les profils ; chaque date modifiée est enregistrée tout de suite (envoyée au retour du réseau).
-  const FILTRES_PEREM = [['tous', 'Tout'], ['perime', 'Périmés'], ['proche', 'Bientôt'], ['sans-date', 'Sans date'], ['marche', 'À sortir en premier']];
+  const FILTRES_PEREM = [['tous', 'Tout'], ['perime', 'Périmés'], ['proche', 'Bientôt'], ['sans-date', 'Sans date'], ['ouvert', 'Flacons ouverts'], ['marche', 'À sortir en premier']];
   let filtrePerem = 'tous';
   let recherchePerem = '';
   let limitePerem = 120;
@@ -10227,21 +10443,26 @@ const Inventaires = (() => {
     const datesInv = pharmacie ? datesInventairesParArticle() : null;
     const lignes = [];
     Object.values(structure.contenants).forEach((c) => {
-      if (c.supprime || dansUnModele(c.id) || estPharmacie(c) !== pharmacie) return;
-      (c.articles || []).filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && suiviPeremption(a)).forEach((a) => {
+      if (c.supprime || dansUnModele(c.id) || estPharmacie(c) !== pharmacie || estDesactive(c)) return;
+      // Article ouvrable non périssable : présent dans la liste seulement s'il a un flacon ouvert.
+      (c.articles || []).filter((a) => !a.separateur && !estReperePhoto(a) && !estControle(a) && (suiviPeremption(a) || etatOuverture(c, a))).forEach((a) => {
         const lots = pharmacie ? lotsEnregistres(c.id, a.id) : [];
         const date = pharmacie && lots.length ? dateProcheDesLots(lots) : datePeremption(c.id, a.id);
-        const niveau = etatPeremption(date).niveau;
+        const niveau = suiviPeremption(a) ? etatPeremption(date).niveau : 'ok';
+        const ouverture = etatOuverture(c, a);
+        const pire = pireNiveau(niveau, ouverture);
+        // Échéance la plus proche : péremption ou flacon à changer.
+        const echeance = Math.min(date ? finDate(date) : Infinity, ouverture ? finDate(ouverture.fin) : Infinity);
         const marche = pharmacie && marcheEnArriere(date, datesInv.get(cleArticle(a)) || '');
         const ou = cheminNoms(c.id, ' › ');
         const f = fiche(a);
-        lignes.push({ c, a, date, niveau, marche, ou, texte: cle(`${nomArticle(a)} ${ou} ${f ? `${f.refInterne} ${f.refFournisseur} ${f.motsCles || ''}` : ''}`) });
+        lignes.push({ c, a, date, niveau, ouverture, pire, echeance, marche, ou, texte: cle(`${nomArticle(a)} ${ou} ${f ? `${f.refInterne} ${f.refFournisseur} ${f.motsCles || ''}` : ''}`) });
       });
     });
-    lignes.sort((x, y) => (x.date ? 0 : 1) - (y.date ? 0 : 1) || (x.date && y.date ? finDate(x.date) - finDate(y.date) : 0)
+    lignes.sort((x, y) => (x.echeance === y.echeance ? 0 : x.echeance < y.echeance ? -1 : 1)
       || x.ou.localeCompare(y.ou, 'fr') || nomArticle(x.a).localeCompare(nomArticle(y.a), 'fr'));
     const compte = (f) => lignes.filter((l) => correspond(l, f)).length;
-    const correspond = (l, f) => (f === 'tous' ? true : f === 'perime' ? l.niveau === 'perime' : f === 'proche' ? l.niveau === 'proche' : f === 'sans-date' ? l.niveau === 'sans-date' : l.marche);
+    const correspond = (l, f) => (f === 'tous' ? true : f === 'perime' ? l.pire === 'perime' : f === 'proche' ? l.pire === 'proche' : f === 'ouvert' ? Boolean(l.ouverture) : f === 'sans-date' ? l.niveau === 'sans-date' : l.marche);
     const filtres = FILTRES_PEREM.filter(([f]) => pharmacie || f !== 'marche');
     const liste = el('ul', { classe: 'inv-perem-liste' });
     const puces = el('div', { classe: 'inv-perem-filtres', role: 'group', 'aria-label': 'Filtrer les péremptions' });
@@ -10288,9 +10509,11 @@ const Inventaires = (() => {
     const li = el('li', { classe: `inv-perem-ligne ${l.niveau}` });
     const echeance = el('small', { classe: 'inv-consultation-date' });
     const maj = (niveau, texte) => { li.className = `inv-perem-ligne ${niveau}`; echeance.textContent = texte ? ` ${texte}` : ''; };
-    maj(l.niveau, etatPeremption(l.date).texte);
+    maj(l.niveau, suiviPeremption(a) ? etatPeremption(l.date).texte : '');
     li.append(el('div', { classe: 'inv-perem-nom' }, el('strong', { texte: nomArticle(a) }), a.quantite ? el('span', { classe: 'inv-qte-attendue', texte: ` × ${a.quantite}` }) : null, pharmacie ? echeance : null),
       lieuPeremption(c, l.ou));
+    if (suiviOuverture(a)) li.append(blocOuverture(c, a));
+    if (!suiviPeremption(a)) return li;
     if (pharmacie) {
       li.append(editeurLots(a, attendue(a), {
         lire: () => lotsEnregistres(c.id, a.id),
@@ -10340,6 +10563,7 @@ const Inventaires = (() => {
       bandeauGestion(c),
       ligneSynchro(), ligneAvis(),
       blocCaisse(c),
+      estDesactive(c) && !modele ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Contenant désactivé. ' }), 'Il n\'est plus dans les locaux : consultation seule. S\'il est de retour, un administrateur peut le réactiver dans la gestion des inventaires.') : null,
       blocModele(c),
       c.emplacement ? (() => {
         const type = contenant(c.emplacement.modele);
@@ -10354,7 +10578,7 @@ const Inventaires = (() => {
           `Attend : ${type ? type.nom : '(supprimé)'}. `,
           occ ? `Actuellement : « ${occ.nom} ».` : 'Vide pour l\'instant : l\'exemplaire sera identifié en check-list.');
       })() : null,
-      c.desaffecte && !c.parent ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
+      c.desaffecte && !c.parent && !estDesactive(c) ? el('p', { classe: 'note-parc anomalie' }, el('strong', { texte: 'Désaffecté — à retrouver. ' }),
         `Était dans ${c.desaffecte.deNom || '?'}. Il sera réaffecté dès qu'on l'identifiera à sa place lors d'une vérification. `,
         c.desaffecte.ignore ? el('small', { classe: 'inv-trace', texte: `Alerte ignorée${c.desaffecte.ignore.par ? ` par ${c.desaffecte.ignore.par}` : ''}${c.desaffecte.ignore.le ? ` le ${new Date(c.desaffecte.ignore.le).toLocaleDateString('fr-FR')}` : ''}. ` }) : null,
         el('button', { type: 'button', classe: 'lien', texte: 'Publier une alerte sur le mur', surclick: () => publierARetrouver(c) })) : null,
@@ -10406,18 +10630,24 @@ const Inventaires = (() => {
     if (!articles.length) return null;
     const p = primaireDe(c.id);
     // Sans contenant primaire précisé : pas d'inventaire, mais les péremptions restent modifiables (quel que soit l'accès).
-    const datesModifiables = true;
+    const datesModifiables = !estDesactive(c); // désactivé : plus suivi
     const ici = contenant(contexte.primaire);
     const ailleurs = ici && p && p.id !== ici.id && !contexte.consultation;
     return el('section', { classe: 'inv-section inv-consultation' },
       el('div', { classe: 'inv-liste-entete' }, el('h2', {}, 'Contenu ', el('span', { classe: 'inv-compte', texte: String(articles.length) }))),
-      el('p', { classe: 'aide-question', texte: ailleurs
+      estDesactive(c) ? null : el('p', { classe: 'aide-question', texte: ailleurs
         ? `Consultation seule : ce contenant est enregistré dans ${p.nom}. Pour le vérifier dans ${ici.nom}, ouvrez sa place dans ${ici.nom} et identifiez-le (QR code, NFC ou liste).`
         : p
         ? `Consultation seule. Pour vérifier : touchez « Je suis dans ${p.nom} » en haut, ou scannez l'étiquette sur place.`
         : 'Consultation seule. Pour vérifier : choisissez en haut le contenant primaire où vous êtes.' }),
       datesModifiables && articles.some(suiviPeremption) ? el('p', { classe: 'aide-question', texte: 'Les dates de péremption restent modifiables : chaque date est enregistrée dès sa saisie.' }) : null,
       el('ul', { classe: 'inv-liste-modele' }, ...c.articles.filter((a) => !estReperePhoto(a)).map((a) => {
+        const ligne = ligneConsultation(a);
+        if (suiviOuverture(a)) ligne.append(blocOuverture(c, a));
+        return ligne;
+      })));
+
+    function ligneConsultation(a) {
         if (a.separateur) return el('li', { classe: 'inv-separation', texte: a.nom });
         const date = suiviPeremption(a) ? datePeremption(c.id, a.id) : '';
         const pe = suiviPeremption(a) ? etatPeremption(date) : null;
@@ -10460,7 +10690,7 @@ const Inventaires = (() => {
           a.quantite ? el('span', { classe: 'inv-qte-attendue', texte: ` × ${a.quantite}` }) : null,
           date ? el('small', { classe: 'inv-consultation-date', texte: ` · pér. ${afficherDate(date)}${pe.texte ? ` (${pe.texte})` : ''}` }) : null,
           noteCommentaire(a));
-      })));
+    }
   }
 
   function rendre({ garderPosition = false, focus = '' } = {}) {
@@ -10958,7 +11188,7 @@ const Inventaires = (() => {
 
   /** Contenants qui ont une étiquette : réels (hors inventaires types), sauf les emplacements vides de sens. */
   function etiquetables() {
-    return Object.values(structure.contenants).filter((c) => !c.supprime && !c.emplacement && !dansUnModele(c.id));
+    return Object.values(structure.contenants).filter((c) => !c.supprime && !c.emplacement && !dansUnModele(c.id) && !estDesactive(c));
   }
 
   /**
@@ -11404,7 +11634,7 @@ const Inventaires = (() => {
       Object.values(garde.catalogue || {}).forEach((f) => { if (f && ID.test(f.id)) structure.catalogue[f.id] = normaliserFiche(f); });
     }
     const etatGarde = lireJson(CLE_ETAT, null);
-    if (etatGarde && etatGarde.verifs && etatGarde.peremptions) etat = { dernierOui: {}, lots: {}, ...etatGarde };
+    if (etatGarde && etatGarde.verifs && etatGarde.peremptions) etat = { dernierOui: {}, lots: {}, ouvertures: {}, ...etatGarde };
     brouillons = lireJson(CLE_BROUILLONS, brouillons);
     if (!brouillons.liste) brouillons = { jour: '', liste: {}, pointes: {} };
     const modifsGardees = lireJson(CLE_MODIFS, null);
@@ -11492,7 +11722,7 @@ const Inventaires = (() => {
       // « Quel contenant se trouve ici ? » affiché : le n° biomed désigne d'abord le contenant lié à l'appareil.
       const identifier = zone && !zone.hidden && !gestion ? identificationEnCours() : null;
       const app = identifier ? appareilParCode(texte) : null;
-      const c = app ? contenantDeAppareil(app, Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'mobile' && !dansUnModele(x.id))) : null;
+      const c = app ? contenantDeAppareil(app, Object.values(structure.contenants).filter((x) => !x.supprime && x.categorie === 'mobile' && !dansUnModele(x.id) && !estDesactive(x))) : null;
       if (c) return () => { identifier(c.id); preRemplirMateriel(c, app); };
       return surAutre(texte);
     }));

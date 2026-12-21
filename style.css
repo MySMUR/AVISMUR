@@ -2808,6 +2808,9 @@ body.inv-dans-modele .inv-barre-haut { background: #FFE7A8; border-bottom-color:
 .mat-icone { width: 2.3rem; height: 2.3rem; padding: 0.45rem; border: 0; border-radius: 0.5rem; background: transparent; color: var(--bleu); cursor: pointer; }
 .mat-icone svg { width: 100%; height: 100%; display: block; }
 .mat-icone:hover, .mat-icone:focus-visible { background: var(--ciel); }
+/* Appareil déjà suivi (à amener, au biomed, à récupérer) : l'icône reste allumée. */
+.mat-icone-biomed.actif { background: #FDEAD7; color: #93370D; }
+.mat-choix-motif .choisi { border-color: var(--bleu); background: var(--ciel); box-shadow: 0 0 0 2px var(--bleu); }
 .mat-icone-deplier svg { transition: transform 0.15s; }
 .mat-icone-deplier.ouvert svg { transform: rotate(180deg); }
 .mat-emplacement { font-size: 0.85rem; color: var(--gris); }
@@ -3154,6 +3157,7 @@ dialog.appareil:not([open]) { display: none; }
 .inv-groupe-reglages > h2 { margin: 0 0 0.6rem; font-size: 1.02rem; }
 .inv-groupe-reglages .inv-case-fiche { margin: 0.35rem 0; }
 .inv-groupe-reglages .champ:last-child, .inv-groupe-reglages .cfg-actions:last-child { margin-bottom: 0; }
+.inv-bloc-desactivation { margin-top: 0.8rem; }
 .inv-zone-danger { margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px dashed var(--trait); }
 .inv-details-reglages { margin: 0.6rem 0; }
 .inv-details-reglages > summary { cursor: pointer; font-weight: 700; color: var(--bleu); padding: 0.3rem 0; }
@@ -3757,6 +3761,19 @@ body.mode-simulation .feuille { box-shadow: inset 0 0 0 3px #F0A43C; }
 .mat-pastille.situation-parti { background: #FFF1DC; color: #8A4B00; }
 .mat-pastille.situation-pret { background: #E6F0FF; color: #1D4F9F; }
 .mat-pastille.situation-recup { background: #FDE8E6; color: var(--erreur); }
+/* Liste : pastilles à droite de l'appareil (sous son nom sur téléphone) ; statut et localisation se modifient d'un appui. */
+.mat-ligne > .mat-etats { flex: 0 1 auto; padding: 0.4rem 0; }
+.mat-pastille-bouton { border: 0; font-family: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.mat-pastille-bouton::after { content: ' ▾'; }
+.mat-pastille-bouton:hover, .mat-pastille-bouton:focus-visible { box-shadow: 0 0 0 2px currentColor; }
+.mat-statut .cfg-bouton:disabled { opacity: 0.45; cursor: default; }
+.mat-statut .mat-boutons + .aide-question { margin-top: 0.4rem; }
+@media (pointer: coarse) { .mat-pastille-bouton { min-height: 2.2rem; padding: 0.3rem 0.75rem; } }
+@media (max-width: 560px) {
+  .mat-ligne { grid-template-rows: auto 1fr; }
+  .mat-ligne > .mat-etats { grid-column: 2; grid-row: 2; padding: 0 0 0.6rem; }
+  .mat-ligne > .mat-actions { grid-row: 1 / span 2; }
+}
 .mat-statut-ligne { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
 .mat-statut-ligne input[type="text"] { flex: 1; min-width: 0; }
 
@@ -4148,6 +4165,13 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-mois-zone { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .25rem 0 .25rem 2rem; }
 .inv-mois-zone[hidden] { display: none; }
 .inv-mois-zone .inv-mois { width: 4.5rem; }
+/* Flacon ouvert (articles ouvrables) : date d'ouverture et échéance. */
+.inv-ouverture { display: flex; align-items: center; gap: .4rem .6rem; flex-wrap: wrap; margin: .2rem 0 .45rem 2.1rem; font-size: .88rem; }
+.inv-liste-modele .inv-ouverture, .inv-perem-ligne .inv-ouverture { margin-left: 0; }
+.inv-ouverture .cfg-mini { min-height: 2.3rem; }
+.inv-ouverture input[type="date"] { width: 10rem; min-height: 2.3rem; padding: .2rem .5rem; }
+.inv-ouverture.perime strong, .inv-ouverture-erreur { color: var(--erreur); }
+.inv-ouverture.proche strong { color: #8A4B00; }
 .inv-mois-alerte { color: var(--orange, #b45309); font-weight: 700; }
 .info-case-commande { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
 
@@ -4591,8 +4615,8 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 @media print { .inv-tb-ligne { break-inside: avoid; } }
 
 /* ---------- Départs et retours (departs.js) ---------- */
-.info-pastille.depart-a-amener { color: #93370D; background: #FDEAD7; }
-.info-pastille.depart-parti, .info-pastille.depart-prevu { color: var(--bleu); background: var(--ciel); }
+.info-pastille.depart-a-amener, .info-pastille.depart-a-recuperer, .mat-pastille.depart-a-amener, .mat-pastille.depart-a-recuperer { color: #93370D; background: #FDEAD7; }
+.info-pastille.depart-parti, .info-pastille.depart-prevu, .mat-pastille.depart-parti { color: var(--bleu); background: var(--ciel); }
 .info-pastille.depart-revenu { color: #166534; background: #DCFCE7; }
 .info-pastille.depart-annule { color: var(--gris); background: #EEF1F5; }
 .info-pastille.depart-retard { color: #fff; background: var(--urgente); }
@@ -4608,7 +4632,7 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 /* Icône de statut en tête des encadrés du mur (infos.js) */
 .info-statut { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border: 2px solid currentColor; border-radius: 50%; }
 .info-statut-picto { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.info-statut.statut-attente { color: #93370D; background: #FDEAD7; }
+.info-statut.statut-attente, .info-statut.statut-recuperer { color: #93370D; background: #FDEAD7; }
 .info-statut.statut-parti { color: #fff; background: var(--bleu); border-color: var(--bleu); }
 .info-statut.statut-revenu { color: #166534; background: #DCFCE7; }
 .info-statut.statut-annule { color: var(--gris); background: #EEF1F5; }

@@ -225,10 +225,10 @@ const Infos = (() => {
     return {
       ...i,
       suivi: '',
-      titre: (i.titre || '').replace(/ — (à amener au|au) (biomed|garage)$/, ''),
-      texte: (i.texte || '').replace(/\n?^(À amener au|Au) service biomédical\.$/m, '')
+      titre: (i.titre || '').replace(/ — (à amener au|à récupérer au|au) (biomed|garage)$/, ''),
+      texte: (i.texte || '').replace(/\n?^(À amener au|À récupérer au|Au) service biomédical\.$/m, '')
         // Date reprise dans le texte à la publication : la pastille porte la date à jour.
-        .replace(/^(Rendez-vous|Départ prévu) le \d{2}\/\d{2}\/\d{4}\.\n?/m, '').trim(),
+        .replace(/^(Rendez-vous|Départ prévu|Retour prévu) le \d{2}\/\d{2}\/\d{4}\.\n?/m, '').trim(),
       ...(!Departs.ouvert(d) && !i.terminee ? { terminee: fin.le, termineePar: fin.par } : {}),
     };
   }
@@ -675,6 +675,7 @@ const Infos = (() => {
   const STATUTS = {
     attente: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.4 2"/>', // horloge : reste à faire
     parti: '<path d="M4 12h15M13 6l6 6-6 6"/>', // flèche : parti
+    recuperer: '<path d="M20 7v6a3 3 0 0 1-3 3H5M10 10.5L4.5 16l5.5 5.5"/>', // flèche de retour : à aller chercher
     revenu: '<path d="M5 12.5l4.8 4.8L19.5 7"/>', // coche : terminé
     annule: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', // croix : annulé
     retard: '<path d="M12 4v10.5M12 19v.3"/>', // point d'exclamation : date dépassée
@@ -688,7 +689,7 @@ const Infos = (() => {
     let forme = STATUT_SUIVI[info.suivi];
     let texte = LIBELLES_SUIVI[info.suivi];
     if (dep) {
-      forme = { 'a-amener': 'attente', parti: 'parti', revenu: 'revenu', annule: 'annule' }[dep.etape];
+      forme = { 'a-amener': 'attente', parti: 'parti', 'a-recuperer': 'recuperer', revenu: 'revenu', annule: 'annule' }[dep.etape];
       texte = Departs.libelle(dep);
       if (Departs.enRetard(dep)) { forme = 'retard'; texte += ', retour en retard'; } else if (Departs.departDepasse(dep)) { forme = 'retard'; texte += ', date de départ dépassée'; }
     }
