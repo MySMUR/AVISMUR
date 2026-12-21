@@ -181,14 +181,15 @@ const Materiel = (() => {
     type: 'button', classe: `mat-pastille mat-pastille-bouton ${classe}`, texte, title: action, 'aria-label': `${texte}. ${action}`, surclick, ...(style ? { style } : {}),
   });
   /** Présence, prêt à un tiers et matériel à récupérer, en pastilles (boutons si « modifiable »). */
-  function pastillesSituation(f, modifiable = false) {
+  function pastillesSituation(f, modifiable = false, depart = Departs.ouvertPour('M', f.id)) {
     const p = (texte, classe) => {
       if (!modifiable) return el('span', { classe: `mat-pastille ${classe}`, texte });
       const pret = classe === 'situation-pret';
       return pastilleBouton(classe, texte, `${pret ? 'Modifier le prêt' : 'Changer la localisation'} : ${nomAppareil(f)}`, () => (pret ? ouvrirSituation(f) : ouvrirLocalisation(f)));
     };
     return [
-      f.presence === 'Parti' ? p(`Parti · ${f.lieu || '?'}`, 'situation-parti') : p('Dans les locaux', 'situation-locaux'),
+      f.presence === 'Parti' ? p(`Parti · ${f.lieu || '?'}`, 'situation-parti')
+        : (Departs.dehors(depart) ? null : p('Dans les locaux', 'situation-locaux')), // parti au biomed : c'est l'étape du départ qui dit où il est
       f.pretA ? p(`Prêté à ${f.pretA}`, 'situation-pret') : null,
       f.aRecuperer ? p(f.aRecuperer === 'Au biomédical' ? 'À récupérer · biomédical' : `À récupérer · ${f.aRecupererPrecision || 'service ?'}`, 'situation-recup') : null,
     ].filter(Boolean);
@@ -397,10 +398,11 @@ const Materiel = (() => {
           const lieuDep = d.lieu || (Departs.parId(d.id) || {}).lieu || 'Service biomédical';
           const nouveau = f.statut === 'Réformé' || f.archive ? f.statut : (d.etape === 'parti' ? 'En maintenance' : (d.statut || (d.etape === 'revenu' ? (f.pret ? 'Prêté' : 'En service') : f.statut)));
           const lignes = { parti: [`Parti : ${lieuDep}.`, d.retour ? `Retour prévu le ${dateFr(d.retour)}.` : '', d.texte || ''],
+            'a-recuperer': [`À récupérer : ${lieuDep}.`, d.texte || ''],
             revenu: [`Revenu : ${lieuDep}.`, d.texte ? `Travaux effectués : ${d.texte}` : '', d.reserves ? `Réserves : ${d.reserves}` : '', d.prochaine ? `Maintenance périodique faite, prochaine échéance le ${dateFr(d.prochaine)}.` : ''],
             annule: [`Départ annulé : ${d.texte || ''}`] }[d.etape] || [];
           interventions.push({
-            id: `${e.id}-0`, materiel: f.id, date: (e.date || '').slice(0, 10), type: { parti: 'Envoi en maintenance', revenu: 'Remise en service' }[d.etape] || 'Note',
+            id: `${e.id}-0`, materiel: f.id, date: (e.date || '').slice(0, 10), type: { parti: 'Envoi en maintenance', 'a-recuperer': 'Situation', revenu: 'Remise en service' }[d.etape] || 'Note',
             description: [...lignes, nouveau !== f.statut ? `Statut : ${f.statut} → ${nouveau}` : ''].filter(Boolean).join('\n'),
             prochaineRevision: d.prochaine || '', intervenant: d.etape === 'annule' ? '' : lieuDep, saisiPar: e.agent || '', attente: true, idFile: e.id,
           });
@@ -825,6 +827,7 @@ const Materiel = (() => {
     const liste = zone && zone.querySelector('#mat-liste');
     if (!liste) return;
     const { fiches: toutes, interventions, attente } = etat();
+    const departs = Departs.ouverts('M');
     const visibles = filtrees(toutes).sort(tri);
     if (!visibles.length) {
       liste.replaceChildren(el('p', { classe: 'mat-vide', texte: toutes.length ? 'Aucun appareil ne correspond.' : (estAdmin() ? 'Aucun matériel enregistré. Commencez par « + Nouveau matériel ».' : 'Aucun matériel enregistré pour le moment.') }));
@@ -852,7 +855,7 @@ const Materiel = (() => {
           modele && (modele.photo || modele.photoDonnees) ? vignette({ ...modele, type: nom, numInterne: '' }, 'mat-vignette mat-vignette-type') : null,
           modele ? el('button', { type: 'button', classe: 'lien mat-groupe-nom', texte: nom, title: 'Ouvrir le matériel type', surclick: () => ouvrirModele(modele) }) : el('span', { texte: nom }),
           el('small', { texte: String(membres.length) })),
-        el('ul', { classe: 'mat-lignes' }, membres.map((f) => ligne(f, interventions, attente)))));
+        el('ul', { classe: 'mat-lignes' }, membres.map((f) => ligne(f, interventions, attente, departs.get(f.id) || null)))));
     });
     liste.replaceChildren(...blocs);
   }
@@ -861,9 +864,8 @@ const Materiel = (() => {
   const deplies = new Set();
   const ICONES = {
     acquitter: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/><path d="M16 19l2 2 4-4"/></svg>',
-    statut: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>',
     note: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H8l-4 4z"/><path d="M12 7v4M12 13.5v.5"/></svg>',
-    situation: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+    biomed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h11v10H2zM13 9.5h4.5L21 13v3h-8z"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M7.5 8.5v5M5 11h5"/></svg>',
     deplier: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   };
   function icone(nom, libelle, action, attributs = {}) {
@@ -880,7 +882,7 @@ const Materiel = (() => {
     return plans.sort((a, b) => (etatPlan(b).rang - etatPlan(a).rang) || String(a.prochaine || '9999').localeCompare(String(b.prochaine || '9999')))[0];
   }
 
-  function ligne(f, interventions, attente) {
+  function ligne(f, interventions, attente, depart) {
     const rev = etatRevision(f);
     const historique = interventions.filter((i) => i.materiel === f.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const derniere = historique[0];
@@ -890,8 +892,8 @@ const Materiel = (() => {
     const actions = el('span', { classe: 'mat-actions' },
       admin && actif && f.maintenance !== false && (f.plans || []).length
         ? icone('acquitter', `Acquitter une maintenance : ${nomAppareil(f)}`, () => { const p = planPrioritaire(f); ouvrirIntervention([f.id], { type: 'Révision', plan: p && p.id }); }) : null,
-      actif ? icone('situation', `Situation (présence, prêt, à récupérer) : ${nomAppareil(f)}`, () => ouvrirSituation(f)) : null,
-      admin && actif && !f.provisoire ? icone('statut', `Changer le statut : ${nomAppareil(f)}`, () => ouvrirStatut(f)) : null,
+      actif ? icone('biomed', depart ? `${Departs.libelle(depart)}, voir le suivi : ${nomAppareil(f)}` : `Envoyer au biomed : ${nomAppareil(f)}`,
+        () => ouvrirBiomed(f.id), { classe: `mat-icone mat-icone-biomed${depart ? ' actif' : ''}` }) : null,
       admin && actif ? icone('note', `Évènement ou note (casse, panne, problème) : ${nomAppareil(f)}`, () => ouvrirSignalement(f)) : null,
       icone('deplier', ouvert ? 'Replier le détail' : 'Déplier le détail', () => {
         if (deplies.has(f.id)) deplies.delete(f.id); else deplies.add(f.id);
@@ -916,7 +918,8 @@ const Materiel = (() => {
       // Hors du bouton d'ouverture : les pastilles de statut et de localisation sont elles-mêmes des boutons.
       el('div', { classe: 'mat-etats' },
         admin && actif ? pastilleBouton(classeStatut(f.statut), f.statut || 'En service', `Changer le statut : ${nomAppareil(f)}`, () => ouvrirStatut(f), styleStatut(f.statut || 'En service')) : pastilleStatut(f.statut),
-        ...pastillesSituation(f, actif && peutControler()),
+        ...pastillesSituation(f, actif && peutControler(), depart),
+        depart ? pastilleBouton(`depart-${depart.etape}`, Departs.libelle(depart), `Voir le suivi : ${nomAppareil(f)}`, () => ouvrirBiomed(f.id)) : null,
         el('span', { classe: `mat-pastille rev-${rev.classe}`, texte: rev.texte }),
         attente.has(f.id) ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null),
       actions,
@@ -1080,6 +1083,7 @@ const Materiel = (() => {
       el('div', { classe: 'mat-rapide-actions' },
         depart ? action(depart.etape === 'a-amener' ? '🚚' : '✅', Departs.texteBouton(depart), depart.etape === 'a-amener' ? 'L\'appareil passe « En maintenance »' : 'Compte rendu du retour, remise en service',
           () => { d.close(); Departs.ouvrirEtape(depart.id, Departs.etapeSuivante(depart), () => { rendre(); ouvrirRapide(f.id); }); }) : null,
+        depart && Departs.peutEtreRecupere(depart) ? action('📣', 'À récupérer', 'L\'appareil est prêt, à aller chercher', () => { d.close(); Departs.ouvrirEtape(depart.id, 'a-recuperer', () => { rendre(); ouvrirRapide(f.id); }); }) : null,
         depart && depart.etape === 'a-amener' ? action('📅', Departs.texteDate(depart), 'Jour prévu pour l\'amener', () => { d.close(); Departs.ouvrirDate(depart.id, () => { rendre(); ouvrirRapide(f.id); }); }) : null,
         depart ? action('✖', 'Annuler le départ', 'Avec un motif', () => { d.close(); Departs.ouvrirEtape(depart.id, 'annule', () => { rendre(); ouvrirRapide(f.id); }); }) : null,
         periodique && !depart ? action('📅', 'Envoyer en maintenance périodique', periodique.texte, () => { d.close(); rapideMaintenance(f, periodique.plan); }) : null,
@@ -1296,6 +1300,125 @@ const Materiel = (() => {
     champDestination, champDepart, champRetour, champ('Précisions (facultatif)', texte), aide,
     el('div', { classe: 'mat-boutons' }, boutonRetourRapide({ close: () => d.close() }, f), valider));
     d = fenetre(`${plan ? 'Maintenance périodique' : 'Envoyer en maintenance'} · ${nomAppareil(f)}`, contenu);
+  }
+
+  /** Icône « Envoyer au biomed » de la liste : envoi, ou suivi si un départ est déjà en cours. */
+  function ouvrirBiomed(id) {
+    const f = fiches().find((x) => x.id === id);
+    if (!f) return;
+    const depart = Departs.ouvertPour('M', id);
+    if (depart) ouvrirSuiviBiomed(f, depart); else ouvrirEnvoiBiomed(f);
+  }
+
+  /** Étapes auxquelles un envoi au biomed peut commencer, avec la fin du titre et du texte de l'information. */
+  const ETAPES_BIOMED = {
+    'a-amener': { libelle: 'À amener au biomed', titre: 'à amener au biomed', texte: 'À amener au service biomédical.' },
+    parti: { libelle: 'Envoyé au biomed', titre: 'au biomed', texte: 'Au service biomédical.' },
+    'a-recuperer': { libelle: 'À récupérer au biomed', titre: 'à récupérer au biomed', texte: 'À récupérer au service biomédical.' },
+  };
+
+  /** Information du mur reliée au départ : elle en suit les étapes et se clôt au retour. Formulaire pré-rempli. */
+  function publierDepart(f, { etape, motif, lieu = 'Service biomédical', origine, details = [], importance = 'normale' }) {
+    const e = ETAPES_BIOMED[etape];
+    const biomed = lieu === 'Service biomédical';
+    const contenant = texteEmplacement(f);
+    Infos.publier({
+      types: motif === 'réparation' ? ['panne', 'information'] : ['information'], importance,
+      titre: `${nomAppareil(f)} : ${motif || 'maintenance'}${biomed ? ` — ${e.titre}` : ''}`,
+      texte: [f.numBiomed ? `N° biomed : ${f.numBiomed}` : '', ...details, etape === 'a-amener' && contenant ? `Dernier contenant : ${contenant}` : '', biomed ? e.texte : `Envoyé à : ${lieu}`].filter(Boolean).join('\n'),
+      materiel: f.id, origine,
+      apres: () => ouvrirBiomed(f.id), // confirme l'étape et la présence sur le mur
+    });
+  }
+
+  /** Envoi au biomed : motif, étape de départ (tout peut commencer « à récupérer »), publication sur le mur. Ouvert à tous les agents. */
+  function ouvrirEnvoiBiomed(f) {
+    const periodique = maintenancePeriodique(f);
+    let motif = f.statut === 'En panne' || f.statut === 'En réparation' ? 'Réparation' : (periodique ? 'Maintenance' : '');
+    const choixMotif = el('div', { classe: 'mat-boutons mat-choix-motif', role: 'radiogroup', 'aria-label': 'Motif' }, ['Réparation', 'Maintenance', 'Contrôle'].map((m) => el('button', {
+      type: 'button', classe: 'cfg-bouton', role: 'radio', 'data-v': m, texte: m, surclick: () => { motif = m; message.textContent = ''; maj(); },
+    })));
+    const groupe = nouvelId();
+    const etapes = Object.entries(ETAPES_BIOMED).map(([v, { libelle }]) => {
+      const radio = el('input', { type: 'radio', value: v, surchange: () => maj() });
+      radio.name = groupe;
+      radio.checked = v === (f.statut === 'En maintenance' ? 'parti' : 'a-amener');
+      return { radio, libelle };
+    });
+    const etape = () => etapes.find((x) => x.radio.checked).radio.value;
+    const departPrevu = el('input', { type: 'date', min: aujourdhui() });
+    const retourPrevu = el('input', { type: 'date', min: aujourdhui() });
+    const champDepart = champ('Départ prévu le (facultatif)', departPrevu);
+    const champRetour = champ('Retour prévu le (facultatif)', retourPrevu);
+    const texte = el('textarea', { rows: '3', maxlength: '600', placeholder: 'Ce qui ne va pas, n° de bon, interlocuteur…' });
+    const publier = el('input', { type: 'checkbox', coche: true });
+    const aide = el('p', { classe: 'aide-question' });
+    const message = el('p', { classe: 'message erreur', role: 'alert' });
+    /** « En panne » tant qu'un appareil à réparer n'est pas parti, comme pour un signalement ; « En maintenance » une fois parti. */
+    const statutVoulu = () => (etape() !== 'a-amener' ? 'En maintenance' : (motif === 'Réparation' ? 'En panne' : ''));
+    function maj() {
+      choixMotif.querySelectorAll('button').forEach((b) => { const oui = b.dataset.v === motif; b.classList.toggle('choisi', oui); b.setAttribute('aria-checked', String(oui)); });
+      champDepart.hidden = etape() !== 'a-amener';
+      champRetour.hidden = etape() !== 'parti';
+      const s = statutVoulu();
+      const change = s === 'En maintenance' ? f.statut !== s : s && ['En service', 'Prêté'].includes(f.statut || 'En service');
+      aide.textContent = change ? `L'appareil passe « ${s} ».` : 'Le statut de l\'appareil ne change pas.';
+    }
+    maj();
+    let d;
+    const contenu = el('form', {
+      classe: 'mat-form', novalidate: true,
+      sursubmit: (ev) => {
+        ev.preventDefault();
+        if (!motif) { message.textContent = 'Choisissez le motif.'; choixMotif.querySelector('button').focus(); return; }
+        const et = etape();
+        const echeance = motif === 'Maintenance' && periodique ? periodique.plan : null;
+        const objet = echeance ? 'maintenance périodique' : motif.toLowerCase();
+        const precisions = texte.value.trim();
+        const prevu = et === 'a-amener' ? departPrevu.value : '';
+        const retour = et === 'parti' ? retourPrevu.value : '';
+        const lieu = 'Service biomédical';
+        const ref = window.App.identifiantUnique();
+        if (!enfiler('signalerMateriel', {
+          materiel: f.id, date: aujourdhui(), type: et === 'a-amener' ? 'Départ prévu' : 'Envoi en maintenance', statut: statutVoulu(), destination: lieu,
+          description: [`Motif : ${motif}${echeance ? ` — ${echeance.libelle}, échéance ${dateFr(echeance.prochaine)}` : ''}`, precisions, ETAPES_BIOMED[et].texte].filter(Boolean).join('\n'),
+          depart: { etape: et, motif: objet, lieu, prevu, retour, nom: nomAppareil(f) },
+        }, ref)) { message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).'; return; }
+        d.close();
+        if (!publier.checked) return;
+        publierDepart(f, {
+          etape: et, motif: objet, origine: Departs.reference('M', f.id, ref),
+          importance: motif === 'Réparation' || (echeance && echeance.prochaine < aujourdhui()) ? 'importante' : 'normale',
+          details: [echeance ? `${echeance.libelle} : échéance ${dateFr(echeance.prochaine)}` : '', precisions,
+            prevu ? `Départ prévu le ${dateFr(prevu)}.` : '', retour ? `Retour prévu le ${dateFr(retour)}.` : ''],
+        });
+      },
+    },
+    el('p', { classe: 'mat-libelle', texte: 'Motif' }), choixMotif,
+    el('fieldset', { classe: 'mat-cadre' }, el('legend', { texte: 'Où en est l\'appareil ?' }),
+      etapes.map(({ radio, libelle }) => el('label', { classe: 'mat-case-libelle' }, radio, el('span', { texte: libelle })))),
+    champDepart, champRetour, champ('Précisions (facultatif)', texte),
+    el('label', { classe: 'mat-case-libelle' }, publier, el('span', { texte: 'Publier sur le mur (à relire avant l\'envoi)' })),
+    aide, message,
+    el('div', { classe: 'mat-boutons' }, el('button', { type: 'submit', classe: 'principal', texte: 'Enregistrer' })));
+    d = fenetre(`Envoyer au biomed · ${nomAppareil(f)}`, contenu);
+  }
+
+  /** Départ en cours : étapes passées, bouton de la suivante, et publication si rien n'est encore sur le mur. */
+  function ouvrirSuiviBiomed(f, depart) {
+    const surMur = Infos.titreOrigine(depart.id);
+    let d;
+    // Étape validée : la fenêtre se rouvre à jour tant que l'appareil n'est pas revenu.
+    const apres = () => { d.close(); rendre(); if (Departs.ouvertPour('M', f.id)) ouvrirBiomed(f.id); };
+    const contenu = el('div', { classe: 'mat-form' },
+      depart.motif ? el('p', {}, el('strong', { texte: 'Motif : ' }), depart.motif) : null,
+      Departs.bloc(depart.id, { apres }),
+      surMur ? el('p', {}, el('span', { 'aria-hidden': 'true', texte: '📌 ' }), el('strong', { texte: 'Sur le mur : ' }), surMur)
+        : el('div', { classe: 'mat-boutons' }, el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Publier sur le mur', surclick: () => {
+          d.close();
+          publierDepart(f, { etape: depart.etape, motif: depart.motif, lieu: depart.lieu || undefined, origine: depart.id, importance: depart.motif === 'réparation' ? 'importante' : 'normale' });
+        } })));
+    d = fenetre(`Suivi biomed · ${nomAppareil(f)}`, contenu);
   }
 
   /** Photo jointe à une entrée de main courante (signalement). */
@@ -3387,7 +3510,7 @@ const Materiel = (() => {
       const f = fiches().find((x) => x.id === id);
       if (!f || !enService(f)) return null;
       const enSortie = f.pret ? 'Prêté' : 'En service';
-      return { liste: statuts().filter((n) => n !== 'Réformé' && (n !== 'Prêté' || f.pret)), propose: etape === 'revenu' ? enSortie : (f.statut !== 'En maintenance' ? f.statut : (/panne|casse|dysfonction/i.test(motif || '') ? 'En panne' : enSortie)) };
+      return { liste: statuts().filter((n) => n !== 'Réformé' && (n !== 'Prêté' || f.pret)), propose: etape === 'revenu' ? enSortie : (f.statut !== 'En maintenance' ? f.statut : (/panne|casse|dysfonction|réparation/i.test(motif || '') ? 'En panne' : enSortie)) };
     },
     /** Appareil récupéré du biomédical : maintenance périodique à échéance et prochaine date proposée (null si aucune). */
     maintenanceAuRetour(id) {
