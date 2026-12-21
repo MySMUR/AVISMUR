@@ -184,7 +184,7 @@ const Materiel = (() => {
   /** Où est le matériel : compteurs en haut de la liste. Chaque appareil compte à une seule place, le total est celui des appareils en service. */
   const PLACES = [
     ['locaux', 'dans les locaux'], ['biomed', 'au biomed'], ['sav', 'en SAV'], ['egare', 'égarés / oubliés'],
-    ['ailleurs', 'ailleurs (hôpital, prêtés)'], // affiché seulement s'il y en a
+    ['ailleurs', 'ailleurs (hôpital, prêtés)'],
   ];
   /**
    * Place d'un appareil, d'après ce qui est déjà saisi. `depart` : son départ en cours (departs.js), s'il y en a un.
@@ -806,16 +806,17 @@ const Materiel = (() => {
         'NDEFReader' in window ? el('button', { type: 'button', classe: 'cfg-mini', texte: 'Lire une puce NFC', surclick: lireNfc }) : null));
 
     // L'appui repart d'un filtre vide : la liste montre exactement les appareils comptés.
-    const places = PLACES.filter(([cle]) => cle !== 'ailleurs' || parPlace.ailleurs || filtre.place === 'ailleurs');
-    const localisation = el('div', { classe: `mat-compteurs mat-places${places.length > 4 ? ' cinq' : ''}`, role: 'group', 'aria-label': 'Où est le matériel' },
+    // Compteur à zéro : masqué, sauf s'il filtre la liste (il faut pouvoir le désactiver).
+    const places = PLACES.filter(([cle]) => parPlace[cle] || filtre.place === cle);
+    const localisation = !places.length ? null : el('div', { classe: 'mat-compteurs mat-places', role: 'group', 'aria-label': 'Où est le matériel' },
       places.map(([cle, libelle]) => compteurBouton(parPlace[cle] || 0, libelle, `place-${cle}`,
         () => { filtre = { ...FILTRE_VIDE, place: filtre.place === cle ? '' : cle }; rendre(); }, filtre.place === cle)));
 
     const compteurs = el('div', { classe: 'mat-compteurs' },
       compteurBouton(actives.length, 'appareils en service', 'total', () => { filtre = { ...FILTRE_VIDE }; rendre(); }, !filtre.alerte && !filtre.type && !filtre.texte && !filtre.place),
-      compteurBouton(nbRetard, 'maintenances dépassées', 'retard', bascule('alerte', 'retard'), filtre.alerte === 'retard'),
-      compteurBouton(nbBientot, `maintenances sous ${ALERTE_JOURS} j`, 'bientot', bascule('alerte', 'bientot'), filtre.alerte === 'bientot'),
-      compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne'));
+      !nbRetard && filtre.alerte !== 'retard' ? null : compteurBouton(nbRetard, 'maintenances dépassées', 'retard', bascule('alerte', 'retard'), filtre.alerte === 'retard'),
+      !nbBientot && filtre.alerte !== 'bientot' ? null : compteurBouton(nbBientot, `maintenances sous ${ALERTE_JOURS} j`, 'bientot', bascule('alerte', 'bientot'), filtre.alerte === 'bientot'),
+      !nbPanne && filtre.statut !== 'En panne' ? null : compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne'));
 
     const idRecherche = nouvelId();
     const recherche = el('input', {

@@ -3267,8 +3267,7 @@ details.inv-dev[open] > summary { margin-bottom: 0.5rem; }
 .mat-filtres-panneau[hidden] { display: none; }
 .mat-filtres-panneau select { min-height: 2.6rem; padding: 0.3rem 0.5rem; border: 2px solid var(--trait); border-radius: 10px; font: inherit; background: #fff; max-width: 100%; }
 @media (max-width: 560px) {
-  .mat-compteurs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
-  .mat-compteurs.cinq { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mat-compteurs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.35rem; }
   .mat-compteur { padding: 0.45rem 0.4rem; }
   .mat-compteur strong { font-size: 1.25rem; }
   .mat-compteur span { font-size: 0.68rem; line-height: 1.2; }

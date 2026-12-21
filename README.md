@@ -75,7 +75,7 @@ Tous les écrans d'administration suivent les mêmes règles (classes CSS commun
 
 - **En-tête** : titre, puis les actions principales alignées à droite (« + Nouveau », actualiser…).
 - **Recherche toujours visible**, filtres secondaires repliés derrière un bouton « Filtres (n) » qui indique le nombre de filtres actifs (Suivi du matériel, Base des articles).
-- **Compteurs par localisation** (haut du suivi du matériel) : dans les locaux, au biomédical, en SAV (fournisseur, constructeur, maison mère), égarés / oubliés dans un service, et « ailleurs » s'il y en a (hôpital, prêtés). Déduits des saisies existantes (localisation, à récupérer, départs), même hors ligne ; un appareil ne compte qu'une fois ; un appui filtre la liste.
+- **Compteurs par localisation** (haut du suivi du matériel) : dans les locaux, au biomédical, en SAV (fournisseur, constructeur, maison mère), égarés / oubliés dans un service, et ailleurs (hôpital, prêtés). Un compteur à zéro est masqué, dans les deux rangées. Déduits des saisies existantes (localisation, à récupérer, départs), même hors ligne ; un appareil ne compte qu'une fois ; un appui filtre la liste.
 - **Pastilles modifiables** (liste du suivi du matériel) : un appui sur le statut (droit MATERIEL) ou sur la localisation ouvre les choix, un second appui enregistre, même hors ligne. « Dans les locaux » retire aussi « À récupérer ».
 - **Une ligne par élément**, détail déplié au toucher (véhicules et questions de la Configuration, sous-inventaires, fiches).
 - **Actions sensibles à part** : suppression, réinitialisation, déconnexion… dans une zone séparée ou repliée (« Autres actions », « Avancé »).
