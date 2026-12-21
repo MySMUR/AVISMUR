@@ -278,7 +278,7 @@ const Infos = (() => {
     try {
       const rep = await App.appeler('lireInfos');
       if (rep.ok) {
-        mur = { aujourdhui: rep.aujourdhui, metier: rep.metier || '', types: rep.types && rep.types.length ? rep.types : TYPES_DEFAUT, infos: rep.infos || [], commandes: rep.commandes || mur.commandes || null, rattachement: rep.rattachement || null, recu: new Date().toISOString() };
+        mur = { aujourdhui: rep.aujourdhui, metier: rep.metier || '', types: rep.types && rep.types.length ? rep.types : TYPES_DEFAUT, infos: rep.infos || [], commandes: rep.commandes || mur.commandes || null, recu: new Date().toISOString() };
         Departs.majServeur(rep.departs);
         try { localStorage.setItem(CLE_MUR, JSON.stringify(mur)); } catch (e) { /* stockage plein */ }
       } else if (/Action inconnue/.test(rep.erreur || '')) {
@@ -409,7 +409,6 @@ const Infos = (() => {
       blocNotifications(),
       blocRappelsCommandes(),
       blocRappelsMaintenance(),
-      blocRattachement(),
       avis.texte ? el('p', { classe: `message ${avis.classe}`, role: 'status', texte: avis.texte }) : null,
       barreFiltres(visibles, aujourdhui, portee),
     );
@@ -442,22 +441,6 @@ const Infos = (() => {
       }
       cible = '';
     }
-  }
-
-  /** Bilan du rattachement des anciennes informations (administrateur principal), une fois. */
-  function blocRattachement() {
-    const r = mur.rattachement;
-    const CLE_VU = 'avismur_rattachement_vu';
-    let vu = null;
-    try { vu = localStorage.getItem(CLE_VU); } catch (e) { /* stockage indisponible */ }
-    if (!r || vu) return null;
-    const restantes = r.restantes || [];
-    return el('section', { classe: 'mur-section', 'aria-label': 'Anciennes informations' },
-      el('div', { classe: 'mur-rappel' },
-        el('strong', { texte: 'Anciennes informations rattachées aux historiques' }),
-        el('p', { classe: 'info-note', texte: `${r.rattachees} rattachée(s), ${r.dossiers} départ(s) en cours repris, ${restantes.length} non rattachée(s).${r.erreur ? ` Erreur : ${r.erreur}` : ''}` }),
-        restantes.length ? el('details', {}, el('summary', { texte: 'Voir celles qui ne le sont pas' }), el('ul', {}, restantes.map((t) => el('li', { texte: t })))) : null,
-        el('button', { type: 'button', classe: 'info-bouton', texte: 'J\'ai vu', surclick: () => { try { localStorage.setItem(CLE_VU, '1'); } catch (e) { /* rien */ } mur.rattachement = null; rendre(); } })));
   }
 
   /** zone.append sans les éléments absents (append écrirait « null »). */
