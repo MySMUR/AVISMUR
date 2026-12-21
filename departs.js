@@ -73,6 +73,9 @@ const Departs = (() => {
   const parId = (id) => (id ? tous().find((d) => d.id === id) || null : null);
   const ouvertPour = (genre, cible) => tous().find((d) => d.genre === genre && d.cible === cible && ouvert(d)) || null;
 
+  /** Tous les dossiers en cours d'un genre, par appareil ou véhicule (une seule lecture de la file pour toute une liste). */
+  const ouverts = (genre) => new Map(tous().filter((d) => d.genre === genre && ouvert(d)).map((d) => [d.cible, d]));
+
   function garder(liste) {
     serveur = liste;
     try { localStorage.setItem(CLE, JSON.stringify(serveur)); } catch (e) { /* stockage plein */ }
@@ -357,6 +360,6 @@ const Departs = (() => {
       if (apres !== serveur) garder(apres.map(({ enAttente, ...d }) => d));
     },
     oublier() { serveur = []; try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } },
-    departDepasse, texteDate, ouvrirDate, surSaisie, reference, parId, ouvertPour, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
+    departDepasse, texteDate, ouvrirDate, surSaisie, reference, parId, ouvertPour, ouverts, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
   };
 })();

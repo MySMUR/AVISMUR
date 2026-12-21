@@ -2153,6 +2153,10 @@ body.connecte .feuille:has(#zone-inventaires:not([hidden]) .inv-tb) { max-width:
 .mat-compteur.retard strong { color: var(--erreur); }
 .mat-compteur.bientot strong { color: #A65A00; }
 .mat-compteur.panne strong { color: #7A4BC2; }
+.mat-compteur.place-locaux strong { color: var(--rhone); }
+.mat-compteur.place-biomed strong { color: #1D4F9F; }
+.mat-compteur.place-sav strong { color: #A65A00; }
+.mat-compteur.place-egare strong { color: var(--erreur); }
 .mat-compteur.actif { border-color: var(--bleu); box-shadow: 0 0 0 2px var(--bleu) inset; }
 .mat-filtres { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .mat-filtres input[type="search"] { flex: 1 1 14rem; }
@@ -3264,6 +3268,7 @@ details.inv-dev[open] > summary { margin-bottom: 0.5rem; }
 .mat-filtres-panneau select { min-height: 2.6rem; padding: 0.3rem 0.5rem; border: 2px solid var(--trait); border-radius: 10px; font: inherit; background: #fff; max-width: 100%; }
 @media (max-width: 560px) {
   .mat-compteurs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
+  .mat-compteurs.cinq { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .mat-compteur { padding: 0.45rem 0.4rem; }
   .mat-compteur strong { font-size: 1.25rem; }
   .mat-compteur span { font-size: 0.68rem; line-height: 1.2; }
