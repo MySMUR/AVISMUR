@@ -7,7 +7,7 @@ Application du SMUR d'Avignon, servies par GitHub Pages. Fonctionne hors ligne :
 - `parc.js` : tableau de bord du parc (ordinateur, écran ≥ 1100 px) : menu Véhicules > Check-list ambulancier → cases empilées à gauche, tableau de tous les éléments des check-lists du jour au centre ; tableau limité aux véhicules disponibles ; clic sur un véhicule → fiche en pavés sans défilement (check-lists, kilométrage, pleins, garage, carrosserie, nettoyages) ; clic sur un pavé → historique détaillé (check-lists jour par jour ou entre deux dates, kilomètres par jour/mois/année, pleins, garage, nettoyages), action `historiquePlage` du backend (Historique.gs).
 - `inventaires.js` : inventaires emboîtés des IADE (voir plus bas). `lib/qrcode.js` : génération des QR codes (bibliothèque « qrcode-generator », licence MIT), utilisable hors ligne.
 - `infos.js` : page d'accueil, mur d'informations et rappels, notifications push (voir plus bas).
-- `app.js` : connexion, file d'attente hors ligne, envoi.
+- `app.js` : connexion, file d'attente hors ligne, envoi. Tant qu'il reste des enregistrements, l'envoi est réessayé tout seul (10 s, puis de plus en plus espacé jusqu'à 2 min) et au retour sur l'appli ; une requête sans réponse est abandonnée après 90 s pour ne pas bloquer les suivantes.
 - `simulation.js` : mode simulation (voir plus bas). Chargé juste après `config.js`.
 - `sw.js` : service worker (hors ligne, réception et clic des notifications push).
 - `config.js` : URL de l'Apps Script (dépôt `AVISMUR-backend`).
@@ -75,6 +75,7 @@ Tous les écrans d'administration suivent les mêmes règles (classes CSS commun
 
 - **En-tête** : titre, puis les actions principales alignées à droite (« + Nouveau », actualiser…).
 - **Recherche toujours visible**, filtres secondaires repliés derrière un bouton « Filtres (n) » qui indique le nombre de filtres actifs (Suivi du matériel, Base des articles).
+- **Compteurs par localisation** (haut du suivi du matériel) : dans les locaux, au biomédical, en SAV (fournisseur, constructeur, maison mère), égarés / oubliés dans un service, et ailleurs (hôpital, prêtés). Un compteur à zéro est masqué, dans les deux rangées. Déduits des saisies existantes (localisation, à récupérer, départs), même hors ligne ; un appareil ne compte qu'une fois ; un appui filtre la liste.
 - **Pastilles modifiables** (liste du suivi du matériel) : un appui sur le statut (droit MATERIEL) ou sur la localisation ouvre les choix, un second appui enregistre, même hors ligne. « Dans les locaux » retire aussi « À récupérer ».
 - **Envoyer au biomed** (icône camion de la liste, tous les agents) : motif (réparation, maintenance, contrôle), étape de départ (à amener, envoyé, à récupérer) et publication sur le mur. Départ en cours : l'icône reste allumée et ouvre le suivi, avec le bouton de l'étape suivante.
 - **Une ligne par élément**, détail déplié au toucher (véhicules et questions de la Configuration, sous-inventaires, fiches).

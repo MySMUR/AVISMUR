@@ -56,7 +56,8 @@ const Materiel = (() => {
   let outils = {}; // { appeler, mettreEnFile, lireFile, retirerDeFile, estAdmin }
   let donnees = null; // dernière réponse du serveur
   let chargementEnCours = false;
-  let filtre = { texte: '', type: '', statut: 'actifs', alerte: '' };
+  const FILTRE_VIDE = { texte: '', type: '', statut: 'actifs', alerte: '', place: '' }; // place : voir PLACES
+  let filtre = { ...FILTRE_VIDE };
   let onglet = 'appareils'; // « appareils » (base du matériel) ou « prets » (matériel de prêt)
   let filtresOuverts = false; // panneau « Filtres » déplié (type, statut, traceur)
   const selection = new Set();
@@ -180,8 +181,27 @@ const Materiel = (() => {
   const pastilleBouton = (classe, texte, action, surclick, style) => el('button', {
     type: 'button', classe: `mat-pastille mat-pastille-bouton ${classe}`, texte, title: action, 'aria-label': `${texte}. ${action}`, surclick, ...(style ? { style } : {}),
   });
+  /** Où est le matériel : compteurs en haut de la liste. Chaque appareil compte à une seule place, le total est celui des appareils en service. */
+  const PLACES = [
+    ['locaux', 'dans les locaux'], ['biomed', 'au biomed'], ['sav', 'en SAV'], ['egare', 'égarés / oubliés'],
+    ['ailleurs', 'ailleurs (hôpital, prêtés)'],
+  ];
+  /**
+   * Place d'un appareil, d'après ce qui est déjà saisi. `depart` : son départ en cours (departs.js), s'il y en a un.
+   * SAV : fournisseur, constructeur ou maison mère.
+   */
+  function placeDe(f, depart) {
+    if (f.aRecuperer === 'Au biomédical') return 'biomed';
+    if (f.aRecuperer) return 'egare'; // « Oublié dans un service »
+    if (f.presence === 'Parti' && f.lieu === 'Maison mère') return 'sav';
+    if (Departs.dehors(depart)) return !depart.lieu || /biom/i.test(depart.lieu) ? 'biomed' : 'sav';
+    if (f.statut === 'En maintenance') return 'biomed'; // envoyé avant le suivi des départs, ou départ pas encore reçu
+    if (f.presence === 'Parti' || f.pretA) return 'ailleurs';
+    return 'locaux';
+  }
   /** Présence, prêt à un tiers et matériel à récupérer, en pastilles (boutons si « modifiable »). */
   function pastillesSituation(f, modifiable = false, depart = Departs.ouvertPour('M', f.id)) {
+    const place = placeDe(f, depart);
     const p = (texte, classe) => {
       if (!modifiable) return el('span', { classe: `mat-pastille ${classe}`, texte });
       const pret = classe === 'situation-pret';
@@ -189,7 +209,8 @@ const Materiel = (() => {
     };
     return [
       f.presence === 'Parti' ? p(`Parti · ${f.lieu || '?'}`, 'situation-parti')
-        : (Departs.dehors(depart) ? null : p('Dans les locaux', 'situation-locaux')), // parti au biomed : c'est l'étape du départ qui dit où il est
+        // Départ en cours : c'est la pastille de l'étape qui dit où il est. À récupérer : il n'est pas dans les locaux.
+        : (Departs.dehors(depart) || f.aRecuperer ? null : (place === 'biomed' ? p('Au biomédical', 'situation-parti') : p('Dans les locaux', 'situation-locaux'))),
       f.pretA ? p(`Prêté à ${f.pretA}`, 'situation-pret') : null,
       f.aRecuperer ? p(f.aRecuperer === 'Au biomédical' ? 'À récupérer · biomédical' : `À récupérer · ${f.aRecupererPrecision || 'service ?'}`, 'situation-recup') : null,
     ].filter(Boolean);
@@ -717,7 +738,7 @@ const Materiel = (() => {
   }
 
   // ---------- Liste ----------
-  function filtrees(liste) {
+  function filtrees(liste, departs) {
     const t = normaliser(filtre.texte);
     return liste.filter((f) => {
       if (filtre.statut !== 'archives' && !enService(f)) return false;
@@ -727,6 +748,7 @@ const Materiel = (() => {
       if (filtre.statut === 'pretes' && !f.pretA) return false;
       if (filtre.statut === 'recuperer' && !f.aRecuperer) return false;
       if (filtre.statut && !['actifs', 'archives', 'tous', 'prets', 'parti', 'pretes', 'recuperer'].includes(filtre.statut) && f.statut !== filtre.statut) return false;
+      if (filtre.place && placeDe(f, departs.get(f.id)) !== filtre.place) return false;
       if (filtre.type && f.type !== filtre.type) return false;
       if (filtre.alerte === 'retard' && !etatRevision(f).retard) return false;
       if (filtre.alerte === 'bientot' && !etatRevision(f).bientot) return false;
@@ -759,6 +781,9 @@ const Materiel = (() => {
     const nbRetard = actives.filter((f) => etatRevision(f).retard).length;
     const nbBientot = actives.filter((f) => etatRevision(f).bientot).length;
     const nbPanne = actives.filter((f) => f.statut === 'En panne' || f.statut === 'En maintenance').length;
+    const departs = Departs.ouverts('M');
+    const parPlace = {};
+    actives.forEach((f) => { const p = placeDe(f, departs.get(f.id)); parPlace[p] = (parPlace[p] || 0) + 1; });
     // Sélection : on oublie les appareils qui n'existent plus.
     [...selection].forEach((id) => { if (!toutes.some((f) => f.id === id)) selection.delete(id); });
 
@@ -777,11 +802,18 @@ const Materiel = (() => {
         el('button', { type: 'button', classe: 'cfg-mini', texte: `Matériels types (${modeles().filter((m) => !m.archive).length})`, surclick: ouvrirModeles }),
         'NDEFReader' in window ? el('button', { type: 'button', classe: 'cfg-mini', texte: 'Lire une puce NFC', surclick: lireNfc }) : null));
 
+    // L'appui repart d'un filtre vide : la liste montre exactement les appareils comptés.
+    // Compteur à zéro : masqué, sauf s'il filtre la liste (il faut pouvoir le désactiver).
+    const places = PLACES.filter(([cle]) => parPlace[cle] || filtre.place === cle);
+    const localisation = !places.length ? null : el('div', { classe: 'mat-compteurs mat-places', role: 'group', 'aria-label': 'Où est le matériel' },
+      places.map(([cle, libelle]) => compteurBouton(parPlace[cle] || 0, libelle, `place-${cle}`,
+        () => { filtre = { ...FILTRE_VIDE, place: filtre.place === cle ? '' : cle }; rendre(); }, filtre.place === cle)));
+
     const compteurs = el('div', { classe: 'mat-compteurs' },
-      compteurBouton(actives.length, 'appareils en service', 'total', () => { filtre = { texte: '', type: '', statut: 'actifs', alerte: '' }; rendre(); }, !filtre.alerte && !filtre.type && !filtre.texte),
-      compteurBouton(nbRetard, 'maintenances dépassées', 'retard', bascule('alerte', 'retard'), filtre.alerte === 'retard'),
-      compteurBouton(nbBientot, `maintenances sous ${ALERTE_JOURS} j`, 'bientot', bascule('alerte', 'bientot'), filtre.alerte === 'bientot'),
-      compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne'));
+      compteurBouton(actives.length, 'appareils en service', 'total', () => { filtre = { ...FILTRE_VIDE }; rendre(); }, !filtre.alerte && !filtre.type && !filtre.texte && !filtre.place),
+      !nbRetard && filtre.alerte !== 'retard' ? null : compteurBouton(nbRetard, 'maintenances dépassées', 'retard', bascule('alerte', 'retard'), filtre.alerte === 'retard'),
+      !nbBientot && filtre.alerte !== 'bientot' ? null : compteurBouton(nbBientot, `maintenances sous ${ALERTE_JOURS} j`, 'bientot', bascule('alerte', 'bientot'), filtre.alerte === 'bientot'),
+      !nbPanne && filtre.statut !== 'En panne' ? null : compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne'));
 
     const idRecherche = nouvelId();
     const recherche = el('input', {
@@ -818,7 +850,7 @@ const Materiel = (() => {
     if (!donnees && chargementEnCours) avis.push(el('p', { classe: 'message', texte: 'Chargement du matériel…' }));
     if (attente.size) avis.push(el('p', { classe: 'message mat-attente-avis', texte: `${attente.size} appareil(s) modifié(s) sur cet appareil, en attente d'envoi au serveur.` }));
 
-    zone.replaceChildren(...[ongletsMateriel(), entete, compteurs, filtres, panneauFiltres, ...avis, barreSelection, liste].filter(Boolean));
+    zone.replaceChildren(...[ongletsMateriel(), entete, localisation, compteurs, filtres, panneauFiltres, ...avis, barreSelection, liste].filter(Boolean));
     rendreListe();
   }
 
@@ -828,7 +860,7 @@ const Materiel = (() => {
     if (!liste) return;
     const { fiches: toutes, interventions, attente } = etat();
     const departs = Departs.ouverts('M');
-    const visibles = filtrees(toutes).sort(tri);
+    const visibles = filtrees(toutes, departs).sort(tri);
     if (!visibles.length) {
       liste.replaceChildren(el('p', { classe: 'mat-vide', texte: toutes.length ? 'Aucun appareil ne correspond.' : (estAdmin() ? 'Aucun matériel enregistré. Commencez par « + Nouveau matériel ».' : 'Aucun matériel enregistré pour le moment.') }));
       return;
@@ -923,12 +955,12 @@ const Materiel = (() => {
         el('span', { classe: `mat-pastille rev-${rev.classe}`, texte: rev.texte }),
         attente.has(f.id) ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null),
       actions,
-      ouvert ? detailLigne(f, historique) : null);
+      ouvert ? detailLigne(f, historique, depart) : null);
   }
 
   const derniere0 = (h) => (h[0] ? `${(h[0].type === 'Évènement' && h[0].evenement ? h[0].evenement : h[0].type).toLowerCase()} le ${dateFr(h[0].date)}` : '');
   /** Détail déplié sous la ligne : maintenances, évènements, emplacement, numéros, dernières entrées. */
-  function detailLigne(f, historique) {
+  function detailLigne(f, historique, depart) {
     const info = (t, v) => (v ? [el('dt', { texte: t }), el('dd', { texte: v })] : null);
     const plans = f.maintenance === false ? [] : (f.plans || []);
     return el('div', { classe: 'mat-detail' },
@@ -937,7 +969,7 @@ const Materiel = (() => {
         info('Matériel type', f.modeleType ? nomModele(modeleDe(f.modeleType)) : 'Matériel unique'),
         info('Dernier emplacement', texteEmplacement(f) || 'Jamais pointé dans un inventaire'),
         info('Statut', f.statut),
-        info('Présence', f.presence === 'Parti' ? `Parti · ${f.lieu || '?'}` : 'Dans les locaux'),
+        info('Présence', f.presence === 'Parti' ? `Parti · ${f.lieu || '?'}` : ({ biomed: 'Au biomédical', sav: 'En SAV', egare: 'Oublié dans un service' }[placeDe(f, depart)] || 'Dans les locaux')),
         f.pretA ? info('Prêté à', `${f.pretA}${f.pretLe ? ` depuis le ${dateFr(f.pretLe)}` : ''}`) : null,
         f.aRecuperer ? info('À récupérer', `${f.aRecuperer}${f.aRecupererPrecision ? ` (${f.aRecupererPrecision})` : ''}${f.aRecupererDepuis ? ` depuis le ${dateFr(f.aRecupererDepuis)}` : ''}`) : null,
         derniere0(historique) ? info('Dernière entrée', derniere0(historique)) : null,
@@ -3476,6 +3508,8 @@ const Materiel = (() => {
       outils = o;
       zone = document.getElementById('zone-materiel');
       donnees = lireCache();
+      // Départs reçus avec le mur (envoi ou retour saisi par un collègue) : compteurs et pastilles à jour, sans couper une saisie.
+      document.addEventListener('avismur-departs', () => { if (zone && !zone.hidden && onglet === 'appareils' && !zone.contains(document.activeElement)) rendre(); });
     },
     /** Vue « suivi-materiel » (onglet Appareils) ou « materiel-prets » (onglet Matériel de prêt). */
     afficher(choix) {
