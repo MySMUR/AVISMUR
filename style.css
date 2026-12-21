@@ -2485,6 +2485,7 @@ details.inv-tb-legende li { display: inline-flex; align-items: center; gap: 0.35
 }
 .info-deplier .info-picto { flex: none; }
 .info-titre-texte { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.info-biomed { display: block; font-size: 0.8rem; font-style: italic; font-weight: 400; color: var(--gris); }
 .info-nb-com { flex: none; font-size: 0.85rem; font-weight: 700; color: var(--gris); }
 .info-chevron { flex: none; font-size: 1.1rem; color: var(--gris); transition: transform 0.15s; }
 .info.deplie .info-chevron { transform: rotate(180deg); }

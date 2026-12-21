@@ -3303,7 +3303,7 @@ const Materiel = (() => {
             Infos.publier({
               types: ['information'], importance: 'normale',
               titre: `Matériel de prêt : ${nom} (${p.reference})${p.amenerBiomed ? ' — à amener au biomed' : ''}`,
-              texte: [`Prêté par ${p.proprietaire} depuis le ${dateFr(p.debut)}.`, `Raison : ${p.raison}`,
+              texte: [p.biomed !== false && p.numBiomed ? `N° biomed : ${p.numBiomed}` : '', `Prêté par ${p.proprietaire} depuis le ${dateFr(p.debut)}.`, `Raison : ${p.raison}`,
                 p.retourPrevu ? `Retour prévu le ${dateFr(p.retourPrevu)}.` : '', p.remarques,
                 p.amenerBiomed ? 'Appareil à amener au service biomédical.' : ''].filter(Boolean).join('\n'),
               pieces: p.photoDonnees ? [{ type: 'photo', nom: `${nom}.jpg`.slice(0, 80), donnees: p.photoDonnees }] : [],
@@ -3544,6 +3544,8 @@ const Materiel = (() => {
       return fiches().filter(enService)
         .map((f) => ({ id: f.id, type: f.type || '', modele: f.modele || '', numInterne: f.numInterne || '', numSerie: f.numSerie || '', numBiomed: f.numBiomed || '', pret: f.pret || '' }));
     },
+    /** N° biomed par identifiant d'appareil (y compris réformés), pour les informations du mur. */
+    numerosBiomed() { return new Map(fiches().filter((f) => f.numBiomed).map((f) => [f.id, f.numBiomed])); },
     /** Types d'appareils connus (types par défaut + types utilisés dans la base). */
     types() {
       const t = new Set(TYPES_DEFAUT);
