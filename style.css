@@ -3153,6 +3153,7 @@ dialog.appareil:not([open]) { display: none; }
 .inv-groupe-reglages > h2 { margin: 0 0 0.6rem; font-size: 1.02rem; }
 .inv-groupe-reglages .inv-case-fiche { margin: 0.35rem 0; }
 .inv-groupe-reglages .champ:last-child, .inv-groupe-reglages .cfg-actions:last-child { margin-bottom: 0; }
+.inv-bloc-desactivation { margin-top: 0.8rem; }
 .inv-zone-danger { margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px dashed var(--trait); }
 .inv-details-reglages { margin: 0.6rem 0; }
 .inv-details-reglages > summary { cursor: pointer; font-weight: 700; color: var(--bleu); padding: 0.3rem 0; }
