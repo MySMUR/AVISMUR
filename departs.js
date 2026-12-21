@@ -2,6 +2,7 @@
  * Départs et retours : appareil au biomédical (ou ailleurs), véhicule au garage.
  *
  * Même cycle pour les deux : « à amener » → « parti » → « revenu », ou « annulé » (tout agent, avec un motif).
+ * Appareil seulement : « à récupérer » (facultatif) entre « parti » et « revenu ». Un dossier peut s'ouvrir à toute étape en cours.
  * Le dossier s'ouvre avec l'entrée d'historique qui motive le départ (signalement, envoi en maintenance, passage au
  * garage), qu'une information soit publiée sur le mur ou non. Il se suit depuis le mur, la fiche et l'historique.
  *
@@ -41,14 +42,18 @@ const Departs = (() => {
   };
 
   // ---------- Données ----------
-  const ouvert = (d) => Boolean(d) && (d.etape === 'a-amener' || d.etape === 'parti');
+  const ETAPES = ['a-amener', 'parti', 'a-recuperer', 'revenu', 'annule'];
+  const ouvert = (d) => Boolean(d) && ['a-amener', 'parti', 'a-recuperer'].includes(d.etape);
+  /** Quitté les locaux, pas encore revenu. */
+  const dehors = (d) => Boolean(d) && (d.etape === 'parti' || d.etape === 'a-recuperer');
 
   /** Effet d'un enregistrement de la file d'attente sur la liste des dossiers (mêmes règles que le serveur). */
   function appliquer(liste, e) {
     const x = e.donnees || e;
     if (e.action === 'avancerDepart') {
       return liste.map((d) => {
-        if (d.id !== x.id || !ouvert(d) || d.etape === x.etape) return d;
+        if (d.id !== x.id || !ouvert(d)) return d;
+        if (x.etape !== 'programmer' && ETAPES.indexOf(d.etape) >= ETAPES.indexOf(x.etape)) return d; // étape déjà atteinte ou dépassée
         if (x.etape === 'programmer') { // date prévue changée : l'étape reste « à amener »
           const prevu = x.prevu || '';
           if (d.etape !== 'a-amener' || prevu === (d.prevu || '')) return d;
@@ -90,7 +95,7 @@ const Departs = (() => {
   function libelle(d, etape = d.etape) {
     const le = d.prevu ? ` le ${dateFr(d.prevu)}` : ''; // départ programmé
     if (d.genre === 'V') return { 'a-amener': `À amener au garage${le}`, parti: d.lieu ? `Au garage · ${d.lieu}` : 'Au garage', revenu: 'Revenu du garage', annule: 'Départ annulé' }[etape];
-    return { 'a-amener': `À amener · ${ou(d)}${le && ` ·${le}`}`, parti: `Parti · ${ou(d)}`, revenu: `Revenu · ${ou(d)}`, annule: 'Départ annulé' }[etape];
+    return { 'a-amener': `À amener · ${ou(d)}${le && ` ·${le}`}`, parti: `Parti · ${ou(d)}`, 'a-recuperer': `À récupérer · ${ou(d)}`, revenu: `Revenu · ${ou(d)}`, annule: 'Départ annulé' }[etape];
   }
   /** Étape du journal : la date affichée est celle de l'époque, pas la date actuelle. */
   function libellePas(d, j) {
@@ -98,7 +103,7 @@ const Departs = (() => {
     if (!j.prevu) return `Date retirée (prévue le ${dateFr(j.ancien)})`;
     return j.ancien ? `Date changée : ${dateFr(j.ancien)} → ${dateFr(j.prevu)}` : `Date fixée au ${dateFr(j.prevu)}`;
   }
-  const PICTOS = { programme: '📅', 'a-amener': '📦', parti: '🚚', revenu: '✅', annule: '✖' };
+  const PICTOS = { programme: '📅', 'a-amener': '📦', parti: '🚚', 'a-recuperer': '📣', revenu: '✅', annule: '✖' };
 
   /** Pastilles d'étape : toujours en toutes lettres (la couleur n'est jamais seule à porter l'information). */
   function pastilles(d) {
@@ -117,12 +122,16 @@ const Departs = (() => {
   };
   const etapeSuivante = (d) => (d.etape === 'a-amener' ? 'parti' : 'revenu');
 
-  /** Boutons d'un dossier en cours : étape suivante, et annulation. */
+  /** Appareil parti : on peut signaler qu'il est prêt, à aller chercher. */
+  const peutEtreRecupere = (d) => d.genre === 'M' && d.etape === 'parti';
+
+  /** Boutons d'un dossier en cours : étape suivante, « à récupérer », et annulation. */
   function boutons(d, apres) {
     if (!ouvert(d)) return [];
     return [
       el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', surclick: () => ouvrirEtape(d.id, etapeSuivante(d), apres) },
         el('span', { 'aria-hidden': 'true', texte: `${PICTOS[etapeSuivante(d)]} ` }), texteBouton(d)),
+      peutEtreRecupere(d) ? el('button', { type: 'button', classe: 'info-bouton', texte: 'À récupérer', surclick: () => ouvrirEtape(d.id, 'a-recuperer', apres) }) : null,
       d.etape === 'a-amener' ? el('button', { type: 'button', classe: 'info-bouton', texte: texteDate(d), surclick: () => ouvrirDate(d.id, apres) }) : null,
       el('button', { type: 'button', classe: 'info-bouton', texte: 'Annuler le départ', surclick: () => ouvrirEtape(d.id, 'annule', apres) }),
     ].filter(Boolean);
@@ -215,6 +224,10 @@ const Departs = (() => {
       champs.push(champ(estV ? 'Garage (facultatif)' : 'Envoyé à', lieu), champ('Retour prévu (facultatif)', retour, 'Une fois la date passée, « Retour en retard » s\'affiche.'), champ('Précisions (facultatif)', texte));
       controles.push(() => estV || lieu.value.trim() || manque('Indiquez où l\'appareil est envoyé.', lieu));
       Object.assign(lire, { lieu: () => lieu.value.trim(), retour: () => retour.value, texte: () => texte.value.trim() });
+    } else if (etape === 'a-recuperer') {
+      const texte = el('textarea', { rows: '2', maxlength: '600', placeholder: 'Qui a prévenu, où le récupérer, horaires…' });
+      champs.push(champ('Précisions (facultatif)', texte));
+      lire.texte = () => texte.value.trim();
     } else if (etape === 'revenu') {
       const texte = el('textarea', { rows: '3', maxlength: '600', placeholder: estV ? 'Vidange, filtres, passage à la valise…' : 'Réparation effectuée, appareil remplacé…' });
       const reserves = el('textarea', { rows: '2', maxlength: '400', placeholder: 'Ce qui reste à surveiller ou à refaire' });
@@ -248,7 +261,7 @@ const Departs = (() => {
     }
 
     // Appareil : statut au retour ou après annulation, proposé et modifiable.
-    if (!estV && etape !== 'parti' && typeof Materiel !== 'undefined' && Materiel.statutsRetour) {
+    if (!estV && (etape === 'revenu' || etape === 'annule') && typeof Materiel !== 'undefined' && Materiel.statutsRetour) {
       const s = Materiel.statutsRetour(d.cible, etape, d.motif);
       if (s) {
         const statut = el('select', {}, s.liste.map((x) => el('option', { value: x, texte: x, selected: x === s.propose })));
@@ -265,7 +278,7 @@ const Departs = (() => {
       controles.push(() => dispo.valeur() || manque('Répondez à la question sur la disponibilité.', dispo.element.querySelector('input')));
     }
 
-    const titres = { parti: estV ? 'Départ au garage' : 'Départ', revenu: 'Retour', annule: 'Annuler le départ' };
+    const titres = { parti: estV ? 'Départ au garage' : 'Départ', 'a-recuperer': 'À récupérer', revenu: 'Retour', annule: 'Annuler le départ' };
     const f = fenetre(`${titres[etape]} · ${nom}`, el('form', {
       classe: 'mat-form', novalidate: true,
       sursubmit: (e) => {
@@ -285,7 +298,7 @@ const Departs = (() => {
     d.motif ? el('p', { classe: 'aide-question', texte: `Motif du départ : ${d.motif}` }) : null,
     champs, message,
     el('div', { classe: 'mat-boutons' },
-      el('button', { type: 'submit', classe: 'principal', texte: { parti: 'Valider le départ', revenu: 'Valider le retour', annule: 'Annuler le départ' }[etape] }),
+      el('button', { type: 'submit', classe: 'principal', texte: { parti: 'Valider le départ', 'a-recuperer': 'Noter « à récupérer »', revenu: 'Valider le retour', annule: 'Annuler le départ' }[etape] }),
       el('button', { type: 'button', classe: 'cfg-bouton', texte: 'Fermer', surclick: () => f.close() }))));
   }
 
@@ -328,9 +341,9 @@ const Departs = (() => {
     if (saisie.action === 'changerDisponibilite' && x.disponible === 'OUI') d = ouvertPour('V', x.vehicule);
     else if (saisie.action === 'definirSituationMateriel' && ['En service', 'Prêté'].includes(x.statut)) d = ouvertPour('M', x.materiel);
     else if (saisie.action === 'enregistrerMateriel') {
-      d = (x.fiches || []).filter((f) => ['En service', 'Prêté'].includes(f.statut)).map((f) => ouvertPour('M', f.id)).find((y) => y && y.etape === 'parti') || null;
+      d = (x.fiches || []).filter((f) => ['En service', 'Prêté'].includes(f.statut)).map((f) => ouvertPour('M', f.id)).find(dehors) || null;
     }
-    if (!d || d.etape !== 'parti') return;
+    if (!dehors(d)) return;
     setTimeout(() => {
       if (!ouvert(parId(d.id))) return;
       const nom = d.nom || d.cible;
@@ -360,6 +373,6 @@ const Departs = (() => {
       if (apres !== serveur) garder(apres.map(({ enAttente, ...d }) => d));
     },
     oublier() { serveur = []; try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } },
-    departDepasse, texteDate, ouvrirDate, surSaisie, reference, parId, ouvertPour, ouverts, ouvert, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
+    departDepasse, texteDate, ouvrirDate, surSaisie, reference, parId, ouvertPour, ouverts, ouvert, dehors, peutEtreRecupere, enRetard, libelle, pastilles, boutons, texteBouton, etapeSuivante, bloc, ouvrirEtape, indisponible, changerDisponibilite, question,
   };
 })();
