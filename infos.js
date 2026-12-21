@@ -382,6 +382,7 @@ const Infos = (() => {
   function rendre() {
     if (!zone) return;
     if (vue === 'types') { rendreTypes(); return; }
+    numerosBiomed = null; // relus à chaque affichage
     const aujourdhui = jour();
     const toutes = infosAffichees();
     const portee = porteeEffective();
@@ -697,12 +698,25 @@ const Infos = (() => {
     return el('span', { classe: `info-statut statut-${forme}`, role: 'img', 'aria-label': `Statut : ${texte}.`, title: texte }, dessin);
   }
 
+  /** N° biomed complet de chaque appareil (liste gardée sur l'appareil : fonctionne hors ligne), lu une fois par affichage du mur. */
+  let numerosBiomed = null;
+  const LIGNE_BIOMED = /^N° biomed : (.+)$/m;
+  /** N° biomed de l'appareil dont parle l'information : sa fiche, sinon la ligne « N° biomed : … » du texte ; '' s'il n'y en a pas. */
+  function numeroBiomed(info, dep) {
+    const id = info.materiel || (dep && dep.genre === 'M' ? dep.cible : '');
+    if (id && !numerosBiomed) numerosBiomed = typeof Materiel !== 'undefined' && Materiel.numerosBiomed ? Materiel.numerosBiomed() : new Map();
+    return (id && numerosBiomed.get(id)) || ((info.texte || '').match(LIGNE_BIOMED) || ['', ''])[1].trim();
+  }
+
   function carte(info, aujourdhui) {
     const type = typeDe(info.type);
     const st = statut(info, aujourdhui);
     const tous = !info.destinataires || info.destinataires.length === METIERS.length;
     const dep = departDe(info);
     const departEnCours = Departs.ouvert(dep);
+    const biomed = numeroBiomed(info, dep);
+    // La ligne du texte qui répète le n° déjà affiché sous le titre n'est pas reprise.
+    const texte = (info.texte || '').split('\n').filter((l) => !biomed || l.trim() !== `N° biomed : ${biomed}`).join('\n').trim();
     const enConfirmation = confirmerFin === info.id && !departEnCours;
     const pastilles = [];
     if (info.importance === 'urgente') pastilles.push(el('span', { classe: 'info-pastille urgente', texte: 'Urgent' }));
@@ -733,7 +747,7 @@ const Infos = (() => {
     el('h3', { classe: 'info-titre' }, el('button', {
       type: 'button', classe: 'info-deplier', 'aria-expanded': String(deplie),
       surclick: () => { if (deplie) deplies.delete(info.id); else deplies.add(info.id); rendre(); },
-    }, iconeStatut(info, dep), icone(type.icone), el('span', { classe: 'info-titre-texte', texte: info.titre }),
+    }, iconeStatut(info, dep), icone(type.icone), el('span', { classe: 'info-titre-texte' }, info.titre, biomed ? el('span', { classe: 'info-biomed', texte: `N° biomed ${biomed}` }) : null),
     deplie ? null : miniature(info),
     nbCom ? el('span', { classe: 'info-nb-com', 'aria-label': `${nbCom} commentaire${nbCom > 1 ? 's' : ''}`, texte: `💬 ${nbCom}` }) : null,
     el('span', { classe: 'info-chevron', 'aria-hidden': 'true', texte: '▾' }))),
@@ -741,7 +755,7 @@ const Infos = (() => {
     el('div', { classe: 'info-haut' },
       el('span', { classe: 'info-type' }, icone(type.icone), type.libelle),
       el('span', { classe: 'info-pastilles' }, pastilles)),
-    info.texte ? el('p', { classe: 'info-texte', texte: info.texte }) : null,
+    texte ? el('p', { classe: 'info-texte', texte }) : null,
     affichagePieces(info.pieces),
     el('p', { classe: 'info-periode' }, icone('calendrier', 'info-mini-picto'), periode(info, aujourdhui)),
     el('p', { classe: 'info-meta' },
