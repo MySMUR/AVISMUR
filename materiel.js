@@ -174,10 +174,19 @@ const Materiel = (() => {
   /** Pastille de statut en clair, colorée selon la liste administrable. */
   /** Fond = couleur du statut très pâle ; texte = la même couleur assombrie (contraste ≥ 4,5:1 quelle que soit la teinte choisie). */
   const styleStatut = (nom) => `background:${couleurStatut(nom)}22;color:color-mix(in srgb,${couleurStatut(nom)} 62%,#000)`;
-  const pastilleStatut = (nom) => el('span', { classe: `mat-pastille statut-${normaliser(nom || 'En service').replace(/\W+/g, '-')}`, texte: nom || 'En service', style: styleStatut(nom || 'En service') });
-  /** Présence, prêt à un tiers et matériel à récupérer, en pastilles. */
-  function pastillesSituation(f) {
-    const p = (texte, classe) => el('span', { classe: `mat-pastille ${classe}`, texte });
+  const classeStatut = (nom) => `statut-${normaliser(nom || 'En service').replace(/\W+/g, '-')}`;
+  const pastilleStatut = (nom) => el('span', { classe: `mat-pastille ${classeStatut(nom)}`, texte: nom || 'En service', style: styleStatut(nom || 'En service') });
+  /** Pastille de la liste sur laquelle on appuie pour modifier ce qu'elle affiche. */
+  const pastilleBouton = (classe, texte, action, surclick, style) => el('button', {
+    type: 'button', classe: `mat-pastille mat-pastille-bouton ${classe}`, texte, title: action, 'aria-label': `${texte}. ${action}`, surclick, ...(style ? { style } : {}),
+  });
+  /** Présence, prêt à un tiers et matériel à récupérer, en pastilles (boutons si « modifiable »). */
+  function pastillesSituation(f, modifiable = false) {
+    const p = (texte, classe) => {
+      if (!modifiable) return el('span', { classe: `mat-pastille ${classe}`, texte });
+      const pret = classe === 'situation-pret';
+      return pastilleBouton(classe, texte, `${pret ? 'Modifier le prêt' : 'Changer la localisation'} : ${nomAppareil(f)}`, () => (pret ? ouvrirSituation(f) : ouvrirLocalisation(f)));
+    };
     return [
       f.presence === 'Parti' ? p(`Parti · ${f.lieu || '?'}`, 'situation-parti') : p('Dans les locaux', 'situation-locaux'),
       f.pretA ? p(`Prêté à ${f.pretA}`, 'situation-pret') : null,
@@ -903,12 +912,13 @@ const Materiel = (() => {
           f.pret ? el('span', { classe: 'mat-pret-info', texte: `Prêt ${f.pret} · ${f.proprietaire || 'propriétaire non renseigné'}` }) : null,
           // Une seule ligne condensée : n° biomed (ou série), dernier emplacement connu si l'appareil est dans les locaux.
           el('span', { classe: 'mat-ids', texte: [f.numBiomed ? `Biomed ${f.numBiomed}` : (f.numSerie ? `S/N ${f.numSerie}` : 'N° non renseigné'),
-            f.emplacement && f.presence !== 'Parti' ? `📍 ${f.emplacement}${f.vuLe ? ` (${dateFr(f.vuLe.slice(0, 10)).slice(0, 5)})` : ''}` : null].filter(Boolean).join(' · '), title: texteEmplacement(f) || undefined })),
-        el('span', { classe: 'mat-etats' },
-          pastilleStatut(f.statut),
-          ...pastillesSituation(f),
-          el('span', { classe: `mat-pastille rev-${rev.classe}`, texte: rev.texte }),
-          attente.has(f.id) ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null)),
+            f.emplacement && f.presence !== 'Parti' ? `📍 ${f.emplacement}${f.vuLe ? ` (${dateFr(f.vuLe.slice(0, 10)).slice(0, 5)})` : ''}` : null].filter(Boolean).join(' · '), title: texteEmplacement(f) || undefined }))),
+      // Hors du bouton d'ouverture : les pastilles de statut et de localisation sont elles-mêmes des boutons.
+      el('div', { classe: 'mat-etats' },
+        admin && actif ? pastilleBouton(classeStatut(f.statut), f.statut || 'En service', `Changer le statut : ${nomAppareil(f)}`, () => ouvrirStatut(f), styleStatut(f.statut || 'En service')) : pastilleStatut(f.statut),
+        ...pastillesSituation(f, actif && peutControler()),
+        el('span', { classe: `mat-pastille rev-${rev.classe}`, texte: rev.texte }),
+        attente.has(f.id) ? el('span', { classe: 'mat-pastille attente', texte: 'En attente d\'envoi' }) : null),
       actions,
       ouvert ? detailLigne(f, historique) : null);
   }
@@ -1765,6 +1775,32 @@ const Materiel = (() => {
       estAdmin() ? el('p', {}, el('button', { type: 'button', classe: 'lien', texte: 'Gérer la liste des statuts', surclick: () => { d.close(); ouvrirStatuts(); } })) : null,
       el('p', { classe: 'aide-question', texte: 'Pour retirer l\'appareil des listings, utilisez « Réformer » dans sa fiche.' }));
     d = fenetre(`Statut · ${nomAppareil(f)}`, contenu);
+  }
+
+  /** Changement rapide de localisation (pastilles de la liste) : un appui suffit, consigné dans la main courante. */
+  function ouvrirLocalisation(f) {
+    let d;
+    const parti = f.presence === 'Parti';
+    const choix = (texte, classe, actuel, charge) => el('button', {
+      type: 'button', classe: `cfg-bouton mat-pastille ${classe}`, texte, disabled: actuel,
+      surclick: () => { d.close(); enfiler('definirSituationMateriel', { materiel: f.id, ...charge, date: aujourdhui(), idSaisie: idFiche() }); },
+    });
+    const contenu = el('div', { classe: 'mat-statut' },
+      el('p', { classe: 'mat-libelle', texte: 'Où est l\'appareil ?' }),
+      el('div', { classe: 'mat-boutons', role: 'group', 'aria-label': 'Où est l\'appareil ?' },
+        // De retour dans les locaux : il n'y a plus rien à récupérer.
+        choix('Dans les locaux', 'situation-locaux', !parti && !f.aRecuperer, { presence: 'Dans les locaux', lieu: '', ...(f.aRecuperer ? { aRecuperer: '', precision: '' } : {}) }),
+        lieux().map((l) => choix(`Parti · ${l}`, 'situation-parti', parti && f.lieu === l, { presence: 'Parti', lieu: l }))),
+      f.aRecuperer ? el('p', { classe: 'aide-question', texte: '« Dans les locaux » retire aussi « À récupérer ».' }) : null,
+      el('p', { classe: 'mat-libelle', texte: 'À récupérer ?' }),
+      el('div', { classe: 'mat-boutons', role: 'group', 'aria-label': 'À récupérer ?' },
+        choix('Rien à récupérer', 'situation-locaux', !f.aRecuperer, { aRecuperer: '', precision: '' }),
+        aRecuperer().map((v) => (v === 'Oublié dans un service'
+          // Le service est à préciser : formulaire complet, déjà positionné sur ce choix.
+          ? el('button', { type: 'button', classe: 'cfg-bouton mat-pastille situation-recup', texte: `${v}…`, surclick: () => { d.close(); ouvrirSituation({ ...f, aRecuperer: v }); } })
+          : choix(v, 'situation-recup', f.aRecuperer === v, { aRecuperer: v, precision: '' })))),
+      el('p', {}, el('button', { type: 'button', classe: 'lien', texte: 'Prêt et autres détails', surclick: () => { d.close(); ouvrirSituation(f); } })));
+    d = fenetre(`Localisation · ${nomAppareil(f)}`, contenu);
   }
 
   /** Présence dans les locaux, prêt à un tiers, matériel à récupérer (tout agent connecté). */

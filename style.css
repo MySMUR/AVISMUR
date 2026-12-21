@@ -3757,6 +3757,19 @@ body.mode-simulation .feuille { box-shadow: inset 0 0 0 3px #F0A43C; }
 .mat-pastille.situation-parti { background: #FFF1DC; color: #8A4B00; }
 .mat-pastille.situation-pret { background: #E6F0FF; color: #1D4F9F; }
 .mat-pastille.situation-recup { background: #FDE8E6; color: var(--erreur); }
+/* Liste : pastilles à droite de l'appareil (sous son nom sur téléphone) ; statut et localisation se modifient d'un appui. */
+.mat-ligne > .mat-etats { flex: 0 1 auto; padding: 0.4rem 0; }
+.mat-pastille-bouton { border: 0; font-family: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.mat-pastille-bouton::after { content: ' ▾'; }
+.mat-pastille-bouton:hover, .mat-pastille-bouton:focus-visible { box-shadow: 0 0 0 2px currentColor; }
+.mat-statut .cfg-bouton:disabled { opacity: 0.45; cursor: default; }
+.mat-statut .mat-boutons + .aide-question { margin-top: 0.4rem; }
+@media (pointer: coarse) { .mat-pastille-bouton { min-height: 2.2rem; padding: 0.3rem 0.75rem; } }
+@media (max-width: 560px) {
+  .mat-ligne { grid-template-rows: auto 1fr; }
+  .mat-ligne > .mat-etats { grid-column: 2; grid-row: 2; padding: 0 0 0.6rem; }
+  .mat-ligne > .mat-actions { grid-row: 1 / span 2; }
+}
 .mat-statut-ligne { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
 .mat-statut-ligne input[type="text"] { flex: 1; min-width: 0; }
 
