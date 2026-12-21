@@ -75,6 +75,7 @@ Tous les écrans d'administration suivent les mêmes règles (classes CSS commun
 
 - **En-tête** : titre, puis les actions principales alignées à droite (« + Nouveau », actualiser…).
 - **Recherche toujours visible**, filtres secondaires repliés derrière un bouton « Filtres (n) » qui indique le nombre de filtres actifs (Suivi du matériel, Base des articles).
+- **Pastilles modifiables** (liste du suivi du matériel) : un appui sur le statut (droit MATERIEL) ou sur la localisation ouvre les choix, un second appui enregistre, même hors ligne. « Dans les locaux » retire aussi « À récupérer ».
 - **Une ligne par élément**, détail déplié au toucher (véhicules et questions de la Configuration, sous-inventaires, fiches).
 - **Actions sensibles à part** : suppression, réinitialisation, déconnexion… dans une zone séparée ou repliée (« Autres actions », « Avancé »).
 - **Onglets** quand un écran a plusieurs parties : Gestion des inventaires (Contenu, Réglages, Étiquette, Exemplaires), Configuration (Véhicules, Par véhicule, Check-lists).
