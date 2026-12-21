@@ -805,15 +805,24 @@ const Materiel = (() => {
     // L'appui repart d'un filtre vide : la liste montre exactement les appareils comptés.
     // Compteur à zéro : masqué, sauf s'il filtre la liste (il faut pouvoir le désactiver).
     const places = PLACES.filter(([cle]) => parPlace[cle] || filtre.place === cle);
-    const localisation = !places.length ? null : el('div', { classe: 'mat-compteurs mat-places', role: 'group', 'aria-label': 'Où est le matériel' },
+    // Deux groupes de formes différentes : la localisation en bandeau d'un seul tenant, l'état en cases séparées.
+    const groupeCompteurs = (titre, dessin, contenu) => {
+      const idTitre = nouvelId();
+      const image = el('span', { classe: 'mat-groupe-icone', 'aria-hidden': 'true' });
+      image.innerHTML = dessin;
+      contenu.setAttribute('role', 'group');
+      contenu.setAttribute('aria-labelledby', idTitre);
+      return el('div', { classe: 'mat-groupe-compteurs' }, el('p', { classe: 'mat-groupe-libelle', id: idTitre }, image, titre), contenu);
+    };
+    const localisation = !places.length ? null : groupeCompteurs('Localisation', ICONES.lieu, el('div', { classe: 'mat-compteurs mat-places' },
       places.map(([cle, libelle]) => compteurBouton(parPlace[cle] || 0, libelle, `place-${cle}`,
-        () => { filtre = { ...FILTRE_VIDE, place: filtre.place === cle ? '' : cle }; rendre(); }, filtre.place === cle)));
+        () => { filtre = { ...FILTRE_VIDE, place: filtre.place === cle ? '' : cle }; rendre(); }, filtre.place === cle))));
 
-    const compteurs = el('div', { classe: 'mat-compteurs' },
+    const compteurs = groupeCompteurs('État et maintenance', ICONES.acquitter, el('div', { classe: 'mat-compteurs' },
       compteurBouton(actives.length, 'appareils en service', 'total', () => { filtre = { ...FILTRE_VIDE }; rendre(); }, !filtre.alerte && !filtre.type && !filtre.texte && !filtre.place),
       !nbRetard && filtre.alerte !== 'retard' ? null : compteurBouton(nbRetard, 'maintenances dépassées', 'retard', bascule('alerte', 'retard'), filtre.alerte === 'retard'),
       !nbBientot && filtre.alerte !== 'bientot' ? null : compteurBouton(nbBientot, `maintenances sous ${ALERTE_JOURS} j`, 'bientot', bascule('alerte', 'bientot'), filtre.alerte === 'bientot'),
-      !nbPanne && filtre.statut !== 'En panne' ? null : compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne'));
+      !nbPanne && filtre.statut !== 'En panne' ? null : compteurBouton(nbPanne, 'en panne / maintenance', 'panne', () => { filtre = { ...filtre, statut: filtre.statut === 'En panne' ? 'actifs' : 'En panne', alerte: '' }; rendre(); }, filtre.statut === 'En panne')));
 
     const idRecherche = nouvelId();
     const recherche = el('input', {
@@ -896,6 +905,7 @@ const Materiel = (() => {
   const deplies = new Set();
   const ICONES = {
     acquitter: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/><path d="M16 19l2 2 4-4"/></svg>',
+    lieu: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
     note: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H8l-4 4z"/><path d="M12 7v4M12 13.5v.5"/></svg>',
     // Roue dentée (service technique) et flèche qui y entre : distincte de la clé « acquitter une maintenance ».
     biomed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.7 8.5L5.8 6.5L8.1 4.2L10.1 6.1L11.9 5.3L12.0 2.5L15.2 2.5L15.3 5.3L17.1 6.1L19.1 4.2L21.4 6.5L19.5 8.5L20.3 10.3L23.1 10.4L23.1 13.6L20.3 13.7L19.5 15.5L21.4 17.5L19.1 19.8L17.1 17.9L15.3 18.7L15.2 21.5L12.0 21.5L11.9 18.7L10.1 17.9L8.1 19.8L5.8 17.5L7.7 15.5"/><path d="M1.5 12h13M11.2 8.7l3.3 3.3-3.3 3.3"/></svg>',
