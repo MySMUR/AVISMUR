@@ -519,6 +519,7 @@ async function envoyerFileAttente(silencieux = false) {
       marquerReseau(true);
       if (rep.reconnecter) { reconnecter = true; break; } // session expirée : les entrées restent, envoyées après reconnexion
       if (rep.ok) {
+        if (suivante.action === 'envoyerFicheRegulation') Regulation.surConfirmee(suivante, rep);
         Departs.surEnvoye(suivante); // avant de quitter la file : le dossier ne disparaît pas le temps de relire le mur
         fileAttente.ecrire(fileAttente.lire().filter((e) => e.id !== suivante.id));
         if (suivante.depart) infosEnvoyees = true;
