@@ -18,7 +18,7 @@
  * un rappel programmé l'est le jour de son début, vers 7 h. L'agent active les notifications
  * une fois par appareil (bouton en haut du mur) ; l'appareil se réabonne seul à chaque ouverture.
  *
- * Rappels des commandes (pharmacie, magasin) : cartes hebdomadaires en tête de l'accueil, « Fait » ou « Complète » / « Incomplète » (RappelsCommandes.gs).
+ * Rappels des commandes (pharmacie, magasin) : cartes hebdomadaires en tête de l'accueil, « Fait » ou « Complète » / « Incomplète » / « Non reçue » (RappelsCommandes.gs).
  *
  * Départs et retours (appareil au biomédical, véhicule au garage, departs.js) : l'information porte les boutons d'étape du
  * dossier, ne peut pas être clôturée avant le retour, et se clôt toute seule ensuite. Ses commentaires restent visibles dans
@@ -461,7 +461,7 @@ const Infos = (() => {
 
   // ---------- Rappels des commandes (pharmacie, magasin) ----------
   // Rappels hebdomadaires : scanner la commande (IADE, « Fait ») et réceptionner la commande (tout le monde, « Complète » /
-  // « Incomplète » + texte). Collectifs : le premier qui répond clôt le rappel pour tous. La liste des rappels, leurs jours
+  // « Incomplète » + texte / « Non reçue »). Collectifs : le premier qui répond clôt le rappel pour tous. La liste des rappels, leurs jours
   // et leurs destinataires viennent du serveur (RappelsCommandes.gs), avec le mur ; copie ci-dessous pour une première
   // ouverture hors ligne. Réponses envoyées par la file d'attente (action « repondreRappelCommande »).
   const COMMANDES_DEFAUT = {
@@ -533,20 +533,21 @@ const Infos = (() => {
     rendre();
   }
 
-  const LIBELLES_COMMANDE = { fait: 'Fait', fluides: 'Commande envoyée', complete: 'Commande complète', incomplete: 'Commande incomplète' };
+  const LIBELLES_COMMANDE = { fait: 'Fait', fluides: 'Commande envoyée', complete: 'Commande complète', incomplete: 'Commande incomplète', 'non-recue': 'Commande non reçue' };
+  const SIGNES_COMMANDE = { incomplete: '⚠ ', 'non-recue': '✗ ' }; // les autres réponses : ✓
 
   function carteCommande(echeance) {
     const { def, rep } = echeance;
     const cle = `${def.id}|${echeance.jour}`;
     const enCorrection = correctionsCommandes.has(cle);
     const traite = Boolean(rep) && !enCorrection;
-    const classe = ['mur-rappel', 'mur-commande', echeance.retard ? 'en-retard' : '', traite ? 'traite' : '', traite && rep.reponse === 'incomplete' ? 'incomplete' : ''].filter(Boolean).join(' ');
+    const classe = ['mur-rappel', 'mur-commande', echeance.retard ? 'en-retard' : '', traite ? 'traite' : '', traite && SIGNES_COMMANDE[rep.reponse] ? rep.reponse : ''].filter(Boolean).join(' ');
     const echeanceTexte = echeance.retard ? `En retard : prévu ${dateCourte(echeance.jour)}` : 'À faire aujourd\'hui';
 
     if (traite) {
       return el('div', { classe, 'data-commande': cle },
         el('p', { classe: 'mur-rappel-titre' }, el('strong', { texte: def.titre })),
-        el('p', { classe: 'mur-commande-resultat', texte: `${rep.reponse === 'incomplete' ? '⚠ ' : '✓ '}${LIBELLES_COMMANDE[rep.reponse] || 'Fait'}` }),
+        el('p', { classe: 'mur-commande-resultat', texte: `${SIGNES_COMMANDE[rep.reponse] || '✓ '}${LIBELLES_COMMANDE[rep.reponse] || 'Fait'}` }),
         rep.commentaire ? el('p', { classe: 'mur-commande-manque', texte: rep.commentaire }) : null,
         el('p', { classe: 'mur-rappel-echeance', texte: [rep.par ? `par ${rep.par}` : '', rep.le ? relatif(rep.le) : '', rep.enAttente ? 'en attente d\'envoi' : ''].filter(Boolean).join(' · ') }),
         def.type === 'fluides' ? null : el('button', { type: 'button', classe: 'info-bouton', texte: 'Corriger', surclick: () => { correctionsCommandes.add(cle); rendre(); } }));
@@ -571,14 +572,15 @@ const Infos = (() => {
           el('button', { type: 'button', classe: 'info-bouton', texte: 'Retour', surclick: () => { brouillonsCommandes.delete(cle); rendre(); } })),
       ];
     } else {
-      actions = [el('div', { classe: 'mur-commande-boutons' },
+      actions = [el('div', { classe: 'mur-commande-boutons mur-commande-reception' },
         el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', texte: 'Complète', surclick: () => repondreCommande(echeance, 'complete') }),
         el('button', { type: 'button', classe: 'info-bouton', texte: 'Incomplète', surclick: () => {
           brouillonsCommandes.set(cle, { incomplete: true, texte: '' });
           rendre();
           const champ = zone.querySelector(`[data-commande="${CSS.escape(cle)}"] textarea`);
           if (champ) champ.focus();
-        } }))];
+        } }),
+        el('button', { type: 'button', classe: 'info-bouton mur-commande-non-recue', texte: 'Non reçue', surclick: () => repondreCommande(echeance, 'non-recue') }))];
     }
     if (enCorrection) {
       actions.push(el('button', { type: 'button', classe: 'lien', texte: 'Annuler la correction', surclick: () => { correctionsCommandes.delete(cle); brouillonsCommandes.delete(cle); rendre(); } }));
