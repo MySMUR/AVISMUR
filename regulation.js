@@ -17,11 +17,22 @@ const Regulation = (() => {
   let saisie = null; // { vehicules: {id: {disponible, position, commentaire}}, bips: {id: {nom, horaires}} }
   let erreur = '';
   let exigee = false; // ouverte à la place de la check-list, pas encore faite
+  /** Fiche du jour envoyée : confirmé par le serveur, jamais supposé. */
   const faite = () => lireStockage(CLE_FAITE) === aujourdhui();
+  const jourDe = (date) => new Date(date).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  /** Fiche remplie aujourd'hui sur cet appareil, pas encore confirmée par le serveur (file d'attente). */
+  const ficheEnAttente = () => App.fileAttente().filter((e) => e.action === 'envoyerFicheRegulation' && jourDe(e.date) === aujourdhui()).pop();
+  /** Motif du dernier refus du serveur pour la fiche en attente (gardé même si l'appli est fermée). */
+  const refusEnAttente = () => {
+    const fiche = ficheEnAttente();
+    const refus = lireStockage(CLE_REFUS);
+    return fiche && refus && refus.id === fiche.id ? refus.motif : '';
+  };
   let message = { texte: '', classe: '' };
   let envoiSuivi = false; // une fiche de cette session attend (ou vient de partir) : on suit son sort pour le message
   const CLE = 'avismur_fiche_regulation';
-  const CLE_FAITE = 'avismur_fiche_regulation_faite'; // jour (jj/mm/aaaa) de la dernière fiche envoyée ou mise en file
+  const CLE_FAITE = 'avismur_fiche_regulation_faite'; // jour (jj/mm/aaaa) de la dernière fiche dont l'envoi est confirmé par le serveur
+  const CLE_REFUS = 'avismur_fiche_regulation_refus'; // { id, motif } : fiche en attente refusée par le serveur
   const CLE_BROUILLON = 'avismur_fiche_regulation_brouillon';
 
   function el(balise, attributs = {}, ...enfants) {
@@ -101,6 +112,12 @@ const Regulation = (() => {
   }
   const garderBrouillon = () => ecrireStockage(CLE_BROUILLON, { jour: aujourdhui(), saisie });
 
+  /** Le serveur fait foi : fiche du jour envoyée (de n'importe quel appareil) ou non. */
+  function noterDernierEnvoi(rep) {
+    if (rep.dernierEnvoi && rep.dernierEnvoi.date === aujourdhui()) ecrireStockage(CLE_FAITE, aujourdhui());
+    else localStorage.removeItem(CLE_FAITE);
+  }
+
   async function charger() {
     erreur = '';
     try {
@@ -112,7 +129,7 @@ const Regulation = (() => {
       // L'armement des véhicules se conserve d'un jour à l'autre sur le serveur : l'appareil s'y aligne
       // (un changement pas encore envoyé reste tel quel, voir Desarmement.majServeur).
       if (typeof Desarmement !== 'undefined') Desarmement.majServeur(rep.armement, rep.desarmements);
-      if (rep.dernierEnvoi && rep.dernierEnvoi.date === aujourdhui()) ecrireStockage(CLE_FAITE, aujourdhui());
+      noterDernierEnvoi(rep);
       // Sans brouillon du jour, on repart toujours de la fiche fraîchement lue (commentaires compris) :
       // la copie gardée sur l'appareil peut dater d'avant le dernier envoi.
       const brouillon = lireStockage(CLE_BROUILLON);
@@ -385,7 +402,6 @@ const Regulation = (() => {
     const bips = donnees.bips.map((b) => ({ id: b.id, affectation: b.affectation, ...saisie.bips[b.id], modifie: !!(saisie.touches || {})[`b:${b.id}`] })); // modifie : le serveur ne remplace un nom du jour que si l'agent l'a changé
     const ok = App.mettreEnFile({ action: 'envoyerFicheRegulation', donnees: { vehicules, bips } });
     if (!ok) return;
-    ecrireStockage(CLE_FAITE, aujourdhui());
     // Armement connu tout de suite de l'appareil (inventaires IADE), même hors ligne.
     const arm = lireStockage('avismur_armement') || {};
     vehicules.forEach((v) => { if (v.armement) arm[v.id] = v.armement; });
@@ -401,8 +417,8 @@ const Regulation = (() => {
     // L'envoi est asynchrone : tant que le serveur n'a pas répondu, on ne dit pas « envoyée » (voir surFile).
     envoiSuivi = !Simulation.actif();
     message = {
-      texte: Simulation.actif() ? 'Simulation : fiche « envoyée » sans rien transmettre à la régulation.' : navigator.onLine ? 'Fiche enregistrée sur l\'appareil. Envoi à la régulation en cours…' : 'Hors ligne : la fiche est gardée sur l\'appareil et partira au retour du réseau.',
-      classe: 'succes',
+      texte: Simulation.actif() ? 'Simulation : fiche « envoyée » sans rien transmettre à la régulation.' : navigator.onLine ? 'Fiche enregistrée sur l\'appareil. Envoi à la régulation en cours…' : 'Hors ligne : la fiche est gardée sur l\'appareil et partira au retour du réseau, appli ouverte.',
+      classe: '',
     };
     rendre();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -413,21 +429,24 @@ const Regulation = (() => {
     zone.innerHTML = '';
     zone.append(el('h1', { texte: 'Fiche régulation' }),
       el('p', { classe: 'consigne', texte: `État du parc et personnels présents sur 24 h — ${aujourdhui()}` }));
-    if (exigee && !faite()) zone.append(el('p', { classe: 'message erreur', role: 'status', texte: 'La fiche régulation du jour n\'a pas encore été envoyée : remplissez-la et envoyez-la, la check-list des véhicules vient ensuite.' }));
+    const enAttente = Boolean(ficheEnAttente());
+    if (exigee && !faite() && !enAttente) zone.append(el('p', { classe: 'message erreur', role: 'status', texte: 'La fiche régulation du jour n\'a pas encore été envoyée : remplissez-la et envoyez-la, la check-list des véhicules vient ensuite.' }));
     if (Simulation.actif()) zone.append(el('p', { classe: 'message', role: 'note', texte: 'Mode simulation : rien n\'est réellement envoyé à la régulation. Vous pouvez remplir et « envoyer » la fiche librement, elle sera effacée en quittant la simulation.' }));
-    if (faite() && App.ouvrirVue) zone.append(el('button', { type: 'button', classe: 'cfg-bouton reg-suite', texte: 'Fiche du jour envoyée : passer à la check-list', surclick: () => App.ouvrirVue('checklist-ambulancier') }));
+    // Fiche en attente (hors ligne…) : la check-list reste accessible, mais on ne dit pas « envoyée ».
+    if ((faite() || enAttente) && App.ouvrirVue) zone.append(el('button', { type: 'button', classe: 'cfg-bouton reg-suite', texte: enAttente ? 'Fiche en attente d\'envoi : passer à la check-list' : 'Fiche du jour envoyée : passer à la check-list', surclick: () => App.ouvrirVue('checklist-ambulancier') }));
     if (message.texte) zone.append(el('p', { classe: `message ${message.classe}`, role: 'status', texte: message.texte }));
     if (erreur) zone.append(el('p', { classe: `message ${donnees ? 'info' : 'erreur'}`, role: 'status', texte: erreur }));
     if (!donnees) {
       if (!erreur) zone.append(el('p', { classe: 'message', texte: 'Chargement…' }));
       return;
     }
-    const enAttente = App.fileAttente().some((e) => e.action === 'envoyerFicheRegulation');
-    if (copieAncienne() && !faite()) zone.append(el('p', { classe: 'message', role: 'status', texte: `Fiche du ${donnees.copieDu} reçue : elle date d'un jour précédent, le personnel est remis à zéro, vérifiez les véhicules avant d'envoyer.` }));
+    const refus = refusEnAttente();
+    if (copieAncienne() && !faite() && !enAttente) zone.append(el('p', { classe: 'message', role: 'status', texte: `Fiche du ${donnees.copieDu} reçue : elle date d'un jour précédent, le personnel est remis à zéro, vérifiez les véhicules avant d'envoyer.` }));
     const dernier = donnees.dernierEnvoi;
     zone.append(el('p', {
-      classe: 'reg-dernier',
-      texte: enAttente ? 'Une fiche attend le réseau pour partir.'
+      classe: refus ? 'message erreur' : 'reg-dernier',
+      texte: refus ? `Fiche pas encore envoyée à la régulation, refusée par le serveur : ${refus}`
+        : enAttente ? 'Fiche en attente d\'envoi : la régulation ne l\'a pas encore reçue.'
         : dernier ? `Dernier envoi : ${dernier.date} à ${dernier.heure}${dernier.agent ? ` (${dernier.agent.replace(/^MySMUR : /, '')})` : ''}` : '',
     }));
 
@@ -489,8 +508,8 @@ const Regulation = (() => {
       appliquerDisponibilite(v, s, disponible ? 'OUI' : 'NON', sansQuestion);
       return true;
     },
-    /** La fiche du jour est-elle envoyée (ou partie dans la file d'attente) ? */
-    faiteAujourdhui: () => faite(),
+    /** La fiche du jour est-elle remplie : envoyée, ou en attente d'envoi (hors ligne) ? Ouvre l'accès à la check-list. */
+    faiteAujourdhui: () => faite() || Boolean(ficheEnAttente()),
     ouvrir(obligatoire) {
       exigee = !!obligatoire;
       zone.hidden = false;
@@ -522,22 +541,35 @@ const Regulation = (() => {
     surEnvoi() {
       if (zone && !zone.hidden) charger();
     },
+    /** Réponse favorable du serveur à une fiche de la file (`element`) : elle seule permet de dire « envoyée ». */
+    surConfirmee(element, rep) {
+      // Fiche d'un jour précédent arrivée trop tard : acceptée par le serveur, mais pas envoyée à la régulation.
+      if (jourDe(element.date) === aujourdhui() && !/non envoyée\.$/.test(rep.avertissement || '')) ecrireStockage(CLE_FAITE, aujourdhui());
+      localStorage.removeItem(CLE_REFUS);
+    },
     /**
      * Fin de chaque passage de la file d'attente : dit la vérité sur la fiche du jour (partie, en attente du réseau,
      * ou refusée par le serveur). `bilan` : { refusees: Map(id → motif), horsLigne }.
      */
     surFile(bilan = {}) {
-      if (!envoiSuivi) return;
-      const attente = App.fileAttente().filter((e) => e.action === 'envoyerFicheRegulation');
-      if (!attente.length) {
+      const fiche = ficheEnAttente();
+      const motif = fiche && bilan.refusees ? bilan.refusees.get(fiche.id) : '';
+      if (motif) ecrireStockage(CLE_REFUS, { id: fiche.id, motif });
+      if (!envoiSuivi) {
+        if (motif && zone && !zone.hidden) rendre();
+        return;
+      }
+      if (!fiche) {
         envoiSuivi = false;
-        message = { texte: 'Fiche envoyée à la régulation (PDF par mail).', classe: 'succes' };
-      } else if (bilan.refusees && attente.some((e) => bilan.refusees.has(e.id))) {
-        const motif = bilan.refusees.get(attente.find((e) => bilan.refusees.has(e.id)).id);
-        message = { texte: `Fiche refusée par le serveur : ${motif}. Elle reste sur l'appareil.`, classe: 'erreur' };
+        message = faite() ? { texte: 'Fiche envoyée à la régulation (PDF par mail).', classe: 'succes' }
+          : { texte: 'La fiche n\'a pas été envoyée à la régulation : remplissez-la de nouveau.', classe: 'erreur' };
+      } else if (motif) {
+        message = { texte: 'La fiche n\'est pas partie : elle reste sur l\'appareil.', classe: 'erreur' }; // motif : affiché avec l'état de la fiche
       } else if (bilan.horsLigne || !navigator.onLine) {
-        message = { texte: 'Hors ligne : la fiche est gardée sur l\'appareil et partira au retour du réseau.', classe: 'succes' };
-      } else return;
+        message = { texte: 'Pas de réponse du serveur : la fiche est gardée sur l\'appareil et partira au retour du réseau, appli ouverte.', classe: '' };
+      } else {
+        message = { texte: 'Fiche gardée sur l\'appareil, en attente d\'envoi.', classe: '' };
+      }
       if (zone && !zone.hidden) rendre();
     },
     /**
@@ -551,6 +583,7 @@ const Regulation = (() => {
         const rep = await App.appeler('lireFicheRegulation');
         if (!rep || !rep.ok) return;
         ecrireStockage(CLE, rep);
+        noterDernierEnvoi(rep);
         if (!donnees || !(zone && !zone.hidden)) donnees = null; // relue à l'ouverture, depuis la copie fraîche
       } catch (e) { /* hors ligne : on essaiera au prochain retour du réseau */ }
     },
