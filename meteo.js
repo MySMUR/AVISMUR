@@ -23,6 +23,8 @@
   function afficher(d, perimee) {
     const el = document.getElementById('meteo');
     if (!el || !d) return;
+    // Relevé de plus de 3 h : il ne dit plus rien du temps qu'il fait.
+    if (perimee && !(Date.now() - new Date(d.time).getTime() < 3 * 3600 * 1000)) { el.hidden = true; return; }
     const [picto, libelle] = decrire(d.weather_code, d.is_day);
     const vent = Math.round(d.wind_speed_10m);
     const rafales = Math.round(d.wind_gusts_10m);
@@ -55,7 +57,7 @@
     }
   }
 
-  afficher(lireCache(), true);
+  if (!navigator.onLine) afficher(lireCache(), true);
   actualiser();
   setInterval(actualiser, PERIODE);
   window.addEventListener('online', actualiser);

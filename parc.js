@@ -87,7 +87,10 @@ const Parc = (() => {
     jetonHisto += 1;
     const jeton = jetonHisto;
     const enMemoire = lireHistoriques()[id];
-    histo = { id, entrees: enMemoire ? enMemoire.entrees : null, date: enMemoire ? enMemoire.date : null, etat: 'chargement' };
+    // Copie de l'appareil : seulement si le serveur ne répond pas (avec sa date, avisHistorique).
+    const reprendreCopie = (etat) => { histo = { id, entrees: enMemoire ? enMemoire.entrees : null, date: enMemoire ? enMemoire.date : null, etat }; };
+    if (navigator.onLine) histo = { id, entrees: null, date: null, etat: 'chargement' };
+    else reprendreCopie('hors-ligne');
     if (!panneau) rendreCentre();
     try {
       const rep = await appeler('historiqueVehicule', { vehicule: id });
@@ -95,10 +98,10 @@ const Parc = (() => {
       if (rep.ok && Array.isArray(rep.historique)) {
         histo = { id, entrees: rep.historique, date: new Date().toISOString(), etat: 'ok' };
         memoriserHistorique(id, rep.historique);
-      } else histo.etat = 'erreur';
+      } else reprendreCopie('erreur');
     } catch (e) {
       if (jeton !== jetonHisto) return;
-      histo.etat = 'hors-ligne';
+      reprendreCopie('hors-ligne');
     }
     if (!panneau) rendreCentre();
   }

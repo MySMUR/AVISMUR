@@ -113,7 +113,7 @@ const Stupefiants = (() => {
       rendreHistorique(); // la saisie en cours n'est jamais touchée par une synchronisation
       return;
     } catch (e) {
-      erreur = donnees ? 'Hors ligne : dernières vérifications connues.' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
+      erreur = donnees ? '' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
     }
     rendre();
   }
@@ -596,14 +596,14 @@ const Stupefiants = (() => {
     conteneurSemaine = el('div', { classe: 'stup-sem' });
     zone.append(conteneurSemaine);
     const gardee = lire(CLE_SEMAINE);
-    if (!donneesSemaine && gardee && gardee.semaine && gardee.semaine.lundi === lundi) donneesSemaine = gardee;
+    if (!donneesSemaine && !navigator.onLine && gardee && gardee.semaine && gardee.semaine.lundi === lundi) donneesSemaine = gardee;
     remplirSemaine();
     chargerSemaine();
   }
 
   function barreOnglets() {
     const bouton = (id, texte) => el('button', { type: 'button', classe: 'cfg-bouton stup-onglet', 'aria-pressed': String(onglet === id), texte,
-      surclick: () => { if (onglet !== id) { onglet = id; rendre(); } } });
+      surclick: () => { if (onglet !== id) { onglet = id; rendre(); if (id === 'verif') charger(); } } });
     return el('div', { classe: 'stup-onglets', role: 'group', 'aria-label': 'Affichage' }, bouton('verif', 'Vérification'), bouton('semaine', 'Fiche de la semaine'));
   }
 

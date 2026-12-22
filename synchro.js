@@ -91,9 +91,10 @@ const Synchro = (() => {
       if (rep && rep.ok && rep.versions) {
         const cle = options.simulation() ? 'sim' : 'reel';
         if (connues && connues.cle === cle) {
-          Object.keys(rep.versions).forEach((nom) => {
-            if (rep.versions[nom] !== connues.versions[nom]) enAttente.add(nom);
-          });
+          const noms = Object.keys(rep.versions);
+          const modifies = noms.filter((nom) => rep.versions[nom] !== connues.versions[nom]);
+          modifies.forEach((nom) => enAttente.add(nom));
+          Fraicheur.versions(noms.filter((nom) => !modifies.includes(nom)), modifies);
         }
         connues = { cle, versions: rep.versions };
       }
@@ -167,6 +168,7 @@ const Synchro = (() => {
   return {
     demarrer,
     verifier,
+    occupe,
     reprise,
     /** Icône pendant un autre échange avec le serveur (envoi de la file d'attente) : renvoie la fonction de fin. */
     debut,

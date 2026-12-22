@@ -40,8 +40,8 @@ const Personnel = (() => {
     const liste = (rep && rep.personnel) || [];
     if (horsLigne) {
       corps.append(el('p', { classe: 'message', role: 'status', texte: rep
-        ? `Hors ligne : liste reçue à ${new Date(rep.recuA).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`
-        : 'Hors ligne : aucune liste reçue aujourd\'hui sur cet appareil.' }));
+        ? `${navigator.onLine ? 'Le serveur ne répond pas' : 'Hors ligne'} : liste reçue à ${new Date(rep.recuA).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`
+        : 'Pas de réponse du serveur : aucune liste reçue aujourd\'hui sur cet appareil.' }));
     }
     if (rep && !liste.length) {
       const envoyee = rep.dernierEnvoi && rep.dernierEnvoi.date === aujourdhui();
@@ -81,14 +81,14 @@ const Personnel = (() => {
     document.body.append(d);
     d.showModal();
     const cache = lireCache();
-    if (cache) contenu(corps, cache, false);
-    else corps.append(el('p', { classe: 'consigne', texte: 'Chargement…' }));
     if (!navigator.onLine) { contenu(corps, cache, true); return; }
+    corps.append(el('p', { classe: 'consigne', texte: 'Chargement…' })); // la liste gardée n'est montrée que sans réseau
     try {
-      const rep = await App.appeler('personnelDuJour');
+      const rep = await App.appeler('personnelDuJour', {}, 20000);
       if (!d.isConnected) return;
       if (rep && rep.ok) { ecrireCache(rep); contenu(corps, { ...rep, recuA: new Date().toISOString() }, false); }
-      else if (!cache) corps.replaceChildren(el('p', { classe: 'message erreur', texte: (rep && rep.erreur) || 'Liste indisponible.' }));
+      else if (cache) contenu(corps, cache, true);
+      else corps.replaceChildren(el('p', { classe: 'message erreur', texte: (rep && rep.erreur) || 'Liste indisponible.' }));
     } catch (e) {
       if (d.isConnected) contenu(corps, cache, true);
     }

@@ -138,7 +138,7 @@ const Regulation = (() => {
       // Fiche du jour déjà envoyée (par un collègue, depuis un autre appareil) : on passe directement à la check-list.
       if (exigee && faite() && zone && !zone.hidden && App.ouvrirVue) { exigee = false; App.ouvrirVue('checklist-ambulancier'); return; }
     } catch (e) {
-      erreur = donnees ? 'Hors ligne : dernière fiche connue.' : 'Hors ligne et aucune fiche gardée sur cet appareil : ouvrez l\'appli une fois avec du réseau (Wi-Fi ou 4G) pour la télécharger.';
+      erreur = donnees ? '' : 'Hors ligne et aucune fiche gardée sur cet appareil : ouvrez l\'appli une fois avec du réseau (Wi-Fi ou 4G) pour la télécharger.';
     }
     rendre();
   }
@@ -524,6 +524,8 @@ const Regulation = (() => {
     masquer() {
       if (zone) zone.hidden = true;
     },
+    /** Fiche du jour en cours de remplissage sur cet appareil : elle n'est ni relue, ni masquée (fraicheur.js). */
+    brouillonEnCours() { const b = lireStockage(CLE_BROUILLON); return Boolean(b && b.jour === aujourdhui()); },
     /**
      * Synchronisation entre appareils (synchro.js) : fiche modifiée sur un autre appareil. Affichée : relue
      * (le brouillon du jour est gardé) ; sinon la copie de l'appareil est remise à jour pour le hors ligne.

@@ -8,6 +8,7 @@ Application du SMUR d'Avignon, servies par GitHub Pages. Fonctionne hors ligne :
 - `inventaires.js` : inventaires emboîtés des IADE (voir plus bas). `lib/qrcode.js` : génération des QR codes (bibliothèque « qrcode-generator », licence MIT), utilisable hors ligne.
 - `infos.js` : page d'accueil, mur d'informations et rappels, notifications push (voir plus bas).
 - `app.js` : connexion, file d'attente hors ligne, envoi. Tant qu'il reste des enregistrements, l'envoi est réessayé tout seul (10 s, puis de plus en plus espacé jusqu'à 2 min) et au retour sur l'appli ; une requête sans réponse est abandonnée après 90 s pour ne pas bloquer les suivantes.
+- `fraicheur.js` : une ancienne copie ne passe jamais pour à jour. Avec du réseau, l'écran attend la réponse du serveur (« Mise à jour des données… » ; après 10 s, un bouton affiche la copie datée) ; sans réseau, la copie s'affiche avec sa date. Aussi au réveil d'un appareil resté sur la page. Tout nouvel écran qui garde une copie sur l'appareil doit être ajouté à `sources` et `zones` (`Fraicheur.demarrer`, `app.js`).
 - `simulation.js` : mode simulation (voir plus bas). Chargé juste après `config.js`.
 - `sw.js` : service worker (hors ligne, réception et clic des notifications push).
 - `config.js` : URL de l'Apps Script (dépôt `AVISMUR-backend`).
