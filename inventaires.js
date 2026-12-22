@@ -3043,6 +3043,9 @@ const Inventaires = (() => {
     }
     return webglOk;
   }
+  // Zoom à l'ouverture (angle horizontal visible, en degrés), si l'angle de départ n'en précise pas d'autre.
+  const HFOV_DEPART = 75;
+  const HFOV_ANCIEN = 45; // zoom d'ouverture jusqu'à la v531 : enregistré tel quel, il n'avait pas été choisi
   let visionneuse = null; // { viewer, cle } : afficheur affiché (un seul à la fois)
   const orientations = new Map(); // « contenant#vue » → orientation gardée d'un affichage à l'autre
   /**
@@ -3207,11 +3210,11 @@ const Inventaires = (() => {
         if (fl) hotSpots.push({ ...versAngles(f, g), cssClass: 'inv-hs', createTooltipFunc: (div) => div.append(fl) });
       });
       // Orientation en cours (page redessinée, retour d'un sous-inventaire) ; sinon l'angle de départ choisi en gestion.
-      const o = orientations.get(cle) || (vc.departVue ? { ...versAngles(vc.departVue, g), hfov: vc.departVue.hfov } : {});
+      const o = orientations.get(cle) || (vc.departVue ? { ...versAngles(vc.departVue, g), hfov: vc.departVue.hfov === HFOV_ANCIEN ? undefined : vc.departVue.hfov } : {});
       const viewer = window.pannellum.viewer(cadre, {
         type: 'equirectangular', panorama: plus ? plus.donnees : donnees, autoLoad: true,
         haov: g.haov, vaov: vaovAffiche, vOffset: 0,
-        yaw: o.yaw ?? 0, pitch: o.pitch ?? 0, hfov: Math.min(o.hfov ?? 45, hfovMax),
+        yaw: o.yaw ?? 0, pitch: o.pitch ?? 0, hfov: Math.min(o.hfov ?? HFOV_DEPART, hfovMax),
         minHfov: 20, maxHfov: hfovMax,
         showZoomCtrl: false, showFullscreenCtrl: true, compass: false, keyboardZoom: true, mouseZoom: true,
         hotSpots,
