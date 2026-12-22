@@ -117,9 +117,9 @@ const Traceurs = (() => {
     }
 
     actualiser.addEventListener('click', () => remplir(true));
-    // Affichage immédiat de la dernière liste connue, puis mise à jour.
-    const ancien = lireCache();
-    if (ancien && ancien.traceurs && ancien.traceurs.length) liste(ancien);
+    // Sans réseau : dernière liste connue, datée ; avec du réseau, on attend la liste à jour.
+    const ancien = navigator.onLine ? null : lireCache();
+    if (ancien && ancien.traceurs && ancien.traceurs.length) liste({ ...ancien, horsLigne: true });
     else boite.replaceChildren(creer('small', { classe: 'traceur-note', texte: 'Chargement des traceurs de GeoTraceSMUR…' }));
     remplir(false);
     return boite;

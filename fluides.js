@@ -67,7 +67,7 @@ const Fluides = (() => {
       ecrire(CLE, rep);
       if (!saisie) initialiserSaisie();
     } catch (e) {
-      erreur = donnees ? 'Hors ligne : derniers inventaires connus.' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
+      erreur = donnees ? '' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
     }
     rendre();
   }

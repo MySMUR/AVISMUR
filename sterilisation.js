@@ -121,7 +121,7 @@ const Sterilisation = (() => {
       ecrire(CLE, rep);
       ecrire(CLE_OPS, opsLocales().filter((o) => !(o.sortiLe && o.sortiLe < debut)));
     } catch (e) {
-      erreur = donnees ? 'Hors ligne : derniers kits connus sur cet appareil.' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
+      erreur = donnees ? '' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
     }
     rendre();
   }

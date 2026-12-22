@@ -39,7 +39,7 @@ const Messages = (() => {
   /** Accusé (ou réponse) fait sur cet appareil, pas encore parti. */
   const enFile = (id) => App.fileAttente().some((e) => e.donnees && ((e.action === 'accuserMessage' && e.donnees.id === id) || (e.action === 'messageAgent' && e.donnees.repondreA === id)));
   const confirme = (m) => Boolean(m.recu) || enFile(m.id);
-  const nonLus = () => liste().filter((m) => !m.envoye && !confirme(m)).length;
+  const nonLus = () => (Fraicheur.attendue('messages') ? [] : liste()).filter((m) => !m.envoye && !confirme(m)).length;
   const signaler = () => document.dispatchEvent(new CustomEvent('messages-maj'));
 
   async function actualiser() {
@@ -186,7 +186,7 @@ const Messages = (() => {
 
   /** Bloc « Messages » de la clochette ; null s'il n'y en a pas. fermer : ferme la fenêtre de la clochette. */
   function bloc(fermer) {
-    const messages = liste();
+    const messages = Fraicheur.attendue('messages') ? [] : liste();
     if (!messages.length) return null;
     const aConfirmer = (m) => !m.envoye && !confirme(m);
     const tries = messages.filter(aConfirmer).concat(messages.filter((m) => !aConfirmer(m)));

@@ -62,7 +62,7 @@ const Annuaire = (() => {
       }
     } catch (err) {
       erreur = donnees
-        ? `Hors ligne : annuaire du ${new Date(donnees.le).toLocaleDateString('fr-FR')}, gardé sur cet appareil.`
+        ? ''
         : (err.serveur ? err.message : 'Pas de réseau : l\'annuaire s\'affichera une fois connecté.');
     }
     chargementEnCours = false;

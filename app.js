@@ -77,6 +77,7 @@ const appareil = {
 // Délai maximal d'une requête : sans lui, une connexion perdue en route (zone blanche, téléphone mis en veille)
 // laissait la requête sans réponse et bloquait tous les envois suivants jusqu'à la fermeture de l'appli.
 const DELAI_LECTURE_MS = 5 * 60 * 1000;
+const lecturesEnCours = new Set(); // lectures sans réponse, abandonnées au réveil de l'appareil (fraicheur.js)
 const DELAI_ENVOI_MS = 90 * 1000; // plus 1 s par 10 000 caractères envoyés (photos sur un réseau lent)
 
 async function requete(action, charge, delai = DELAI_LECTURE_MS) {
@@ -86,6 +87,8 @@ async function requete(action, charge, delai = DELAI_LECTURE_MS) {
   const corpsRequete = JSON.stringify({ action, jeton: actuelle && actuelle.jeton, ...(Simulation.actif() ? { simulation: true, simulationMode: Simulation.mode() } : {}), ...charge });
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), delai + Math.round(corpsRequete.length / 10));
+  const lecture = /^(lire|versions$|derniersReleves$)/.test(action) ? { arret, reveil: false } : null;
+  if (lecture) lecturesEnCours.add(lecture);
   try {
     return await lireReponse(await fetch(CONFIG.API_URL, {
       method: 'POST',
@@ -93,7 +96,11 @@ async function requete(action, charge, delai = DELAI_LECTURE_MS) {
       body: corpsRequete,
       signal: arret.signal,
     }));
+  } catch (err) {
+    if (!lecture || !lecture.reveil) throw err;
+    throw Object.assign(new Error('Lecture abandonnée au réveil de l\'appareil'), { reveil: true });
   } finally {
+    lecturesEnCours.delete(lecture);
     clearTimeout(minuterie);
   }
 }
@@ -152,7 +159,11 @@ function reprendreSession() {
   return repriseEnCours;
 }
 
-async function appeler(action, charge = {}, delai = undefined) {
+/** Les lectures sont suivies par fraicheur.js : il sait ainsi si l'écran affiché est à jour. */
+function appeler(action, charge = {}, delai = undefined) {
+  return Fraicheur.suivre(action, echanger(action, charge, delai));
+}
+async function echanger(action, charge, delai) {
   let rep = await requete(action, charge, delai);
   if (!rep.reconnecter) return rep;
   // Session courte expirée : on la renouvelle avec le jeton d'appareil, puis on rejoue la requête.
@@ -221,6 +232,7 @@ function afficher(idEcran, erreur = '') {
   document.body.classList.toggle('connecte', connecte);
   if (!connecte) Inventaires.masquer(); // au prochain agent connecté, les inventaires seront relus sur le serveur
   if (!connecte) Infos.masquer();
+  if (!connecte) Fraicheur.oublier();
   const zone = $(idEcran).querySelector('.erreur');
   if (zone) zone.textContent = erreur;
   const champ = $(idEcran).querySelector('input');
@@ -243,6 +255,7 @@ function afficherApplication(infos) {
     });
   }
   afficher('ecran-checklist');
+  Synchro.verifier(); // versions de référence, avant les premières lectures
   Simulation.verifierAgent(infos.identifiant); // bandeau du mode simulation ; fin si un autre agent se connecte
   roleCourant = infos.role;
   majDroits(infos.droits || (session.lire() || {}).droits || (infos.role === 'admin' ? null : []));
@@ -982,6 +995,7 @@ function ouvrirVue(demandee) {
   // Nouvelle vue : on revient en haut (pas en naviguant d'un inventaire à l'autre, géré par inventaires.js).
   if (vue !== precedente) window.scrollTo({ top: 0 });
   if (typeof majLumiere === 'function') majLumiere();
+  Fraicheur.maj(); // une ancienne copie n'est pas montrée avant la réponse du serveur
 }
 
 // Changement de taille de fenêtre (ou rotation) pendant que la check-list ambulancier est ouverte.
@@ -1382,6 +1396,39 @@ document.addEventListener('visibilitychange', () => {
   } catch (e) { /* stockage indisponible */ }
   if (v) document.getElementById('version-appli').textContent = 'Version ' + v;
 })();
+
+// ----- Données à jour ou écran en attente (fraicheur.js) -----
+// sources : lecture du serveur, module de la synchronisation et relecture ; zones : ce dont dépend chaque écran ;
+// annexes : relu avec l'écran, sans le masquer (rappels de maintenance du mur, masqués seuls).
+Fraicheur.demarrer({
+  actif: () => document.body.classList.contains('connecte') && !$('ecran-checklist').hidden,
+  occupe: (zone) => Synchro.occupe() || (zone === 'zone-regulation' && Regulation.brouillonEnCours()),
+  verifier: () => Synchro.verifier(),
+  abandonnerLectures: () => lecturesEnCours.forEach((l) => { l.reveil = true; l.arret.abort(); }),
+  sources: {
+    infos: { action: 'lireInfos', module: 'infos', rafraichir: () => Infos.actualiserCompteur() },
+    parc: { action: 'derniersReleves', module: 'parc', rafraichir: () => chargerReleves(true) },
+    config: { action: 'lireConfig', module: 'config', rafraichir: () => chargerConfig(true) },
+    materiel: { action: 'lireMateriel', module: 'materiel', rafraichir: () => Materiel.actualiser() },
+    inventaires: { action: 'lireInventaires', module: 'inventaires', rafraichir: () => Inventaires.synchroniser() },
+    regulation: { action: 'lireFicheRegulation', module: 'regulation', rafraichir: () => Regulation.actualiser() },
+    fluides: { action: 'lireFluides', module: 'fluides', rafraichir: () => Fluides.actualiser() },
+    sterilisation: { action: 'lireSterilisation', module: 'sterilisation', rafraichir: () => Sterilisation.actualiser() },
+    stupefiants: { action: 'lireStupefiants', module: 'stupefiants', rafraichir: () => Stupefiants.actualiser() },
+    annuaire: { action: 'lireAnnuaire', module: 'annuaire', rafraichir: () => Annuaire.actualiser() },
+    messages: { action: 'lireMessages', module: 'messages', rafraichir: () => Messages.actualiser() },
+  },
+  zones: {
+    'zone-infos': ['infos'], 'vue-parc': ['parc', 'config'], 'zone-ambulancier': ['parc', 'config'], 'zone-materiel': ['materiel'],
+    'zone-inventaires': ['inventaires'], 'zone-regulation': ['regulation'], 'zone-fluides': ['fluides'],
+    'zone-sterilisation': ['sterilisation'], 'zone-stupefiants': ['stupefiants'], 'zone-annuaire': ['annuaire'],
+  },
+  annexes: { 'zone-infos': ['materiel', 'messages'] },
+});
+document.addEventListener('fraicheur', (e) => {
+  if (e.detail.source === 'messages') majClochette();
+  if (e.detail.source === 'infos' || e.detail.source === 'materiel') Infos.surFraicheur();
+});
 
 // ----- Synchronisation entre appareils (synchro.js) : modules relus dès qu'ils changent sur le serveur. -----
 // zones : rubriques où le module s'affiche (relecture différée pendant une saisie) ; seulementAffiche : sinon,

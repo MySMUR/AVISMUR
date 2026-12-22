@@ -313,6 +313,7 @@ const Infos = (() => {
       .sort((x, y) => String(y.creee || y.debut).localeCompare(String(x.creee || x.debut)));
   }
   function nonLues() {
+    if (Fraicheur.attendue('infos')) return 0; // pas de compte d'après une ancienne copie
     const vues = lireListe(CLE_VUES);
     return notifications().filter((i) => !vues.has(i.id)).length;
   }
@@ -344,6 +345,7 @@ const Infos = (() => {
       const liste = notifications();
       const lues = liste.filter((i) => vues.has(i.id));
       corps.innerHTML = '';
+      if (Fraicheur.attendue('infos')) { corps.append(el('p', { classe: 'consigne', role: 'status', texte: 'Mise à jour des notifications…' })); return; }
       const messages = Messages.bloc(fermerFenetre); // messages entre agents (messages.js)
       if (messages) corps.append(messages);
       if (!liste.length && messages) return;
@@ -371,9 +373,11 @@ const Infos = (() => {
     }
     remplir();
     ouvrirFenetre('Notifications', idTitre, corps);
-    const suivre = () => { if (corps.isConnected) remplir(); else document.removeEventListener('messages-maj', suivre); };
-    document.addEventListener('messages-maj', suivre);
+    const evenements = ['messages-maj', 'fraicheur'];
+    const suivre = () => { if (corps.isConnected) remplir(); else evenements.forEach((n) => document.removeEventListener(n, suivre)); };
+    evenements.forEach((n) => document.addEventListener(n, suivre));
     Messages.actualiser();
+    if (Fraicheur.attendue('infos')) charger();
   }
 
   const estVisible = () => zone && !zone.hidden;
@@ -599,6 +603,7 @@ const Infos = (() => {
   /** Maintenances à cycle fixe du matériel (suivi du matériel) à faire aujourd'hui ou en retard. Disparaissent une fois acquittées. */
   function blocRappelsMaintenance() {
     if (typeof Materiel === 'undefined' || !Materiel.rappelsMaintenance) return null;
+    if (Fraicheur.attendue('materiel')) return null; // liste du matériel pas encore relue
     const rappels = Materiel.rappelsMaintenance();
     if (!rappels.length) return null;
     const dateFr = (iso) => iso.split('-').reverse().join('/');
@@ -1598,6 +1603,8 @@ const Infos = (() => {
     /** Nombre d'informations non lues (clochette) ; relit le mur en ligne. */
     nonLues,
     ouvrirNotifications,
+    /** Données devenues montrables, ou plus à jour (fraicheur.js) : mur et clochette. */
+    surFraicheur() { if (estVisible() && !saisieEnCours()) rendre(); signalerCompteur(); },
     actualiserCompteur() { signalerCompteur(); return charger(); },
     initialiser(fonctions) {
       App = fonctions;

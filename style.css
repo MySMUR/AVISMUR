@@ -912,6 +912,17 @@ body:has(.tiroir[open]) { overflow: hidden; }
   stroke-dasharray: 60 200; animation: pouls 1.2s linear infinite;
 }
 @keyframes pouls { from { stroke-dashoffset: 260; } to { stroke-dashoffset: 0; } }
+/* Données pas à jour (fraicheur.js) : écran masqué sans changer sa hauteur, pour garder la position de lecture. */
+.donnees-attendues, .donnees-attendues * { visibility: hidden !important; }
+.mur.donnees-attendues > .mur-haut, .mur.donnees-attendues > .mur-haut * { visibility: visible !important; }
+.fraicheur {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+  margin: 0 0 1rem; padding: 0.55rem 0.9rem;
+  font-weight: 700; color: var(--bleu);
+  background: var(--ciel); border: 1px solid var(--trait); border-radius: var(--rayon);
+}
+.fraicheur.ancienne { color: var(--encre); border: 2px solid var(--orange); }
 @media (prefers-reduced-motion: reduce) {
   .chargement path { animation: none; stroke-dasharray: none; }
 }
