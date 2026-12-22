@@ -28,11 +28,14 @@ const Regulation = (() => {
     const refus = lireStockage(CLE_REFUS);
     return fiche && refus && refus.id === fiche.id ? refus.motif : '';
   };
+  /** Remarque du serveur sur la fiche envoyée aujourd'hui depuis cet appareil. */
+  const avisDuJour = () => { const a = lireStockage(CLE_AVIS); return a && a.jour === aujourdhui() ? a.texte : ''; };
   let message = { texte: '', classe: '' };
   let envoiSuivi = false; // une fiche de cette session attend (ou vient de partir) : on suit son sort pour le message
   const CLE = 'avismur_fiche_regulation';
   const CLE_FAITE = 'avismur_fiche_regulation_faite'; // jour (jj/mm/aaaa) de la dernière fiche dont l'envoi est confirmé par le serveur
   const CLE_REFUS = 'avismur_fiche_regulation_refus'; // { id, motif } : fiche en attente refusée par le serveur
+  const CLE_AVIS = 'avismur_fiche_regulation_avis'; // { jour, texte } : remarque du serveur sur la fiche envoyée (bip sans nom…)
   const CLE_BROUILLON = 'avismur_fiche_regulation_brouillon';
 
   function el(balise, attributs = {}, ...enfants) {
@@ -135,8 +138,9 @@ const Regulation = (() => {
       const brouillon = lireStockage(CLE_BROUILLON);
       if (premiere || !saisie || !(brouillon && brouillon.jour === aujourdhui())) initialiserSaisie();
       if (brouillon && brouillon.jour === aujourdhui()) alignerBrouillon();
-      // Fiche du jour déjà envoyée (par un collègue, depuis un autre appareil) : on passe directement à la check-list.
-      if (exigee && faite() && zone && !zone.hidden && App.ouvrirVue) { exigee = false; App.ouvrirVue('checklist-ambulancier'); return; }
+      // Fiche du jour envoyée (d'ici ou par un collègue, depuis un autre appareil) : on passe directement à la check-list,
+      // sauf si le serveur a signalé quelque chose sur la fiche (bip sans nom…) : l'agent doit pouvoir le lire.
+      if (exigee && faite() && !avisDuJour() && zone && !zone.hidden && App.ouvrirVue) { exigee = false; App.ouvrirVue('checklist-ambulancier'); return; }
     } catch (e) {
       erreur = donnees ? 'Hors ligne : dernière fiche connue.' : 'Hors ligne et aucune fiche gardée sur cet appareil : ouvrez l\'appli une fois avec du réseau (Wi-Fi ou 4G) pour la télécharger.';
     }
@@ -435,6 +439,7 @@ const Regulation = (() => {
     // Fiche en attente (hors ligne…) : la check-list reste accessible, mais on ne dit pas « envoyée ».
     if ((faite() || enAttente) && App.ouvrirVue) zone.append(el('button', { type: 'button', classe: 'cfg-bouton reg-suite', texte: enAttente ? 'Fiche en attente d\'envoi : passer à la check-list' : 'Fiche du jour envoyée : passer à la check-list', surclick: () => App.ouvrirVue('checklist-ambulancier') }));
     if (message.texte) zone.append(el('p', { classe: `message ${message.classe}`, role: 'status', texte: message.texte }));
+    if (faite() && !enAttente && avisDuJour()) zone.append(el('p', { classe: 'message erreur', role: 'status', texte: avisDuJour() }));
     if (erreur) zone.append(el('p', { classe: `message ${donnees ? 'info' : 'erreur'}`, role: 'status', texte: erreur }));
     if (!donnees) {
       if (!erreur) zone.append(el('p', { classe: 'message', texte: 'Chargement…' }));
@@ -541,11 +546,17 @@ const Regulation = (() => {
     surEnvoi() {
       if (zone && !zone.hidden) charger();
     },
-    /** Réponse favorable du serveur à une fiche de la file (`element`) : elle seule permet de dire « envoyée ». */
+    /** Réponse favorable du serveur à une fiche de la file (`element`) : elle seule permet de dire « envoyée ».
+     * Renvoie true si la fiche est envoyée : la remarque du serveur s'affiche alors sur cette page, jusqu'au prochain envoi. */
     surConfirmee(element, rep) {
       // Fiche d'un jour précédent arrivée trop tard : acceptée par le serveur, mais pas envoyée à la régulation.
-      if (jourDe(element.date) === aujourdhui() && !/non envoyée\.$/.test(rep.avertissement || '')) ecrireStockage(CLE_FAITE, aujourdhui());
+      const envoyee = jourDe(element.date) === aujourdhui() && !/non envoyée\.$/.test(rep.avertissement || '');
       localStorage.removeItem(CLE_REFUS);
+      if (envoyee) {
+        ecrireStockage(CLE_FAITE, aujourdhui());
+        ecrireStockage(CLE_AVIS, { jour: aujourdhui(), texte: rep.avertissement || '' });
+      }
+      return envoyee;
     },
     /**
      * Fin de chaque passage de la file d'attente : dit la vérité sur la fiche du jour (partie, en attente du réseau,
