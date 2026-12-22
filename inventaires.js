@@ -23,7 +23,7 @@ const Inventaires = (() => {
   const ID = /^[a-z0-9]{6,16}$/;
   // Version attendue de Inventaires.gs (VERSION_INVENTAIRES) : en dessous, des champs récents
   // (catégorie, vues, inventaires types, désaffectation…) seraient perdus à l'enregistrement.
-  const VERSION_SERVEUR = 42;
+  const VERSION_SERVEUR = 43;
   let versionServeur = null;
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
 
@@ -207,10 +207,10 @@ const Inventaires = (() => {
       points: Array.isArray(c.points) ? c.points : [], articles: articlesPropres(c.articles),
       // Vues supplémentaires (tout contenant : pièce, cellule sanitaire, sac vu sous plusieurs angles…).
       // La photo principale (`photo`, `points`, nom `nomVue`) est la vue 1.
-      vues: Array.isArray(c.vues) ? c.vues.map((v) => ({ id: v.id, nom: v.nom || '', photo: v.photo || '', points: Array.isArray(v.points) ? v.points : [], fleches: flechesPropres(v.fleches), ...(champImmersif(v.immersif) ? { immersif: champImmersif(v.immersif) } : {}) })) : [],
+      vues: Array.isArray(c.vues) ? c.vues.map((v) => ({ id: v.id, nom: v.nom || '', photo: v.photo || '', points: Array.isArray(v.points) ? v.points : [], fleches: flechesPropres(v.fleches), ...(champImmersif(v.immersif) ? { immersif: champImmersif(v.immersif), ...champDepart(v) } : {}) })) : [],
       nomVue: c.nomVue || '',
       // Vue principale immersive (panorama pris au téléphone) : angle horizontal couvert, en degrés.
-      ...(champImmersif(c.immersif) ? { immersif: champImmersif(c.immersif) } : {}),
+      ...(champImmersif(c.immersif) ? { immersif: champImmersif(c.immersif), ...champDepart(c) } : {}),
       // Tableau de bord sur grand écran : largeur de la carte d'un sous-inventaire de niveau 1, en colonnes
       // (1 à 3, 4 = toute la ligne) ; absent = automatique d'après son contenu.
       ...([1, 2, 3, 4].includes(Number(c.largeurTb)) ? { largeurTb: Number(c.largeurTb) } : {}),
@@ -298,23 +298,43 @@ const Inventaires = (() => {
    * Les gommettes gardent leurs coordonnées x/y (0 à 1) dans l'image : x donne la direction horizontale, y la verticale.
    */
   function champImmersif(n) { const v = Math.round(Number(n)); return v >= 30 && v <= 360 ? v : 0; }
+  /**
+   * Angle de départ d'une vue immersive (`departVue`) : point de l'image au centre de l'écran à l'ouverture (x/y de 0 à 1,
+   * comme les gommettes) et zoom (`hfov`, angle horizontal visible en degrés). Absent = milieu de l'image.
+   * Arrondi comme sur le serveur, pour que la relecture ne passe pas pour une modification.
+   */
+  function departPropre(d) {
+    if (!d || typeof d !== 'object') return null;
+    const [x, y, hfov] = [d.x, d.y, d.hfov].map(Number);
+    if (!(x >= 0 && x <= 1) || !(y >= 0 && y <= 1)) return null;
+    const arrondi = (n) => Math.round(n * 10000) / 10000;
+    return { x: arrondi(x), y: arrondi(y), ...(hfov >= 20 && hfov <= 120 ? { hfov: Math.round(hfov) } : {}) };
+  }
+  const champDepart = (v) => { const d = departPropre(v.departVue); return d ? { departVue: d } : {}; };
   const sigFleche = (f) => ({ vers: f.vers, x: f.x, y: f.y, ...(f.angle ? { angle: f.angle } : {}) });
   /** Toutes les vues : la principale (clé '') puis les supplémentaires. */
   function vuesDe(c) {
-    return [{ cle: '', nom: c.nomVue || 'Vue 1', photo: c.photo, points: c.points, fleches: c.fleches || [], immersif: c.immersif || 0 },
-      ...c.vues.map((v, i) => ({ cle: v.id, nom: v.nom || `Vue ${i + 2}`, photo: v.photo, points: v.points, fleches: v.fleches || [], immersif: v.immersif || 0 }))];
+    return [{ cle: '', nom: c.nomVue || 'Vue 1', photo: c.photo, points: c.points, fleches: c.fleches || [], immersif: c.immersif || 0, departVue: c.departVue || null },
+      ...c.vues.map((v, i) => ({ cle: v.id, nom: v.nom || `Vue ${i + 2}`, photo: v.photo, points: v.points, fleches: v.fleches || [], immersif: v.immersif || 0, departVue: v.departVue || null }))];
   }
   /** Écrit dans une vue (principale : champs du contenant). */
   function majVue(c, cle, champs) {
+    // Vue redevenue classique : plus d'angle de départ.
+    if ('immersif' in champs && !champImmersif(champs.immersif)) champs = { ...champs, departVue: null };
     if (!cle) {
       if ('photo' in champs) c.photo = champs.photo;
       if ('points' in champs) c.points = champs.points;
       if ('nom' in champs) c.nomVue = champs.nom;
       if ('fleches' in champs) c.fleches = champs.fleches;
       if ('immersif' in champs) { if (champImmersif(champs.immersif)) c.immersif = champImmersif(champs.immersif); else delete c.immersif; }
+      if ('departVue' in champs) { if (departPropre(champs.departVue)) c.departVue = departPropre(champs.departVue); else delete c.departVue; }
     } else {
       const v = c.vues.find((x) => x.id === cle);
-      if (v) { Object.assign(v, champs); if ('immersif' in champs && !champImmersif(champs.immersif)) delete v.immersif; }
+      if (v) {
+        Object.assign(v, champs);
+        if ('immersif' in champs && !champImmersif(champs.immersif)) delete v.immersif;
+        if ('departVue' in champs) { if (departPropre(champs.departVue)) v.departVue = departPropre(champs.departVue); else delete v.departVue; }
+      }
     }
   }
   /**
@@ -327,9 +347,10 @@ const Inventaires = (() => {
     if (i === -1) return;
     c.vues.forEach((x, j) => { if (!x.nom) x.nom = `Vue ${j + 2}`; }); // chaque vue garde le nom affiché
     const v = c.vues[i];
-    const ancienne = { id: v.id, nom: c.nomVue || 'Vue 1', photo: c.photo, points: c.points, fleches: c.fleches || [], ...(c.immersif ? { immersif: c.immersif } : {}) };
+    const ancienne = { id: v.id, nom: c.nomVue || 'Vue 1', photo: c.photo, points: c.points, fleches: c.fleches || [], ...(c.immersif ? { immersif: c.immersif } : {}), ...champDepart(c) };
     c.photo = v.photo; c.points = v.points; c.fleches = v.fleches || []; c.nomVue = v.nom || `Vue ${i + 2}`;
     if (v.immersif) c.immersif = v.immersif; else delete c.immersif;
+    if (v.departVue) c.departVue = v.departVue; else delete c.departVue;
     c.vues.splice(i, 1);
     c.vues.unshift(ancienne);
     // Les flèches suivent : la vue promue prend la clé '', l'ancienne principale prend la sienne.
@@ -3025,6 +3046,11 @@ const Inventaires = (() => {
   let visionneuse = null; // { viewer, cle } : afficheur affiché (un seul à la fois)
   const orientations = new Map(); // « contenant#vue » → orientation gardée d'un affichage à l'autre
   /**
+   * Oublie l'orientation des vues immersives des contenants quittés : rouverts, ils repartent de leur angle de départ.
+   * `gardes` : contenants encore ouverts (celui affiché et ceux qui le contiennent), auxquels on revient tels quels.
+   */
+  function oublierOrientations(gardes) { [...orientations.keys()].forEach((k) => { if (!gardes.has(k.split('#')[0])) orientations.delete(k); }); }
+  /**
    * Plein écran de remplacement : Safari sur iPhone ne propose le plein écran natif que pour les vidéos, et Pannellum
    * n'affiche alors aucun bouton. La vue est déplacée dans un calque qui couvre toute l'application, puis remise à sa place.
    */
@@ -3180,7 +3206,8 @@ const Inventaires = (() => {
         const fl = creerFleche(c, vc, vues, f, n, 'left:0;top:0;');
         if (fl) hotSpots.push({ ...versAngles(f, g), cssClass: 'inv-hs', createTooltipFunc: (div) => div.append(fl) });
       });
-      const o = orientations.get(cle) || {};
+      // Orientation en cours (page redessinée, retour d'un sous-inventaire) ; sinon l'angle de départ choisi en gestion.
+      const o = orientations.get(cle) || (vc.departVue ? { ...versAngles(vc.departVue, g), hfov: vc.departVue.hfov } : {});
       const viewer = window.pannellum.viewer(cadre, {
         type: 'equirectangular', panorama: plus ? plus.donnees : donnees, autoLoad: true,
         haov: g.haov, vaov: vaovAffiche, vOffset: 0,
@@ -3193,7 +3220,7 @@ const Inventaires = (() => {
           iOS8WebGLError: 'Vue immersive impossible sur cet appareil.', genericWebGLError: 'Vue immersive impossible sur cet appareil (WebGL).',
           textureSizeError: 'Image trop grande pour cet appareil.', unknownError: 'Erreur d\'affichage.' },
       });
-      visionneuse = { viewer, cle };
+      visionneuse = { viewer, cle, g };
       if (!pleinEcranNatif()) {
         const commandes = cadre.querySelector('.pnlm-controls-container');
         if (commandes) commandes.prepend(el('button', { type: 'button', classe: 'pnlm-fullscreen-toggle-button pnlm-sprite pnlm-fullscreen-toggle-button-inactive pnlm-controls pnlm-control inv-bouton-plein-ecran',
@@ -3261,6 +3288,30 @@ const Inventaires = (() => {
             .map((a) => el('option', { value: String(a), texte: a === 360 ? '360° (tour complet)' : `${a}°`, selected: a === vc.immersif })))) : null,
       vc.immersif ? el('p', { classe: 'aide-question', texte: 'Prenez la photo avec le mode « Panorama » ou « Photo Sphere » du téléphone, debout au centre, en tournant autour du téléphone. Si le panorama ne fait pas le tour complet, réglez l\'angle pour que les proportions soient justes.' }) : null);
   }
+  /** Gestion : angle sous lequel la vue immersive s'ouvre (orientation et zoom affichés au moment du choix). */
+  function reglageDepart(c, vc) {
+    // Réponse affichée sous la vue : messageVue ferait défiler la page loin de l'image.
+    const repondre = (message) => { const p = zone.querySelector('.inv-depart-vue .aide-question'); if (p) p.textContent = message; };
+    const changer = (departVue, message) => {
+      majVue(c, vc.cle, { departVue });
+      marquer(c.id);
+      rendre({ garderPosition: true });
+      repondre(message);
+    };
+    return el('div', { classe: 'inv-depart-vue' },
+      el('div', { classe: 'cfg-ligne' },
+        el('button', { type: 'button', classe: 'bouton-photo', texte: '📍 Démarrer la vue ici', title: 'La vue s\'ouvrira sous l\'angle et avec le zoom affichés maintenant', surclick: () => {
+          if (!visionneuse || visionneuse.cle !== `${c.id}#${vc.cle}`) { repondre('Attendez que la vue immersive soit affichée, puis recommencez.'); return; }
+          const { viewer, g } = visionneuse;
+          changer({ ...versPosition(viewer.getPitch(), viewer.getYaw(), g), hfov: viewer.getHfov() }, '✓ Angle de départ choisi : la vue s\'ouvrira ainsi.');
+        } }),
+        vc.departVue ? el('button', { type: 'button', classe: 'lien', texte: 'Revenir au milieu de l\'image', surclick: () => {
+          fermerVisionneuse(); // garde l'orientation en cours, oubliée juste après
+          orientations.delete(`${c.id}#${vc.cle}`);
+          changer(null, '✓ La vue s\'ouvrira au milieu de l\'image.');
+        } }) : null),
+      el('p', { classe: 'aide-question', role: 'status', texte: `Angle de départ : ${vc.departVue ? 'choisi' : 'milieu de l\'image'}. Pour le changer, faites pivoter et zoomez la vue comme elle doit s'ouvrir, puis touchez « Démarrer la vue ici ».` }));
+  }
   function blocPhoto(c, fils) {
     const vues = vuesDe(c);
     const vc = vueCourante(c);
@@ -3301,6 +3352,7 @@ const Inventaires = (() => {
     if (vc.photo && vc.immersif && !aPlat) {
       bloc.append(...consignesPlacement(c, vc, plusieurs));
       bloc.append(cadreImmersif(c, vc, fils, vues));
+      if (edition) bloc.append(reglageDepart(c, vc));
       if (edition && vues.length > 1) bloc.append(reglagesFleches(c, vc, vues));
       if (edition && vc.points.length) bloc.append(...reglageTailles(c, vc, 'Faites pivoter l\'image du doigt. Touchez une gommette pour ouvrir son inventaire ; pour la déplacer : appui long, puis touchez le nouvel endroit.'));
     } else if (vc.photo) {
@@ -3309,6 +3361,8 @@ const Inventaires = (() => {
       // La scène (photo, gommettes, flèches) se zoome seule, sans zoomer la page.
       const scene = el('div', { classe: 'inv-photo-scene' }, img);
       const cadre = el('div', { classe: `inv-photo${placement ? ' placement' : ''}${aPlat ? ' inv-photo-plat' : ''}` }, scene, attente);
+      // Panorama à plat : l'image défile jusqu'à l'angle de départ choisi.
+      if (aPlat && vc.departVue) img.addEventListener('load', () => { cadre.scrollLeft = vc.departVue.x * img.offsetWidth - cadre.clientWidth / 2; }, { once: true });
       const montrer = (donnees) => {
         if (donnees) { img.src = donnees; attente.remove(); } else {
           attente.textContent = texteSansPhoto(vc.photo);
@@ -3437,9 +3491,10 @@ const Inventaires = (() => {
         el('label', { for: choisir, classe: 'bouton-photo', texte: vc.immersif ? (vc.photo ? '🌐 Changer le panorama' : '🌐 Choisir le panorama') : 'Choisir une image' }),
         el('input', { type: 'file', id: choisir, accept: 'image/*', classe: 'invisible', surchange: recevoir }),
         vc.photo && !vc.immersif ? el('button', { type: 'button', classe: 'bouton-photo', texte: '✂ Recadrer', surclick: recadrerActuelle }) : null,
-        vc.photo && !vc.cle ? el('button', { type: 'button', classe: 'lien danger', texte: 'Retirer la photo', surclick: () => { majVue(c, '', { photo: '', points: [], fleches: [] }); marquer(c.id); rendre({ garderPosition: true }); } }) : null,
+        vc.photo && !vc.cle ? el('button', { type: 'button', classe: 'lien danger', texte: 'Retirer la photo', surclick: () => { majVue(c, '', { photo: '', points: [], fleches: [], departVue: null }); marquer(c.id); rendre({ garderPosition: true }); } }) : null,
         vc.cle ? el('button', { type: 'button', classe: 'bouton-photo', texte: '★ Afficher en premier', title: 'Cette vue s\'ouvrira par défaut', surclick: () => {
           definirVueParDefaut(c, vc.cle);
+          orientations.delete(`${c.id}#`); // celle de l'ancienne vue principale
           vueActive.set(c.id, '');
           marquer(c.id);
           rendre({ garderPosition: true });
@@ -8155,8 +8210,8 @@ const Inventaires = (() => {
       nom: m.nom, ordre: m.ordre, photo: m.photo, vignette: m.vignette || '', scellable: m.scellable, categorie: m.categorie, etiquette: m.etiquette,
       clAmbulancier: m.clAmbulancier, clElements: m.clElements, emplacement: m.emplacement,
       points: [...m.points.map(sigPoint), ...(m.fleches || []).map(sigFleche)],
-      nomVue: m.nomVue, immersif: m.immersif || undefined,
-      vues: m.vues.map((v) => ({ id: v.id, nom: v.nom, photo: v.photo, ...(v.immersif ? { immersif: v.immersif } : {}), points: [...v.points.map(sigPoint), ...(v.fleches || []).map(sigFleche)] })),
+      nomVue: m.nomVue, immersif: m.immersif || undefined, departVue: m.departVue || undefined,
+      vues: m.vues.map((v) => ({ id: v.id, nom: v.nom, photo: v.photo, ...(v.immersif ? { immersif: v.immersif } : {}), ...champDepart(v), points: [...v.points.map(sigPoint), ...(v.fleches || []).map(sigFleche)] })),
       articles: m.articles.map((a) => ({ id: a.id, ...sigArticle(a), ...(a.ref ? { refNom: a.nom } : {}) })),
       enfants: enfants(m.id).map((x) => x.id),
     };
@@ -8168,14 +8223,14 @@ const Inventaires = (() => {
       nom: e.nom, ordre: e.ordre, photo: e.photo, vignette: e.vignette || '', scellable: e.scellable, categorie: e.categorie, etiquette: e.etiquette,
       clAmbulancier: e.clAmbulancier, clElements: e.clElements, emplacement: e.emplacement,
       points: [...e.points.map((p) => sigPoint({ ...p, cible: versModele(p.cible) })), ...(e.fleches || []).map(sigFleche)],
-      nomVue: e.nomVue, immersif: e.immersif || undefined,
-      vues: e.vues.map((v) => ({ id: v.id, nom: v.nom, photo: v.photo, ...(v.immersif ? { immersif: v.immersif } : {}), points: [...v.points.map((p) => sigPoint({ ...p, cible: versModele(p.cible) })), ...(v.fleches || []).map(sigFleche)] })),
+      nomVue: e.nomVue, immersif: e.immersif || undefined, departVue: e.departVue || undefined,
+      vues: e.vues.map((v) => ({ id: v.id, nom: v.nom, photo: v.photo, ...(v.immersif ? { immersif: v.immersif } : {}), ...champDepart(v), points: [...v.points.map((p) => sigPoint({ ...p, cible: versModele(p.cible) })), ...(v.fleches || []).map(sigFleche)] })),
       articles: e.articles.map((a) => ({ id: a.id, ...sigArticle(a) })),
       enfants: enfants(e.id).filter((x) => !(contenant(x.source) || {}).modele).map((x) => x.source).filter(Boolean),
     };
   }
   const sansNoms = (articles) => (articles || []).map(({ refNom, ...a }) => a);
-  const CHAMPS_LIBELLES = { nom: 'nom', ordre: 'place', photo: 'photo', vignette: 'vignette', nomVue: 'nom de la vue', immersif: 'vue immersive', vues: 'vues', scellable: 'scellable', categorie: 'catégorie', etiquette: 'format d\'étiquette', clAmbulancier: 'check-list ambulancier', clElements: 'éléments vérifiés par l\'ambulancier', points: 'points sur la photo', articles: 'articles', enfants: 'sous-inventaires' };
+  const CHAMPS_LIBELLES = { nom: 'nom', ordre: 'place', photo: 'photo', vignette: 'vignette', nomVue: 'nom de la vue', immersif: 'vue immersive', departVue: 'angle de départ de la vue immersive', vues: 'vues', scellable: 'scellable', categorie: 'catégorie', etiquette: 'format d\'étiquette', clAmbulancier: 'check-list ambulancier', clElements: 'éléments vérifiés par l\'ambulancier', points: 'points sur la photo', articles: 'articles', enfants: 'sous-inventaires' };
   /**
    * Check-list ambulancier (véhicule relié, éléments vérifiés) : réglage propre à chaque véhicule (F21, F22…).
    * Tant que le type n'en définit pas (ni maintenant, ni à la dernière répercussion), ce que l'exemplaire a réglé
@@ -8213,6 +8268,7 @@ const Inventaires = (() => {
       else if (k === 'photo') lignes.push(!e.photo ? 'Photo retirée' : (!b.photo ? 'Photo ajoutée' : 'Photo remplacée'));
       else if (k === 'vignette') lignes.push(!e.vignette ? 'Vignette retirée' : (!b.vignette ? 'Vignette propre' : 'Vignette remplacée'));
       else if (k === 'nomVue') lignes.push(`Nom de la vue : « ${b.nomVue || '—'} » → « ${e.nomVue || '—'} »`);
+      else if (k === 'departVue') lignes.push('Angle de départ de la vue immersive propre');
       else if (k === 'vues') lignes.push(`Vues supplémentaires modifiées (${pluriel((b.vues || []).length, 'vue')} dans le type, ${(v.vues || []).length} ici)`);
       else if (k === 'scellable') lignes.push(`Scellable : ${oui(b.scellable)} → ${oui(e.scellable)}`);
       else if (k === 'categorie') lignes.push(`Catégorie : ${b.categorie || '—'} → ${e.categorie || '—'}`);
@@ -8338,14 +8394,14 @@ const Inventaires = (() => {
    * `forcer` : « Revenir au modèle » (ce contenant seulement : ses sous-inventaires gardent leurs personnalisations).
    * Renvoie { modifies, conserves }.
    */
-  const LIBELLES_CONFLIT = { nom: 'Nom', ordre: 'Place parmi les sous-inventaires', photo: 'Photo', vignette: 'Vignette', nomVue: 'Nom de la vue', immersif: 'Vue immersive (panorama)', scellable: 'Scellable', categorie: 'Catégorie', etiquette: 'Format d\'étiquette QR', clAmbulancier: 'Check-list ambulancier', clElements: 'Éléments vérifiés par l\'ambulancier', emplacement: 'Modèles acceptés / condition de l\'emplacement' };
+  const LIBELLES_CONFLIT = { nom: 'Nom', ordre: 'Place parmi les sous-inventaires', photo: 'Photo', vignette: 'Vignette', nomVue: 'Nom de la vue', immersif: 'Vue immersive (panorama)', departVue: 'Angle de départ de la vue immersive', scellable: 'Scellable', categorie: 'Catégorie', etiquette: 'Format d\'étiquette QR', clAmbulancier: 'Check-list ambulancier', clElements: 'Éléments vérifiés par l\'ambulancier', emplacement: 'Modèles acceptés / condition de l\'emplacement' };
   function repercuter(e, m, forcer = false, racine = false, decider = () => false) {
     const bilanR = { modifies: 0, conserves: 0 };
     const base = e.base || instantane(m); // exemplaire ancien sans base : tout est considéré comme non modifié
     const v = vueExemplaire(e);
     const nm = instantane(m);
     const avant = canonique(e);
-    ['nom', 'ordre', 'photo', 'vignette', 'nomVue', 'immersif', 'scellable', 'categorie', 'etiquette', 'clAmbulancier', 'clElements', 'emplacement'].forEach((k) => {
+    ['nom', 'ordre', 'photo', 'vignette', 'nomVue', 'immersif', 'departVue', 'scellable', 'categorie', 'etiquette', 'clAmbulancier', 'clElements', 'emplacement'].forEach((k) => {
       if (racine && (k === 'nom' || k === 'ordre')) return; // le sac garde son nom et sa place
       if (!forcer && clPropreAuVehicule(k, m, base)) return; // check-list ambulancier : réglage du véhicule, conservé tel quel
       // Étiquette : un exemplaire sans format propre suit toujours le modèle (formats effacés par un ancien serveur).
@@ -8356,7 +8412,7 @@ const Inventaires = (() => {
       if (k === 'emplacement' && !m.emplacement && !e.emplacement) return;
       if (forcer || suit || egal(v[k], base[k])) e[k] = k === 'vignette' ? (m.vignette || '') : copieProfonde(m[k]);
       else if (!egal(v[k], nm[k])) {
-        const val = (x) => (k === 'emplacement' ? (x ? `${modelesEmplacement({ emplacement: x }).map((id) => (contenant(id) || {}).nom || '?').join(', ')}${x.si ? ' (conditionnel)' : ''}` : '—') : k === 'photo' ? (x ? 'photo' : 'aucune') : k === 'scellable' ? (x ? 'oui' : 'non') : k === 'etiquette' ? (x ? `${x.largeur}×${x.hauteur} mm` : '—') : (x === undefined || x === '' ? '—' : String(x)));
+        const val = (x) => (k === 'emplacement' ? (x ? `${modelesEmplacement({ emplacement: x }).map((id) => (contenant(id) || {}).nom || '?').join(', ')}${x.si ? ' (conditionnel)' : ''}` : '—') : k === 'photo' ? (x ? 'photo' : 'aucune') : k === 'departVue' ? (x ? 'choisi' : 'milieu de l\'image') : k === 'scellable' ? (x ? 'oui' : 'non') : k === 'etiquette' ? (x ? `${x.largeur}×${x.hauteur} mm` : '—') : (x === undefined || x === '' ? '—' : String(x)));
         const libelle = k === 'photo' ? (e[k] ? (m[k] ? 'Photo remplacée ici' : 'Photo ajoutée ici') : 'Photo retirée ici')
           : k === 'vignette' ? (e[k] ? (m[k] ? 'Vignette différente ici' : 'Vignette propre ici (aucune dans le type)') : 'Vignette retirée ici')
           : `${LIBELLES_CONFLIT[k]} : « ${val(e[k])} » ici, « ${val(m[k])} » dans le type`;
@@ -10740,6 +10796,7 @@ const Inventaires = (() => {
       autoIdentifie = '';
       placement = '';
       confirmer = '';
+      oublierOrientations(new Set(c ? chemin(id).map((x) => x.id) : []));
       if (retourArriere) pile.length = dejaVu + 1;
       else pile.push(id);
       rattacher = '';
