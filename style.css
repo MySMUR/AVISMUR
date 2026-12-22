@@ -4255,6 +4255,12 @@ html[data-palette="dalto"] .mat-pastille[class*="statut-en-panne"] { background:
 .inv-mot-cle { border-radius: 999px; padding: .3rem .7rem; }
 
 /* ---------- Stupéfiants (stupefiants.js) ---------- */
+/* Menu : contrôle du jour, vert avec une coche (conforme) ou rouge avec une croix (non conforme). */
+.tiroir-lien.stup-conforme { --etat: #1F7A35; background: #EAF6ED; border-left-color: var(--etat); }
+.tiroir-lien.stup-non-conforme { --etat: var(--erreur); background: #FDEEEC; border-left-color: var(--etat); }
+.tiroir-lien:is(.stup-conforme, .stup-non-conforme) :is(.tiroir-texte, .tiroir-icone, small) { color: var(--etat); }
+.stup-pastille { display: none; width: 1.7rem; height: 1.7rem; flex: none; margin-left: auto; padding: 0.2rem; color: #fff; background: var(--etat); border-radius: 50%; }
+.stup-conforme .stup-pastille-oui, .stup-non-conforme .stup-pastille-non { display: block; }
 .stup-aide { margin: 0 0 0.6rem; font-size: 0.9rem; color: var(--gris); }
 .stup-produit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; padding: 0.7rem 0.5rem; border-bottom: 1px solid var(--trait); border-left: 6px solid transparent; }
 .stup-produit.stup-ecart { border-left-color: var(--erreur); background: #fff; }

@@ -214,6 +214,7 @@ const Fraicheur = (() => {
     suivre,
     versions,
     attendue,
+    aJour,
     maj,
     /** Déconnexion : tout sera relu pour le prochain agent. */
     oublier() { Object.keys(etats).forEach((s) => { delete etats[s]; }); reseauEnPanne = false; copieAcceptee = false; maj(); },

@@ -264,7 +264,9 @@ function afficherApplication(infos) {
   // l'administration est réservée aux administrateurs (le suivi du matériel suit les droits : majMenuAdmin).
   $('rubrique-vehicules').hidden = !accesVehicules();
   $('rubrique-inventaires').hidden = !accesInventaires();
-  $('lien-stupefiants').hidden = estEtudiant() || !horsAmbulancier(); // ni étudiants IADE, ni ambulanciers
+  $('lien-stupefiants').hidden = !accesStupefiants();
+  majMenuStupefiants();
+  if (accesStupefiants()) Stupefiants.actualiser(); // contrôle du jour affiché dans le menu
   majMenuAdmin();
   // Arrivée par un QR code ou une puce NFC (« …/#inv=<id> ») : on ouvre directement l'inventaire.
   // Arrivée par une notification (« …/#info=<id> ») : le mur, sur l'information concernée.
@@ -466,6 +468,7 @@ async function envoyerFileAttente(silencieux = false) {
   let materielEnvoye = false;
   let ficheEnvoyee = false;
   let messagesEnvoyes = false;
+  let stupefiantsEnvoyes = false;
   let erreurServeur = '';
   let avertissement = '';
   const refusees = new Map();
@@ -485,6 +488,7 @@ async function envoyerFileAttente(silencieux = false) {
           else if (Materiel.actions.includes(suivante.action)) materielEnvoye = true;
           else if (suivante.action === 'envoyerFicheRegulation') ficheEnvoyee = true;
           else if (suivante.action === 'messageAgent' || suivante.action === 'accuserMessage' || suivante.action === 'supprimerMessages') messagesEnvoyes = true;
+          else if (suivante.action === 'enregistrerStupefiants') stupefiantsEnvoyes = true;
           else infosEnvoyees = true;
         } else if (suivante.action === 'deplacerContenant') {
           rep = await envoyer('deplacerContenant', {
@@ -556,6 +560,7 @@ async function envoyerFileAttente(silencieux = false) {
   const aRelancer = fileAttente.lire().some((e) => !refusees.has(e.id) || refusPassager(refusees.get(e.id)));
   if (aRelancer) programmerRelance(); else essaisRates = 0;
   if (messagesEnvoyes) Messages.actualiser();
+  if (stupefiantsEnvoyes) Stupefiants.actualiser();
   if (envoyees) chargerReleves();
   if (envoyees || !silencieux) bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
   if (messagesArmement.length) {
@@ -872,6 +877,7 @@ const DROITS_VUES = {
 const accesInventaires = () => true;
 // Stupéfiants, suivi du matériel et matériel de prêt : pas les ambulanciers (sauf droit MATERIEL).
 const horsAmbulancier = () => roleCourant !== 'ambulancier';
+const accesStupefiants = () => horsAmbulancier() && !estEtudiant(); // ni ambulanciers, ni étudiants IADE
 
 /** Vue correspondant au lien « #inv… » de l'adresse. */
 // En gestion des inventaires (administration), naviguer d'un inventaire à l'autre reste en gestion.
@@ -890,7 +896,7 @@ function vueAutorisee(vue) {
   if (vue === 'inventaires' && !accesInventaires()) return 'aujourdhui';
   if (vue === 'fiche-regulation' && !accesVehicules()) return 'aujourdhui';
   if (vue === 'fluides' && estEtudiant()) return 'accueil';
-  if (vue === 'stupefiants' && (!horsAmbulancier() || estEtudiant())) return 'accueil'; // ni ambulanciers, ni étudiants
+  if (vue === 'stupefiants' && !accesStupefiants()) return 'accueil'; // ni ambulanciers, ni étudiants
   if (DROITS_VUES[vue] && !aUnDroit(...DROITS_VUES[vue])) return 'accueil';
   return vue;
 }
@@ -1020,8 +1026,21 @@ function deplierRubrique(rubrique) {
     r.querySelector('ul').hidden = !ouverte;
   });
 }
+/** Contrôle des stupéfiants du jour dans le menu : vert et coche (conforme), rouge et croix (non conforme), sinon neutre. */
+function majMenuStupefiants() {
+  if (!accesStupefiants()) return;
+  const { etat, texte } = Stupefiants.etatDuJour(Fraicheur.aJour('stupefiants'));
+  const lien = $('lien-stupefiants').querySelector('.tiroir-lien');
+  lien.classList.toggle('stup-conforme', etat === 'conforme');
+  lien.classList.toggle('stup-non-conforme', etat === 'non-conforme');
+  lien.querySelector('small').textContent = texte || 'Comptage du coffre, contrôles et signature';
+}
+document.addEventListener('stupefiants-maj', () => setTimeout(majMenuStupefiants, 0)); // après Fraicheur
+
 function ouvrirMenu() {
   if (menu.open) return;
+  majMenuStupefiants(); // le jour a pu changer depuis la dernière lecture
+  if (accesStupefiants() && navigator.onLine && !Fraicheur.aJour('stupefiants')) Stupefiants.actualiser();
   // À l'ouverture, seule la rubrique de la page en cours est dépliée.
   const courant = menu.querySelector('.rubrique [aria-current="page"]');
   deplierRubrique(courant ? courant.closest('.rubrique') : null);
@@ -1449,7 +1468,7 @@ Synchro.demarrer({
     regulation: { zones: ['zone-regulation'], rafraichir: () => (accesVehicules() ? Regulation.actualiser() : null) },
     fluides: { zones: ['zone-fluides'], seulementAffiche: true, rafraichir: () => Fluides.actualiser() },
     sterilisation: { zones: ['zone-sterilisation'], seulementAffiche: true, rafraichir: () => Sterilisation.actualiser() },
-    stupefiants: { zones: ['zone-stupefiants'], seulementAffiche: true, rafraichir: () => Stupefiants.actualiser() },
+    stupefiants: { zones: ['zone-stupefiants'], rafraichir: () => (accesStupefiants() ? Stupefiants.actualiser() : null) }, // aussi dans le menu
     utilisateurs: { zones: ['zone-utilisateurs'], seulementAffiche: true, rafraichir: () => Utilisateurs.actualiser() },
     messages: { zones: [], gereSaisie: true, rafraichir: () => Messages.actualiser() },
     annuaire: { zones: ['zone-annuaire'], seulementAffiche: true, rafraichir: () => Annuaire.actualiser() },

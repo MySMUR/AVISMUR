@@ -18,6 +18,9 @@ const Stupefiants = (() => {
   let erreur = '';
   let message = { texte: '', classe: '' };
   let formulaire = null; // éléments du formulaire (mis à jour sur place, sans tout reconstruire)
+  let derniere = null; // ligne « Dernière vérification », en haut de l'écran
+  let lecture = null; // lecture du serveur en cours
+  let relue = false; // dernière lecture de l'historique réussie (la fiche de la semaine, lue à part, ne compte pas)
   let historique = null; // conteneur de l'historique, reconstruit seul à la synchronisation
   let manquants = false; // « Enregistrer » a été touché avec des éléments manquants
   let onglet = 'verif'; // 'verif' : vérification du jour ; 'semaine' : fiche de la semaine (mise en page du papier)
@@ -101,18 +104,67 @@ const Stupefiants = (() => {
     return liste;
   }
 
+  // ---------- Contrôle du jour ----------
+  /** Vérifications enregistrées, la dernière faite d'abord (une saisie hors ligne peut arriver après une plus récente). */
+  const verifications = () => ((donnees && donnees.historique) || []).slice().sort((a, b) => (a.le < b.le ? 1 : a.le > b.le ? -1 : 0));
+
+  /** Vérification du jour encore sur cet appareil : la conformité est calculée comme sur le serveur. */
+  function enAttenteDuJour() {
+    const e = App.fileAttente().filter((x) => x.action === 'enregistrerStupefiants' && x.donnees && x.donnees.jour === jourIso()).pop();
+    if (!e) return null;
+    const comptes = {};
+    ((donnees && donnees.produits) || []).forEach((p) => {
+      const c = e.donnees.comptes[p.id];
+      if (c) comptes[p.id] = { ...c, manquantes: p.dotationCoffre - c.pleines - c.identifiees };
+    });
+    return { conforme: estConforme({ comptes, controles: e.donnees.controles }) };
+  }
+
+  /**
+   * État du contrôle du jour, pour le menu : { etat, texte }.
+   * 'conforme' et 'non-conforme' : seulement pour une vérification reçue par le serveur ; 'attente' : pas encore partie
+   * de cet appareil ; 'a-faire' : aucune vérification du jour, d'après des données à jour ; '' : on ne sait pas.
+   */
+  function etatDuJour(aJour) {
+    if (!donnees) donnees = lire(CLE);
+    const attente = enAttenteDuJour();
+    if (attente) return { etat: 'attente', texte: `Contrôle du jour ${attente.conforme ? 'conforme' : 'non conforme'}, en attente d'envoi` };
+    const v = verifications().find((x) => x.jour === jourIso());
+    if (v) {
+      const conforme = estConforme(v);
+      return { etat: conforme ? 'conforme' : 'non-conforme', texte: `${conforme ? 'Conforme' : 'Non conforme'}, contrôlé à ${heureFr(v.le)} (${v.signataire || v.par})` };
+    }
+    return aJour && relue ? { etat: 'a-faire', texte: 'Pas encore contrôlés aujourd\'hui' } : { etat: '', texte: '' };
+  }
+  const prevenir = () => document.dispatchEvent(new CustomEvent('stupefiants-maj'));
+
   // ---------- Chargement ----------
+  /** Écran fermé : seules les données sont relues, pour l'état affiché dans le menu. Une seule lecture à la fois. */
+  function relireDonnees() {
+    if (!lecture) {
+      lecture = App.appeler('lireStupefiants').then((rep) => {
+        relue = Boolean(rep.ok);
+        if (rep.ok) { donnees = rep; ecrire(CLE, rep); }
+      }).catch(() => { relue = false; /* hors ligne : dernière copie gardée */ }).finally(() => { lecture = null; prevenir(); });
+    }
+    return lecture;
+  }
+
   async function charger() {
     erreur = '';
     try {
       const rep = await App.appeler('lireStupefiants');
+      relue = Boolean(rep.ok);
       if (!rep.ok) { erreur = rep.erreur || 'Lecture impossible'; rendre(); return; }
       donnees = rep;
       ecrire(CLE, rep);
+      prevenir();
       if (!saisie) { initialiserSaisie(); rendre(); return; }
+      rendreDerniere();
       rendreHistorique(); // la saisie en cours n'est jamais touchée par une synchronisation
       return;
     } catch (e) {
+      relue = false;
       erreur = donnees ? '' : 'Hors ligne et aucune donnée gardée sur cet appareil.';
     }
     rendre();
@@ -329,11 +381,24 @@ const Stupefiants = (() => {
     m.hidden = !message.texte;
   }
 
+  /** Dernière vérification et envoi en attente : mis à jour sur place, comme l'historique. */
+  function rendreDerniere() {
+    if (!derniere || !donnees) return;
+    derniere.replaceChildren();
+    const v = verifications()[0];
+    if (v) {
+      derniere.append(el('p', { classe: 'reg-dernier', texte: `Dernière vérification : ${dateFr(v.jour)} à ${heureFr(v.le)} (${v.signataire || v.par}), ${estConforme(v) ? '✓ conforme' : '⚠ non conforme'}` }));
+    }
+    if (App.fileAttente().some((e) => e.action === 'enregistrerStupefiants')) {
+      derniere.append(el('p', { classe: 'reg-dernier', texte: 'Une vérification attend le réseau pour partir.' }));
+    }
+  }
+
   const LIBELLE_REPONSE_COURT = { oui: 'oui', non: 'non', 'sans-objet': 'sans objet' };
   function rendreHistorique() {
     if (!historique || !donnees) return;
     historique.innerHTML = '';
-    const liste = donnees.historique || [];
+    const liste = verifications();
     if (!liste.length) { historique.append(el('p', { classe: 'consigne', texte: 'Aucune vérification enregistrée pour l\'instant.' })); return; }
     liste.forEach((v) => {
       const ecarts = donnees.produits.filter((p) => v.comptes[p.id] && v.comptes[p.id].manquantes !== 0);
@@ -622,6 +687,7 @@ const Stupefiants = (() => {
     if (!zone || zone.hidden) return;
     zone.innerHTML = '';
     formulaire = null;
+    derniere = null;
     historique = null;
     zone.append(el('h1', { texte: 'Stupéfiants' }),
       el('p', { classe: 'consigne', texte: 'Comptez les unités pleines du coffre, indiquez celles identifiées sur papier, répondez aux contrôles puis signez.' }),
@@ -632,13 +698,9 @@ const Stupefiants = (() => {
     if (!donnees) { if (!erreur) zone.append(el('p', { classe: 'message', texte: 'Chargement…' })); return; }
     if (!saisie) initialiserSaisie();
 
-    const derniere = (donnees.historique || [])[0];
-    if (derniere) {
-      zone.append(el('p', { classe: 'reg-dernier', texte: `Dernière vérification : ${dateFr(derniere.jour)} à ${heureFr(derniere.le)} (${derniere.signataire || derniere.par}), ${estConforme(derniere) ? '✓ conforme' : '⚠ non conforme'}` }));
-    }
-    if (App.fileAttente().some((e) => e.action === 'enregistrerStupefiants')) {
-      zone.append(el('p', { classe: 'reg-dernier', texte: 'Une vérification attend le réseau pour partir.' }));
-    }
+    derniere = el('div');
+    zone.append(derniere);
+    rendreDerniere();
 
     const produits = donnees.produits.map(ligneProduit);
     const controles = donnees.controles.map(ligneControle);
@@ -704,6 +766,11 @@ const Stupefiants = (() => {
       try { localStorage.removeItem(CLE_BROUILLON); } catch (e) { /* stockage indisponible */ }
     },
     /** Synchronisation entre appareils (synchro.js) : relit l'historique ; la saisie en cours est gardée. */
-    actualiser() { return zone && !zone.hidden ? (onglet === 'semaine' ? chargerSemaine() : charger()) : null; },
+    actualiser() {
+      if (!zone) return null;
+      if (zone.hidden) return relireDonnees();
+      return onglet === 'semaine' ? Promise.all([chargerSemaine(), relireDonnees()]) : charger();
+    },
+    etatDuJour,
   };
 })();
