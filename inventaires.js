@@ -3940,6 +3940,7 @@ const Inventaires = (() => {
     const lecture = el('p', { classe: 'lecture', role: 'status', texte: qr ? 'Ouverture de la caméra…' : 'Approchez la puce NFC du dos du téléphone.' });
     let flux = null;
     let fini = false;
+    let echecNfc = ''; // cause d'un échec NFC, gardée à l'écran quand la caméra démarre ensuite
     const arretNfc = new AbortController();
     const cacherCible = nfc ? CibleNfc.montrer() : () => {};
     const fermer = () => {
@@ -3982,7 +3983,7 @@ const Inventaires = (() => {
         const tout = [...e.message.records].map((x) => { try { return new TextDecoder(x.encoding || 'utf-8').decode(x.data); } catch (err) { return ''; } }).join('\n');
         lu(t || e.serialNumber, tout);
       });
-      lecteur.scan({ signal: arretNfc.signal }).catch(() => { if (!qr) lecture.textContent = 'NFC refusé ou désactivé : activez le NFC, ou annulez et saisissez la valeur.'; });
+      CibleNfc.lancer(lecteur, arretNfc.signal, (cause) => { echecNfc = `${cause} ${qr ? 'Le QR code reste lisible.' : 'Sinon, annulez et saisissez la valeur.'}`; lecture.textContent = echecNfc; });
     }
     if (!qr) return;
     try {
@@ -3990,7 +3991,7 @@ const Inventaires = (() => {
       if (fini) { flux.getTracks().forEach((t) => t.stop()); return; }
       video.srcObject = flux;
       await video.play();
-      lecture.textContent = '';
+      lecture.textContent = echecNfc;
       const formats = BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : undefined;
       const det = formats && formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
       const boucle = async () => {
@@ -9474,7 +9475,7 @@ const Inventaires = (() => {
         recent.set(`nfc:${code}`, maintenant);
         ajouter(code, recs.map(dec).join('\n'));
       });
-      lecteur.scan({ signal: arretNfc.signal }).catch(() => { /* NFC refusé ou éteint : les autres moyens restent possibles */ });
+      CibleNfc.lancer(lecteur, arretNfc.signal, (cause) => annonce(`${cause} Les autres moyens restent possibles.`, 'erreur'));
     }
 
     // Choix dans la liste des appareils du suivi du matériel (ceux qui ne sont pas encore scannés).
@@ -11571,6 +11572,7 @@ const Inventaires = (() => {
       ecran.remove();
       document.body.classList.remove('camera-ouverte');
     };
+    let echecNfc = ''; // cause d'un échec NFC, gardée à l'écran quand la caméra démarre ensuite
     let dernierRefus = ''; // la caméra relit le même code plusieurs fois par seconde : une seule vibration
     const trouve = (texte) => {
       if (!fini && texte !== dernierRefus) Scannette.vibrer();
@@ -11597,7 +11599,7 @@ const Inventaires = (() => {
         if (fini) { f.getTracks().forEach((t) => t.stop()); return; }
         flux = f;
         video.srcObject = f;
-        lecture.textContent = 'Recherche du QR code…';
+        lecture.textContent = echecNfc || 'Recherche du QR code…';
         let occupe = false;
         minuterie = setInterval(async () => {
           if (occupe || video.readyState < 2) return;
@@ -11619,7 +11621,7 @@ const Inventaires = (() => {
         const textes = [...e.message.records].filter((r) => r.recordType === 'text').map((r) => { try { return new TextDecoder(r.encoding || 'utf-8').decode(r.data); } catch (err) { return ''; } });
         trouve(/#inv=/.test(lien) || !surAutre ? lien : [lien, ...textes].filter(Boolean).join(' '));
       });
-      lecteur.scan({ signal: arretNfc.signal }).catch(() => { /* NFC refusé ou éteint : le QR code reste possible */ });
+      CibleNfc.lancer(lecteur, arretNfc.signal, (cause) => { echecNfc = qr ? `${cause} Le QR code reste lisible.` : cause; lecture.textContent = echecNfc; });
     }
   }
 
