@@ -519,12 +519,12 @@ async function envoyerFileAttente(silencieux = false) {
       marquerReseau(true);
       if (rep.reconnecter) { reconnecter = true; break; } // session expirée : les entrées restent, envoyées après reconnexion
       if (rep.ok) {
-        if (suivante.action === 'envoyerFicheRegulation') Regulation.surConfirmee(suivante, rep);
+        const avisFiche = suivante.action === 'envoyerFicheRegulation' && Regulation.surConfirmee(suivante, rep); // avis affiché sur la page de la fiche
         Departs.surEnvoye(suivante); // avant de quitter la file : le dossier ne disparaît pas le temps de relire le mur
         fileAttente.ecrire(fileAttente.lire().filter((e) => e.id !== suivante.id));
         if (suivante.depart) infosEnvoyees = true;
         envoyees += 1;
-        if (rep.avertissement) avertissement = rep.avertissement;
+        if (rep.avertissement && !avisFiche) avertissement = rep.avertissement;
         // Désarmement / réarmement : péremptions déplacées sur le serveur → inventaires rechargés, bilan affiché.
         if (['changerArmement', 'contenuDesarme', 'supprimerCaisse'].includes(suivante.action)) {
           armementEnvoye = true;
