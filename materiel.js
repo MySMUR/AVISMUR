@@ -3051,9 +3051,9 @@ const Materiel = (() => {
         sortie.textContent = 'Puce lue, mais aucun appareil de la base ne correspond.';
         sortie.className = 'message erreur';
       });
-      await lecteur.scan({ signal: arret.signal });
+      await CibleNfc.lancer(lecteur, arret.signal, (cause) => { sortie.textContent = cause; sortie.className = 'message erreur'; });
     } catch (e) {
-      sortie.textContent = 'NFC refusé ou désactivé sur ce téléphone.';
+      sortie.textContent = 'Lecture NFC impossible sur ce téléphone.';
       sortie.className = 'message erreur';
     }
   }

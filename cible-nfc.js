@@ -6,6 +6,7 @@
  *
  *   const cacher = CibleNfc.montrer();   // pendant le scan ; cacher() à la fin
  *   CibleNfc.lien()                      // bouton « Placer / Déplacer la cible NFC », à mettre sur l'écran de scan
+ *   CibleNfc.lancer(lecteur, signal, surEchec)   // scan(), avec la cause en clair en cas d'échec
  *   CibleNfc.enReglage()                 // vrai pendant le réglage : les lecteurs ignorent alors les puces lues
  */
 const CibleNfc = (() => {
@@ -42,6 +43,26 @@ const CibleNfc = (() => {
   const anneau = (classe) => el('div', { classe: `cible-nfc ${classe}`, 'aria-hidden': 'true' },
     el('span', { classe: 'cible-nfc-centre' }), el('span', { classe: 'cible-nfc-texte', texte: 'NFC' }));
   const placerAnneau = (n, p) => { n.style.left = `${p.x * 100}%`; n.style.top = `${p.y * 100}%`; };
+
+  // ---------- Échec d'une lecture ----------
+  const ILLISIBLE = 'Puce détectée mais illisible : gardez-la immobile contre le téléphone. Si cela persiste, la puce est abîmée ou non compatible.';
+  /** Cause d'un échec de scan(), en clair ('' si la lecture a simplement été arrêtée). */
+  function causeEchec(e) {
+    const nom = (e && e.name) || '';
+    if (nom === 'AbortError') return '';
+    if (nom === 'NotAllowedError') return 'NFC non autorisé : autorisez le NFC pour MySMUR dans les réglages du site (Chrome).';
+    if (nom === 'NotReadableError') return 'NFC éteint : activez-le dans les réglages du téléphone, puis recommencez.';
+    if (nom === 'NotSupportedError') return 'NFC indisponible : ce téléphone n\'a pas de lecteur NFC, ou il ne répond pas.';
+    return `Lecture NFC impossible${nom ? ` (${nom})` : ''}.`;
+  }
+  /** Lance la lecture ; surEchec(texte) reçoit la cause si elle ne démarre pas, ou si une puce est illisible. */
+  function lancer(lecteur, signal, surEchec) {
+    lecteur.addEventListener('readingerror', () => { if (!signal.aborted && !reglage) surEchec(ILLISIBLE); });
+    return lecteur.scan({ signal }).catch((e) => {
+      const cause = causeEchec(e);
+      if (cause && !signal.aborted) surEchec(cause);
+    });
+  }
 
   // ---------- Affichage pendant un scan ----------
   // Élément « popover » : il passe au premier plan, y compris au-dessus des fenêtres modales (<dialog>).
@@ -180,5 +201,5 @@ const CibleNfc = (() => {
     });
   }
 
-  return { montrer, lien, placer, enReglage: () => reglage, disponible: dispo };
+  return { montrer, lien, placer, lancer, enReglage: () => reglage, disponible: dispo };
 })();
