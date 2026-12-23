@@ -422,7 +422,16 @@ const fileAttente = {
   ecrire(elements) {
     localStorage.setItem(CLE_FILE, JSON.stringify(elements));
   },
+  /** Saisies de l'agent connecté, les seules envoyées : le serveur les signe du nom de la session. */
+  miennes() { return this.lire().filter(estAMoi); },
+  /** Saisies d'un autre agent sur cet appareil : elles partiront quand il s'y reconnectera. */
+  desAutres() { return this.lire().filter((e) => !estAMoi(e)); },
 };
+
+const agentCourant = () => (session.lire() || appareil.lire() || {}).identifiant || '';
+const memeAgent = (a, b) => String(a).trim().toUpperCase() === String(b).trim().toUpperCase();
+/** Sans auteur noté (saisie gardée par une ancienne version) : envoyée comme avant. */
+function estAMoi(e) { return !e.agent || memeAgent(e.agent, agentCourant()); }
 
 function identifiantUnique() {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -445,7 +454,7 @@ function programmerRelance() {
 
 /** Renvoie ce qui attend, sans l'animation de chargement : l'agent n'a rien demandé. */
 function relancerEnvoi() {
-  if (!document.body.classList.contains('connecte') || !fileAttente.lire().length) return;
+  if (!document.body.classList.contains('connecte') || !fileAttente.miennes().length) return;
   if (!navigator.onLine) { programmerRelance(); return; }
   envoyerFileAttente(true);
 }
@@ -459,7 +468,7 @@ async function envoyerFileAttente(silencieux = false) {
   if (envoiEnCours) return { refusees: new Map(), occupe: true };
   envoiEnCours = true;
   clearTimeout(minuterieRelance);
-  const nb = fileAttente.lire().length;
+  const nb = fileAttente.miennes().length;
   const finAnim = nb && !silencieux ? chargement.debut(nb > 1 ? `Envoi de ${nb} enregistrements…` : 'Envoi en cours…') : () => {};
   const finIcone = nb ? Synchro.debut() : () => {};
   const fin = () => { finAnim(); finIcone(); };
@@ -479,7 +488,7 @@ async function envoyerFileAttente(silencieux = false) {
   const envoyer = (action, charge) => appeler(action, charge, DELAI_ENVOI_MS);
   try {
     let suivante;
-    while ((suivante = fileAttente.lire().find((e) => !refusees.has(e.id)))) {
+    while ((suivante = fileAttente.miennes().find((e) => !refusees.has(e.id)))) {
       let rep;
       try {
         if (suivante.donnees) { // mur d'informations (creerInfo, terminerInfo) ; suivi du matériel (Materiel.actions)
@@ -557,12 +566,12 @@ async function envoyerFileAttente(silencieux = false) {
     fin();
   }
   if (envoyees) essaisRates = 0;
-  const aRelancer = fileAttente.lire().some((e) => !refusees.has(e.id) || refusPassager(refusees.get(e.id)));
+  const aRelancer = fileAttente.miennes().some((e) => !refusees.has(e.id) || refusPassager(refusees.get(e.id)));
   if (aRelancer) programmerRelance(); else essaisRates = 0;
   if (messagesEnvoyes) Messages.actualiser();
   if (stupefiantsEnvoyes) Stupefiants.actualiser();
   if (envoyees) chargerReleves();
-  if (envoyees || !silencieux) bilanEnvoi({ envoyees, restantes: fileAttente.lire().length, erreurServeur, avertissement });
+  if (envoyees || !silencieux) bilanEnvoi({ envoyees, restantes: fileAttente.miennes().length, erreurServeur, avertissement });
   if (messagesArmement.length) {
     $('statut').textContent = messagesArmement.join(' ');
     $('statut').className = 'message succes';
@@ -586,6 +595,11 @@ function bilanEnvoi({ envoyees, restantes, erreurServeur, avertissement }) {
   if (erreurServeur) pieces.push(`Refusée par le serveur : ${erreurServeur}`);
   // Check-list bien enregistrée, mais l'ancien Sheet n'a pas suivi : à signaler à l'administrateur.
   if (avertissement) pieces.push(`Attention : ${avertissement}.`);
+  const autres = fileAttente.desAutres();
+  if (autres.length) {
+    const noms = [...new Set(autres.map((e) => e.agent))].join(', ');
+    pieces.push(`${autres.length} enregistrement(s) de ${noms} attendent sur cet appareil : ils partiront à sa prochaine connexion ici.`);
+  }
   if (!pieces.length) return;
   $('statut').textContent = pieces.join(' ');
   $('statut').className = erreurServeur || avertissement ? 'message erreur' : (restantes ? 'message' : 'message succes');
@@ -700,8 +714,19 @@ document.querySelectorAll('.voir').forEach((bouton) => {
   });
 });
 
+/** Avant de se déconnecter : essaie d'envoyer ce qui attend (10 s au plus), puis prévient s'il en reste. */
+async function quitterSansOublier() {
+  if (!fileAttente.miennes().length) return true;
+  if (navigator.onLine) {
+    await Promise.race([envoyerFileAttente().catch(() => {}), new Promise((ok) => { setTimeout(ok, 10000); })]);
+  }
+  const n = fileAttente.miennes().length;
+  return !n || window.confirm(`${n} enregistrement(s) ne sont pas encore envoyés.\n\nIls restent sur cet appareil et partiront seulement quand vous vous y reconnecterez. Se déconnecter quand même ?`);
+}
+
 $('deconnexion').addEventListener('click', async () => {
   const enSimulation = Simulation.actif();
+  if (!enSimulation && !(await quitterSansOublier())) return;
   if (enSimulation) await Simulation.sortir({ confirmer: false, recharger: false }); // la journée simulée est effacée
   const enregistre = appareil.lire();
   await Audience.surDeconnexion(); // dernier écran et événements en attente, tant que la session existe
@@ -759,7 +784,7 @@ function retirerDeFile(id) {
 function mettreEnFile(saisie) {
   try {
     const elements = fileAttente.lire();
-    elements.push({ id: identifiantUnique(), date: new Date().toISOString(), ...saisie });
+    elements.push({ id: identifiantUnique(), date: new Date().toISOString(), ...saisie, agent: saisie.agent || agentCourant() });
     fileAttente.ecrire(elements);
   } catch (err) {
     statut('Non enregistré : la mémoire de l\'appareil est pleine (trop de photos en attente ?).', 'erreur');

@@ -1,7 +1,7 @@
 // À incrémenter à chaque mise à jour, avec les ?v= de index.html.
-const CACHE = 'avismur-v533';
+const CACHE = 'avismur-v534';
 const FICHIERS = [
-  './', 'index.html', 'focus-garde.js?v=1', 'style.css?v=208', 'app.js?v=100', 'simulation.js?v=10', 'regulation.js?v=22', 'desarmement.js?v=8', 'personnel.js?v=6', 'config.js?v=6', 'checklists.js?v=18', 'ambulancier.js?v=34', 'actions.js?v=19', 'config-admin.js?v=9', 'utilisateurs.js?v=14', 'audience.js?v=2', 'parc.js?v=18', 'compteur.js?v=5', 'traceurs.js?v=2', 'inventaires.js?v=167', 'lib/zxing.min.js?v=1', 'departs.js?v=6', 'infos.js?v=31', 'materiel.js?v=60', 'profil.js?v=7', 'annuaire.js?v=8', 'messages.js?v=3', 'fluides.js?v=3', 'sterilisation.js?v=4', 'stupefiants.js?v=7', 'meteo.js?v=2', 'fraicheur.js?v=2', 'synchro.js?v=2', 'lib/qrcode.js?v=1', 'lib/barcode-polyfill.js?v=2', 'lib/jsQR.js?v=1', 'recadrage.js?v=5', 'detourage.js?v=3', 'camera.js?v=1', 'scannette.js?v=2', 'cible-nfc.js?v=3', 'lib/jszip.min.js?v=1', 'lib/listing-word.js?v=2', 'lib/pannellum.js?v=1', 'lib/pannellum.css?v=1', 
+  './', 'index.html', 'focus-garde.js?v=1', 'style.css?v=208', 'app.js?v=101', 'simulation.js?v=11', 'regulation.js?v=22', 'desarmement.js?v=8', 'personnel.js?v=6', 'config.js?v=6', 'checklists.js?v=18', 'ambulancier.js?v=34', 'actions.js?v=19', 'config-admin.js?v=9', 'utilisateurs.js?v=14', 'audience.js?v=2', 'parc.js?v=18', 'compteur.js?v=5', 'traceurs.js?v=2', 'inventaires.js?v=167', 'lib/zxing.min.js?v=1', 'departs.js?v=6', 'infos.js?v=31', 'materiel.js?v=60', 'profil.js?v=7', 'annuaire.js?v=8', 'messages.js?v=3', 'fluides.js?v=3', 'sterilisation.js?v=4', 'stupefiants.js?v=7', 'meteo.js?v=2', 'fraicheur.js?v=2', 'synchro.js?v=3', 'lib/qrcode.js?v=1', 'lib/barcode-polyfill.js?v=2', 'lib/jsQR.js?v=1', 'recadrage.js?v=5', 'detourage.js?v=3', 'camera.js?v=1', 'scannette.js?v=2', 'cible-nfc.js?v=3', 'lib/jszip.min.js?v=1', 'lib/listing-word.js?v=2', 'lib/pannellum.js?v=1', 'lib/pannellum.css?v=1', 
   'manifest.webmanifest',
   'img/logo-smur.png', 'img/logo-cha.png', 'img/logo-cha-complet.png', 'img/badge-96.png', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png',
   'img/vues/jumpy_gauche.svg', 'img/vues/jumpy_droite.svg', 'img/vues/jumpy_avant.svg', 'img/vues/jumpy_arriere.svg',
@@ -27,22 +27,66 @@ self.addEventListener('activate', (e) => {
 });
 
 // Réseau d'abord, en revalidant toujours auprès du serveur (pas de copie périmée du navigateur).
-// Hors ligne : la dernière version en cache. Les appels à l'API ne passent jamais par le cache.
+// Réseau coupé, ou fichier pas entièrement reçu en 3 s (zone blanche, réseau très faible) : la copie en cache.
+// Le téléchargement continue en arrière-plan et met le cache à jour pour la fois suivante.
+// Les appels à l'API ne passent jamais par le cache.
+const DELAI_RESEAU_MS = 3000;
+const DUREE_SECOURS_MS = 30000; // après un délai dépassé, les fichiers suivants viennent tout de suite du cache
+let secoursJusqua = 0;
+
+/** Fichier du réseau, une fois entièrement reçu et rangé dans le cache. */
+async function duReseau(requete) {
+  const r = await fetch(requete, { cache: 'no-cache' });
+  if (r.ok) {
+    const copie = r.clone();
+    await caches.open(CACHE).then((c) => c.put(requete, copie)).catch(() => { /* cache plein : on sert quand même */ });
+  }
+  return r;
+}
+
+/**
+ * La page a reçu une copie : on la prévient, puis on lui dit si le site avait plus récent (étiquette ETag différente)
+ * une fois le fichier téléchargé. Elle se recharge alors d'elle-même (synchro.js) : l'agent ne reste pas sur l'ancienne version.
+ */
+async function suivreCopie(idPage, copie, reseau) {
+  const prevenir = async (type) => { const c = idPage && await self.clients.get(idPage); if (c) c.postMessage({ type }); };
+  const etiquette = (r) => r.headers.get('etag') || r.headers.get('last-modified') || '';
+  await prevenir('copie-servie');
+  const r = await reseau;
+  if (r.ok && etiquette(r) && etiquette(r) !== etiquette(copie)) await prevenir('appli-perimee');
+}
+
+async function repondre(requete, reseau, surCopie) {
+  const copie = await caches.open(CACHE).then((c) => c.match(requete)).catch(() => undefined);
+  if (!copie) return reseau; // jamais téléchargé : il faut attendre le réseau
+  if (requete.mode === 'navigate') secoursJusqua = 0; // nouvelle ouverture : le réseau a de nouveau sa chance
+  if (Date.now() < secoursJusqua) { surCopie(copie); return copie; }
+  let minuterie;
+  const delai = new Promise((ok) => {
+    minuterie = setTimeout(() => { secoursJusqua = Date.now() + DUREE_SECOURS_MS; surCopie(copie); ok(copie); }, DELAI_RESEAU_MS);
+  });
+  try {
+    return await Promise.race([reseau, delai]);
+  } catch (err) {
+    surCopie(copie);
+    return copie; // hors ligne
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   // Seuls les fichiers de l'application passent par le cache ; le reste (API, polices,
   // moteur de lecture du compteur) va directement au réseau.
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then((r) => {
-        if (r.ok) {
-          const copie = r.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copie));
-        }
-        return r;
-      })
-      .catch(() => caches.open(CACHE).then((c) => c.match(e.request)))
-  );
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // sw.js sert à connaître la version publiée (synchro.js) : jamais de copie.
+  if (url.pathname.endsWith('/sw.js')) return;
+  const reseau = duReseau(e.request);
+  let copie = null;
+  const reponse = repondre(e.request, reseau, (c) => { copie = c.clone(); });
+  e.waitUntil(reponse.then(() => (copie ? suivreCopie(e.resultingClientId || e.clientId, copie, reseau) : reseau)).catch(() => { /* hors ligne */ }));
+  e.respondWith(reponse);
 });
 
 // ---------- Notifications push (mur d'informations, voir infos.js et Push.gs du backend) ----------

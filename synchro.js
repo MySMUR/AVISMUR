@@ -24,6 +24,8 @@ const Synchro = (() => {
   let versionChargee = 0; // version de l'appli au chargement de la page
   let nouvelleVersion = false;
   let derniereActivite = Date.now();
+  let touche = false; // l'agent a touché l'écran depuis l'ouverture
+  let copieServie = false; // réseau trop lent à l'ouverture : l'appli vient de la copie de l'appareil (sw.js)
 
   // ---------- Icône (bouton du menu, bandeau) ----------
   let actives = 0;
@@ -120,8 +122,9 @@ const Synchro = (() => {
   /** Recharge la page sur la même rubrique, si l'agent ne fait rien (ni saisie, ni fenêtre, ni envoi en cours). */
   function rechargerSiPossible(retourPremierPlan = false) {
     if (!nouvelleVersion || !options || document.visibilityState !== 'visible') return;
-    if (occupe() || options.envoiEnCours()) return;
-    if (!retourPremierPlan && Date.now() - derniereActivite < INACTIF_MS) return;
+    // Écran pas encore touché : le champ de connexion, actif d'office, ne compte pas comme une saisie.
+    if ((touche && occupe()) || options.envoiEnCours()) return;
+    if (!retourPremierPlan && touche && Date.now() - derniereActivite < INACTIF_MS) return;
     try {
       sessionStorage.setItem(CLE_REPRISE, JSON.stringify({ vue: options.vue(), hash: location.hash, scroll: window.scrollY, le: Date.now() }));
     } catch (e) { /* stockage indisponible : on rouvrira l'accueil */ }
@@ -152,6 +155,16 @@ const Synchro = (() => {
         versionChargee = cles.filter((c) => /^avismur-v\d+$/.test(c)).map((c) => Number(c.split('-v')[1])).sort((a, b) => b - a)[0] || 0;
       }).catch(() => {});
     });
+    // Appli ouverte depuis la copie de l'appareil alors qu'une version plus récente est publiée : on recharge dès que
+    // possible (tout de suite si l'agent n'a encore rien touché, sinon comme pour toute mise à jour).
+    if ('serviceWorker' in navigator) {
+      const perimee = () => { nouvelleVersion = true; rechargerSiPossible(); };
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'copie-servie') copieServie = true;
+        if (e.data && e.data.type === 'appli-perimee') { clearTimeout(perimee.minuterie); perimee.minuterie = setTimeout(perimee, 1500); } // plusieurs fichiers : un seul rechargement
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (copieServie) perimee(); });
+    }
     setInterval(verifier, PERIODE_MS);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
@@ -159,7 +172,7 @@ const Synchro = (() => {
       verifier();
     });
     window.addEventListener('online', () => setTimeout(verifier, 3000)); // après l'envoi de la file d'attente
-    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => window.addEventListener(t, () => { derniereActivite = Date.now(); }, { passive: true, capture: true }));
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => window.addEventListener(t, () => { derniereActivite = Date.now(); touche = true; }, { passive: true, capture: true }));
     // Fin d'une saisie : on relit tout de suite ce qui attendait.
     document.addEventListener('focusout', () => setTimeout(() => { if (enAttente.size && actif()) relire(); }, 1500));
     document.addEventListener('close', () => setTimeout(() => { if (enAttente.size && actif()) relire(); }, 500), true);

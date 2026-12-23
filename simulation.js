@@ -178,7 +178,7 @@ const Simulation = (() => {
    */
   function debloquerFile(bilan) {
     return new Promise((resoudre) => {
-      const file = fileAttente.lire();
+      const file = fileAttente.miennes(); // celles d'un autre agent attendent sa reconnexion
       const refusees = file.filter((e) => bilan.refusees && bilan.refusees.has(e.id));
       const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       let cause = 'Ils n\'ont pas pu être envoyés au serveur.';
@@ -210,7 +210,7 @@ const Simulation = (() => {
           if (!window.confirm('Supprimer définitivement ces enregistrements refusés ?')) { resoudre(false); return; }
           const ids = new Set(refusees.map((e) => e.id));
           fileAttente.ecrire(fileAttente.lire().filter((e) => !ids.has(e.id)));
-          const reste = fileAttente.lire().length;
+          const reste = fileAttente.miennes().length;
           if (reste) signaler(`${reste} enregistrement(s) attendent encore d'être envoyés : le mode simulation sera disponible une fois qu'ils seront partis.`);
           else signaler('Enregistrements refusés supprimés.', 'message');
           resoudre(!reste);
@@ -232,7 +232,7 @@ const Simulation = (() => {
     if (!mode) return;
     // Ce qui attend sur l'appareil part d'abord pour de vrai.
     const bilan = (await envoyerFileAttente()) || { refusees: new Map() };
-    if (fileAttente.lire().length && !(await debloquerFile(bilan))) return;
+    if (fileAttente.miennes().length && !(await debloquerFile(bilan))) return;
     const fin = chargement.debut('Préparation de la journée simulée…');
     let rep;
     try {
