@@ -4673,3 +4673,16 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 .info-miniature.chargement .info-miniature-img { visibility: hidden; }
 .info-miniature-nb { position: absolute; right: 0; bottom: 0; padding: 0 0.3rem; font-size: 0.75rem; font-weight: 700; color: #fff; background: rgba(16, 37, 66, 0.85); border-top-left-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .info-miniature.chargement { animation: none; } }
+
+/* ---------- Mur : appareil concerné par une panne ---------- */
+.appareil-choix { display: grid; gap: 0.5rem; }
+.appareil-choix .info-note:empty { display: none; }
+.appareil-liste { display: grid; gap: 0.4rem; }
+.appareil-proposition, .appareil-choisi {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; min-height: 2.75rem; padding: 0.5rem 0.8rem;
+  font: inherit; text-align: left; color: inherit; background: #fff; border: 2px solid var(--trait); border-radius: 10px;
+}
+.appareil-proposition { flex-direction: column; align-items: flex-start; gap: 0.1rem; cursor: pointer; }
+.appareil-proposition:hover, .appareil-choisi { border-color: var(--bleu); }
+.appareil-choisi > span { display: grid; gap: 0.1rem; }
+.appareil-choix small { color: var(--gris); }

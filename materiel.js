@@ -242,6 +242,36 @@ const Materiel = (() => {
   /** « Scope Corpuls3 n° 2 » : type, modèle puis n° interne SMUR. */
   const nomAppareil = (f) => [f.type || 'Matériel', f.modele, f.numInterne && `n° ${f.numInterne}`].filter(Boolean).join(' ');
 
+  // ---------- Choix d'un appareil depuis le mur (infos.js) ----------
+  const dejaParti = (f) => f.statut === 'En maintenance' || Boolean(Departs.ouvertPour('M', f.id));
+  const pourChoix = (f) => ({ id: f.id, nom: nomAppareil(f), numBiomed: String(f.numBiomed || ''), statut: f.statut || '', dejaParti: dejaParti(f) });
+  /**
+   * « Touch 7 N°3 » → Scope/défibrillateur Schiller Touch 7 n° 3. Un n° biomed ou de série écrit en entier suffit ; sinon il
+   * faut un mot du modèle ou du type, et le n° interne départage. Ce n'est qu'une proposition : l'agent confirme toujours.
+   */
+  function reconnaitreAppareils(texte) {
+    const mots = normaliser(texte).split(/[^a-z0-9]+/).filter(Boolean);
+    const liste = fiches().filter(enService);
+    const exact = liste.filter((f) => [f.numBiomed, f.numSerie].some((n) => n && String(n).length >= 5 && mots.includes(normaliser(n))));
+    if (exact.length) return exact.map(pourChoix);
+    const morceaux = (liste1) => liste1.flatMap((m) => m.match(/[a-z]+|\d+/g) || []);
+    const connus = new Set([...mots, ...morceaux(mots)]);
+    const nombres = morceaux(mots).filter((m) => /^\d+$/.test(m)).map(Number);
+    const notes = liste.map((f) => {
+      const decouper = (t) => normaliser(t).split(/[^a-z0-9]+/).filter(Boolean);
+      const touches = (t) => new Set([...decouper(t), ...morceaux(decouper(t))].filter((m) => m.length >= 3 && connus.has(m) && /[a-z]/.test(m))).size;
+      const nom = touches(f.modele || '') * 2 + touches(f.type || '');
+      // Nombres du titre qui n'appartiennent pas au modèle (« Touch 7 n° 3 » : il reste 3).
+      const restants = nombres.slice();
+      morceaux(decouper(f.modele || '')).filter((m) => /^\d+$/.test(m)).forEach((m) => { const i = restants.indexOf(Number(m)); if (i !== -1) restants.splice(i, 1); });
+      return { f, nom, numero: /^\d+$/.test(String(f.numInterne || '')) && restants.includes(Number(f.numInterne)) };
+    }).filter((x) => x.nom);
+    const numerotes = notes.filter((x) => x.numero);
+    const gardes = numerotes.length ? numerotes : notes;
+    const mieux = Math.max(0, ...gardes.map((x) => x.nom));
+    return gardes.filter((x) => x.nom === mieux).map((x) => pourChoix(x.f));
+  }
+
   // ---------- Photos ----------
   // Gardées sur l'appareil (IndexedDB) pour l'affichage hors ligne ; téléchargées une fois depuis le serveur.
   const PHOTO_MAX = 1500000; // caractères base64 acceptés par le serveur
@@ -3578,6 +3608,37 @@ const Materiel = (() => {
     appareils() {
       return fiches().filter(enService)
         .map((f) => ({ id: f.id, type: f.type || '', modele: f.modele || '', numInterne: f.numInterne || '', numSerie: f.numSerie || '', numBiomed: f.numBiomed || '', pret: f.pret || '' }));
+    },
+    /** Appareils dont parle un texte libre (titre d'une information), pour proposer le rattachement (infos.js). */
+    reconnaitre(texte) { return reconnaitreAppareils(texte); },
+    /** Appareils en service dont la fiche contient tous les mots cherchés (type, modèle, n° interne, biomed, série, prêt). */
+    chercher(texte) {
+      const mots = normaliser(texte).split(/[^a-z0-9&]+/).filter((m) => m && m !== 'n');
+      if (!mots.length) return [];
+      return fiches().filter(enService).map((f) => {
+        const fiche = normaliser([nomAppareil(f), f.numBiomed, f.numSerie, f.pret].filter(Boolean).join(' '));
+        const entiers = fiche.split(/[^a-z0-9&]+/);
+        return { f, trouve: mots.every((m) => fiche.includes(m)), exacts: mots.filter((m) => entiers.includes(m)).length };
+      }).filter((x) => x.trouve).sort((a, b) => b.exacts - a.exacts) // « Injectomat 1 » : le n° 1 avant le n° 10
+        .map((x) => pourChoix(x.f));
+    },
+    /** Statut et départ en cours à jour d'un appareil choisi ; null s'il est inconnu. */
+    pourChoix(id) { const f = fiches().find((x) => x.id === id); return f ? pourChoix(f) : null; },
+    /**
+     * Panne publiée sur le mur, ou information du mur rattachée après coup : entrée dans la main courante, et départ au
+     * biomédical si demandé (mêmes règles que « Signaler un problème »). Renvoie l'origine à donner à l'information ; '' si échec.
+     */
+    signalerDepuisMur(id, { description, date = aujourdhui(), amener = false, photo = '' }) {
+      const f = fiches().find((x) => x.id === id);
+      if (!f) return '';
+      const aAmener = amener && !dejaParti(f);
+      const ref = window.App.identifiantUnique();
+      const texte = description.trim().slice(0, 800);
+      const ok = enfiler('signalerMateriel', {
+        materiel: f.id, date, type: 'Panne signalée', description: aAmener ? `${texte}\nÀ amener au service biomédical.` : texte,
+        statut: aAmener ? 'En panne' : '', destination: '', photoDonnees: photo, duMur: true, ...departBiomed(f, aAmener, 'Panne'),
+      }, ref);
+      return ok ? Departs.reference('M', f.id, ref) : '';
     },
     /** N° biomed par identifiant d'appareil (y compris réformés), pour les informations du mur. */
     numerosBiomed() { return new Map(fiches().filter((f) => f.numBiomed).map((f) => [f.id, f.numBiomed])); },
