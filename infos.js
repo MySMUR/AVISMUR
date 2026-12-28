@@ -24,8 +24,11 @@
  * dossier, ne peut pas être clôturée avant le retour, et se clôt toute seule ensuite. Ses commentaires restent visibles dans
  * l'historique de l'appareil ou du véhicule, sous l'entrée d'origine (champ « origine »).
  *
+ * Panne : l'appareil concerné est proposé d'après le titre (champAppareil). S'il est choisi, la panne est notée dans sa main
+ * courante et l'information y est rattachée. Une panne publiée sans appareil porte le bouton « Rattacher à un appareil ».
+ *
  * Hors ligne : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin
- * passe par la file d'attente de app.js (actions « creerInfo », « terminerInfo », « commenterInfo »,
+ * passe par la file d'attente de app.js (actions « creerInfo », « terminerInfo », « rattacherInfo », « commenterInfo »,
  * « modifierCommentaire », « supprimerCommentaire »). Backend : Infos.gs, CommentairesInfos.gs, PiecesJointes.gs et Push.gs (dépôt AVISMUR-backend).
  */
 const Infos = (() => {
@@ -169,6 +172,9 @@ const Infos = (() => {
     }));
     const fins = {};
     file.filter((e) => e.action === 'terminerInfo').forEach((e) => { fins[e.donnees.id] = e; });
+    // Appareil rattaché depuis cet appareil, pas encore envoyé.
+    const rattachements = {};
+    file.filter((e) => e.action === 'rattacherInfo').forEach((e) => { rattachements[e.donnees.id] = e.donnees; });
     // Suivi biomédical : étapes déjà validées sur cet appareil, pas encore envoyées au serveur.
     const etapes = {};
     file.filter((e) => e.action === 'avancerSuiviBiomed').forEach((e) => { etapes[e.donnees.id] = e; });
@@ -180,7 +186,8 @@ const Infos = (() => {
     file.filter((e) => e.action === 'enregistrerSterilisation' && e.donnees && ['envoi', 'reception'].includes(e.donnees.operation))
       .forEach((e) => { steril[e.donnees.kit] = e; });
     return mur.infos.concat(locales).map((i0) => {
-      let i = selonDepart(i0);
+      const r = !i0.materiel && rattachements[i0.id];
+      let i = selonDepart(r ? { ...i0, materiel: r.materiel, origine: r.origine, suiviEnAttente: true } : i0);
       const es = i.kit && steril[i.kit];
       if (es && ORDRE_STERIL.indexOf(i.suivi) !== -1) {
         const cibleS = es.donnees.operation === 'reception' ? 'steril-recupere' : 'steril-en-cours';
@@ -708,7 +715,7 @@ const Infos = (() => {
     const biomed = numeroBiomed(info, dep);
     // La ligne du texte qui répète le n° déjà affiché sous le titre n'est pas reprise.
     const texte = (info.texte || '').split('\n').filter((l) => !biomed || l.trim() !== `N° biomed : ${biomed}`).join('\n').trim();
-    const enConfirmation = confirmerFin === info.id && !departEnCours;
+    const enConfirmation = confirmerFin === info.id && (!departEnCours || info.enAttente);
     const pastilles = [];
     if (info.importance === 'urgente') pastilles.push(el('span', { classe: 'info-pastille urgente', texte: 'Urgent' }));
     else if (info.importance === 'importante') pastilles.push(el('span', { classe: 'info-pastille importante', texte: 'Important' }));
@@ -763,6 +770,7 @@ const Infos = (() => {
         boutonCommentaires,
         boutonSuivi(info),
         departEnCours ? Departs.boutons(dep, rendre) : null,
+        peutRattacher(info, st) ? el('button', { type: 'button', classe: 'info-bouton info-bouton-suivi', texte: 'Rattacher à un appareil', surclick: () => ouvrirRattachement(info) }) : null,
         // Départ en cours : c'est le retour (ou l'annulation) qui clôt l'information.
         st === 'terminee' || (departEnCours && !info.enAttente) ? null : el('button', {
           type: 'button', classe: 'info-bouton', surclick: () => { confirmerFin = info.id; rendre(); focaliser(`[data-id="${CSS.escape(info.id)}"] .info-confirmation .danger`); },
@@ -1239,13 +1247,120 @@ const Infos = (() => {
     if (info.enAttente) {
       // Pas encore envoyée : on la retire simplement de la file d'attente.
       App.retirerDeFile(info.idFile);
-      avis = { texte: 'Publication annulée.', classe: 'succes' };
+      // Panne notée en même temps dans la main courante de l'appareil : retirée aussi, sauf si elle est déjà partie.
+      const saisie = String(info.origine || '').split('|')[2];
+      const signalement = saisie && App.fileAttente().find((e) => e.id === saisie && e.donnees && e.donnees.duMur);
+      if (signalement) App.retirerDeFile(signalement.id);
+      avis = { texte: info.duMur && !signalement ? 'Publication annulée. La panne reste notée dans la main courante de l\'appareil.' : 'Publication annulée.', classe: 'succes' };
       rendre();
       return;
     }
     const ok = App.mettreEnFile({ action: 'terminerInfo', donnees: { id: info.id }, agent: agent() });
     avis = ok ? { texte: `« ${info.titre} » est terminée.`, classe: 'succes' } : { texte: 'Impossible d\'enregistrer sur cet appareil.', classe: 'erreur' };
     rendre();
+  }
+
+  // ---------- Appareil concerné par une panne ----------
+  const estPanne = (idType) => idType === 'panne' || typeDe(idType).icone === 'panne';
+  const materielPret = () => typeof Materiel !== 'undefined' && Boolean(Materiel.signalerDepuisMur);
+  const peutRattacher = (info, st) => materielPret() && estPanne(info.type) && !info.materiel && !info.origine && !info.enAttente && st !== 'terminee';
+
+  /**
+   * Choix de l'appareil : proposé d'après le titre, ou cherché dans la liste gardée sur l'appareil (fonctionne hors ligne).
+   * Rien n'est choisi d'office. valeur() : null, ou { id, nom, amener }.
+   */
+  function champAppareil(lireTitre) {
+    const PROPOSITIONS_MAX = 6;
+    const idCherche = nouvelId();
+    let choisi = null;
+    const zoneChoix = el('div', { classe: 'appareil-choix' });
+    const annonce = el('p', { classe: 'info-note', role: 'status' });
+    const resultats = el('div', { classe: 'appareil-liste' });
+    const cherche = el('input', { id: idCherche, type: 'search', autocomplete: 'off', placeholder: 'Ex. : Touch 7 3, ou n° biomed', surinput: () => majListe(),
+      // Entrée : ne publie pas l'information pendant une recherche.
+      surkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
+    const saisie = el('div', { classe: 'champ' }, el('label', { for: idCherche, texte: 'Chercher un appareil' }), cherche);
+    const amener = el('input', { type: 'checkbox', surchange: () => majAide() });
+    const aide = el('p', { classe: 'info-note' });
+
+    const detail = (a) => [a.numBiomed && `Biomed ${a.numBiomed}`, a.statut].filter(Boolean).join(' · ');
+    const bouton = (a) => el('button', { type: 'button', classe: 'appareil-proposition', surclick: () => { choisir(a); zoneChoix.querySelector('button').focus(); } },
+      el('strong', { texte: a.nom }), el('small', { texte: detail(a) }));
+    function majAide() {
+      aide.textContent = amener.checked
+        ? `${['En service', 'Prêté'].includes(choisi.statut) ? 'L\'appareil passe « En panne ». ' : ''}Son départ est suivi sur le mur ; l'information se clôt à son retour.`
+        : 'La panne est notée dans la main courante de l\'appareil. Son statut ne change pas.';
+    }
+    function choisir(a) {
+      choisi = a;
+      if (a) { amener.checked = !a.dejaParti; amener.disabled = a.dejaParti; }
+      maj();
+    }
+    function majListe() {
+      const q = cherche.value.trim();
+      const liste = q ? Materiel.chercher(q) : Materiel.reconnaitre(lireTitre());
+      const trop = liste.length > PROPOSITIONS_MAX;
+      resultats.replaceChildren(...liste.slice(0, PROPOSITIONS_MAX).map(bouton));
+      if (!Materiel.appareils().length) annonce.textContent = 'Liste des appareils pas encore reçue sur cet appareil. Vous pourrez rattacher l\'information plus tard, depuis le mur.';
+      else if (trop) annonce.textContent = `${liste.length} appareils possibles : ajoutez le numéro pour préciser.`;
+      else if (q) annonce.textContent = liste.length ? '' : 'Aucun appareil trouvé.';
+      else annonce.textContent = liste.length ? 'Est-ce cet appareil ? Touchez-le pour rattacher la panne à sa fiche.' : '';
+    }
+    function maj() {
+      if (choisi) {
+        zoneChoix.replaceChildren(
+          el('div', { classe: 'appareil-choisi' },
+            el('span', {}, el('strong', { texte: choisi.nom }), el('small', { texte: detail(choisi) })),
+            el('button', { type: 'button', classe: 'info-bouton', texte: 'Changer', surclick: () => { choisir(null); cherche.focus(); } })),
+          el('label', { classe: 'mat-case-libelle' }, amener,
+            el('span', { texte: choisi.dejaParti ? 'Départ déjà en cours, ou appareil en maintenance' : 'À amener au service biomédical' })),
+          aide);
+        majAide();
+        return;
+      }
+      zoneChoix.replaceChildren(annonce, resultats, saisie);
+      majListe();
+    }
+    maj();
+    // Liste jamais reçue ici (ex. ambulancier) : demandée maintenant.
+    if (!Materiel.appareils().length) Materiel.recharger().then(() => { if (!choisi) majListe(); });
+    return {
+      element: zoneChoix,
+      surTitre() { if (!choisi && !cherche.value.trim()) majListe(); },
+      valeur: () => (choisi ? { id: choisi.id, nom: choisi.nom, amener: amener.checked && !choisi.dejaParti } : null),
+    };
+  }
+
+  /** Panne déjà sur le mur : notée dans la main courante de l'appareil choisi, à la date de l'information, puis rattachée. */
+  function ouvrirRattachement(info) {
+    const message = el('p', { classe: 'message erreur', role: 'alert' });
+    const appareil = champAppareil(() => info.titre || '');
+    const creee = new Date(info.creee);
+    const datee = !Number.isNaN(creee.getTime());
+    ouvrirFenetre('Rattacher à un appareil', nouvelId(), el('form', {
+      classe: 'formulaire', novalidate: true,
+      sursubmit: (e) => {
+        e.preventDefault();
+        const a = appareil.valeur();
+        if (!a) { message.textContent = 'Choisissez l\'appareil concerné.'; return; }
+        const publiee = `Information du mur publiée par ${info.auteur || 'un agent'}${datee ? ` le ${creee.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}.`;
+        const origine = Materiel.signalerDepuisMur(a.id, {
+          description: [publiee, info.titre, info.texte].filter(Boolean).join('\n'), amener: a.amener,
+          ...(datee ? { date: creee.toLocaleDateString('fr-CA') } : {}),
+        });
+        if (!origine || !App.mettreEnFile({ action: 'rattacherInfo', donnees: { id: info.id, materiel: a.id, origine }, agent: agent() })) {
+          if (origine) App.retirerDeFile(origine.split('|')[2]);
+          message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine ?).';
+          return;
+        }
+        fermerFenetre();
+        avis = { texte: `Information rattachée : ${a.nom}.`, classe: 'succes' };
+        rendre();
+      },
+    },
+    el('p', { texte: `« ${info.titre} » sera notée dans la main courante de l'appareil, avec ses commentaires.` }),
+    appareil.element, message,
+    el('button', { type: 'submit', classe: 'principal', texte: 'Rattacher' })));
   }
 
   // ---------- Publication ----------
@@ -1273,6 +1388,12 @@ const Infos = (() => {
     const message = el('p', { classe: 'message', role: 'status' });
     const pieces = (prerempli.pieces || []).slice(); // ex. photo d'un signalement de matériel
 
+    // Panne : appareil du suivi du matériel, sauf si l'information vient déjà de sa fiche.
+    const appareil = materielPret() && !prerempli.materiel && !prerempli.origine
+      ? champAppareil(() => { const t = document.getElementById(ids.titre); return t ? t.value : prerempli.titre || ''; }) : null;
+    const blocAppareil = appareil ? el('fieldset', { classe: 'question', hidden: true },
+      el('legend', {}, 'Appareil concerné ', el('small', { texte: '(facultatif)' })), appareil.element) : null;
+
     const majNote = () => {
       const debut = champDebut.value || jour();
       champFin.min = debut;
@@ -1286,7 +1407,8 @@ const Infos = (() => {
       el('fieldset', { classe: 'question' }, el('legend', { texte: 'Type' }), el('div', { classe: 'choix-types' }, radioType)),
       el('fieldset', { classe: 'question' }, el('legend', { texte: 'Importance' }), el('div', { classe: 'choix-importances' }, radioImportance)),
       el('div', { classe: 'champ' }, el('label', { for: ids.titre, texte: 'Titre' }),
-        el('input', { id: ids.titre, maxlength: '120', required: true, placeholder: 'Ex. : F22 au garage jusqu\'à jeudi', autocomplete: 'off' })),
+        el('input', { id: ids.titre, maxlength: '120', required: true, placeholder: 'Ex. : F22 au garage jusqu\'à jeudi', autocomplete: 'off', surinput: () => { if (appareil) appareil.surTitre(); } })),
+      blocAppareil,
       el('div', { classe: 'champ' }, el('label', { for: ids.texte }, 'Détails ', el('small', { texte: '(facultatif)' })),
         el('textarea', { id: ids.texte, maxlength: '1500', rows: '3' })),
       el('fieldset', { classe: 'question' }, el('legend', {}, 'Photos, documents, liens ', el('small', { texte: '(facultatif)' })), editeurPieces(pieces)),
@@ -1305,6 +1427,7 @@ const Infos = (() => {
     formulaireEl.addEventListener('change', (e) => {
       if (e.target.name === 'info-type') {
         typeChoisi = e.target.value;
+        if (blocAppareil) { blocAppareil.hidden = !estPanne(typeChoisi); appareil.surTitre(); }
         // L'importance suit le type tant que l'agent ne l'a pas changée lui-même.
         if (!importanceManuelle) {
           const imp = typeDe(typeChoisi).importance || 'normale';
@@ -1344,8 +1467,15 @@ const Infos = (() => {
       // Information d'un appareil en panne (depuis le suivi du matériel) : suivi du biomédical dans l'information.
       if (prerempli.materiel) { donnees.materiel = prerempli.materiel; donnees.suivi = prerempli.suivi === 'au-biomed' ? 'au-biomed' : prerempli.suivi === true; }
       if (prerempli.origine) { donnees.origine = prerempli.origine; donnees.suivi = false; } // entrée d'historique d'origine (departs.js)
-      const ok = App.mettreEnFile({ action: 'creerInfo', donnees, agent: agent() });
+      const a = appareil && estPanne(typeChoisi) ? appareil.valeur() : null;
+      if (a) { // la panne d'abord : son départ existe quand l'information arrive au serveur
+        const photo = pieces.find((p) => p.type === 'photo');
+        const origine = Materiel.signalerDepuisMur(a.id, { description: [titre, donnees.texte].filter(Boolean).join('\n'), amener: a.amener, photo: photo ? photo.donnees : '' });
+        if (origine) Object.assign(donnees, { materiel: a.id, origine, suivi: false, duMur: true });
+      }
+      const ok = (!a || donnees.origine) && App.mettreEnFile({ action: 'creerInfo', donnees, agent: agent() });
       if (!ok) {
+        if (donnees.duMur) App.retirerDeFile(donnees.origine.split('|')[2]);
         message.textContent = 'Impossible d\'enregistrer sur cet appareil (mémoire pleine : pièces jointes trop lourdes ?).';
         message.className = 'message erreur';
         return;

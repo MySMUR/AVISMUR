@@ -126,7 +126,9 @@ Classement : **Urgent**, puis **En cours** (importantes d'abord, puis celles don
 - Icône de statut en tête de l'encadré, même replié : horloge (à amener), flèche (parti), flèche de retour (à récupérer), coche (revenu), croix (annulé), point d'exclamation (date dépassée). Aussi pour la stérilisation et les commandes suivies.
 - Véhicule : l'appli demande toujours avant de changer la disponibilité.
 - Véhicule remis disponible, ou appareil remis en service depuis un autre écran : l'appli propose d'enregistrer le retour.
-- Les étapes et les commentaires du mur restent visibles dans l'historique du véhicule et la main courante de l'appareil, sous l'entrée d'origine. Une information écrite librement n'est reliée à rien.
+- Les étapes et les commentaires du mur restent visibles dans l'historique du véhicule et la main courante de l'appareil, sous l'entrée d'origine. 
+
+**Panne et appareil** : quand on publie une panne, l'appareil est proposé d'après le titre (« Touch 7 N°3 »), ou cherché par nom, n° interne ou n° biomed. Jamais choisi d'office, et facultatif. S'il est choisi, la panne est notée dans sa main courante (`signalerMateriel`) et l'information y est rattachée ; « À amener au service biomédical » le passe « En panne » et ouvre son départ. Une panne publiée sans appareil porte le bouton « Rattacher à un appareil » (action `rattacherInfo`, `Infos.gs` à jour nécessaire). Hors ligne compris : tout passe par la file d'attente.
 
 **Hors ligne** : le dernier mur reçu est gardé sur l'appareil ; une publication ou une fin passe par la file d'attente (« En attente d'envoi » sur la carte). Une publication pas encore envoyée peut être annulée.
 
