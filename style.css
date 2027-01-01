@@ -4686,3 +4686,7 @@ html[data-palette="dalto"] .inv-tb-ligne.anomalie { --tb-fond: #C98AAE; --tb-bor
 .appareil-proposition:hover, .appareil-choisi { border-color: var(--bleu); }
 .appareil-choisi > span { display: grid; gap: 0.1rem; }
 .appareil-choix small { color: var(--gris); }
+
+/* Inventaires : contenant retenu sur l'appareil (photo introuvable), choix de la version à garder */
+.inv-retenu { display: block; margin-top: .6rem; color: var(--encre); }
+.inv-retenu-choix { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; }
