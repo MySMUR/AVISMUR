@@ -1669,6 +1669,7 @@ const Inventaires = (() => {
       barre.firstChild.style.width = `${pct}%`;
       ligne.append(barre);
     }
+    if (!p && estAdmin()) ligne.append(...retenusPhoto().map(blocRetenu));
     ligne.className = `message inv-synchro ${nonGardees.size ? 'erreur' : synchro.classe}`.trim();
     ligne.hidden = !morceaux.length;
   }
@@ -1728,6 +1729,7 @@ const Inventaires = (() => {
       progresser();
     }
     const sansPhoto = new Set(); // contenants retenus : une de leurs photos est introuvable
+    const perdues = {}; // leurs photos introuvables
     for (const id of Object.keys(modifs.ids)) {
       const c = structure.contenants[id];
       if (!c) continue;
@@ -1737,7 +1739,7 @@ const Inventaires = (() => {
         if (!distante) {
           // Introuvable sur cet appareil (stockage vidé ou plein) : seul ce contenant attend, le reste part.
           // On n'envoie pas le contenant sans sa photo : celle du serveur serait effacée.
-          if (!donnees) { if (!c.supprime) sansPhoto.add(id); continue; }
+          if (!donnees) { if (!c.supprime) { sansPhoto.add(id); (perdues[id] = perdues[id] || []).push(locale); } continue; }
           const rep = await App.appeler('envoyerPhotoInventaire', { photo: donnees });
           if (!rep.ok) throw new RefusServeur(rep.erreur || 'photo refusée');
           distante = rep.id;
@@ -1779,18 +1781,75 @@ const Inventaires = (() => {
     if (sansPhoto.size && !connusServeur) await tirer(); // première synchronisation : on apprend ce que le serveur connaît
     if (!connusServeur) connusServeur = new Set();
     const envoyes = Object.fromEntries(Object.entries(modifs.ids).filter(([id]) => !retenu(id)));
+    photosPerdues = perdues;
     const reglages = modifs.reglages;
-    const rep = await App.appeler('enregistrerContenants', {
-      contenants: Object.keys(envoyes).map((id) => structure.contenants[id]).filter(Boolean).map(sansPhotoLocale),
-      reglages: reglages ? structure.reglages : undefined,
-    });
-    if (!rep.ok) throw new RefusServeur(rep.erreur || 'refus du serveur');
+    const contenants = Object.keys(envoyes).map((id) => structure.contenants[id]).filter(Boolean).map(sansPhotoLocale);
+    // Rien à envoyer (tout est retenu) : pas d'appel. Un envoi vide annonçait un changement à tous les appareils, qui
+    // relisaient les inventaires et relançaient cet envoi, toutes les 30 s et sans fin.
+    if (contenants.length || reglages) {
+      const rep = await App.appeler('enregistrerContenants', { contenants, reglages: reglages ? structure.reglages : undefined });
+      if (!rep.ok) throw new RefusServeur(rep.erreur || 'refus du serveur');
+    }
     // Un contenant modifié de nouveau pendant l'envoi reste à envoyer.
     Object.keys(envoyes).forEach((id) => { if (modifs.ids[id] === envoyes[id]) delete modifs.ids[id]; });
     if (reglages) modifs.reglages = false;
     sauverModifs();
     progresser('Relecture des inventaires…');
-    return [...sansPhoto].map((id) => structure.contenants[id]).filter(Boolean).map((c) => c.nom);
+  }
+  /*
+   * Contenants retenus sur cet appareil : { id: [photos introuvables] }. `versionsServeur` : leur version sur le serveur
+   * (dernière relecture). L'administrateur choisit laquelle garder depuis la ligne de synchronisation.
+   */
+  let photosPerdues = {};
+  let versionsServeur = {};
+  const datesServeur = {}; // date de la dernière modification sur le serveur
+  let choixServeur = ''; // contenant dont « Prendre celle du serveur » attend sa confirmation
+  const retenusPhoto = () => Object.keys(photosPerdues).filter((id) => modifs.ids[id] && contenant(id) && photosDe(contenant(id)).some((ph) => photosPerdues[id].includes(ph)));
+  const sansPhotos = (c) => ({ ...c, photo: '', vignette: '', vues: c.vues.map((v) => ({ ...v, photo: '' })) });
+  /** Garde les modifications de cet appareil ; chaque photo introuvable est remplacée par celle du serveur, sinon retirée. */
+  function garderSansPhotoPerdue(id) {
+    const c = contenant(id);
+    if (!c) return;
+    const s = versionsServeur[id];
+    const perdue = (ph) => photosPerdues[id].includes(ph);
+    if (perdue(c.photo)) c.photo = s ? s.photo : '';
+    if (perdue(c.vignette)) c.vignette = s ? s.vignette : '';
+    const vuesRetirees = [];
+    c.vues.filter((v) => perdue(v.photo)).forEach((v) => {
+      v.photo = ((s && s.vues.find((x) => x.id === v.id)) || {}).photo || '';
+      if (!v.photo) vuesRetirees.push(v.id); // une vue sans photo ne montre rien
+    });
+    c.vues = c.vues.filter((v) => !vuesRetirees.includes(v.id));
+    [c, ...c.vues].forEach((v) => { v.fleches = (v.fleches || []).filter((f) => !vuesRetirees.includes(f.vers)); });
+    delete photosPerdues[id];
+    marquer(id);
+    rendre({ garderPosition: true });
+  }
+  /** Abandonne les modifications de cet appareil pour ce contenant : la version du serveur les remplace. */
+  function prendreCelleDuServeur(id) {
+    if (!versionsServeur[id]) return;
+    structure.contenants[id] = versionsServeur[id];
+    delete modifs.ids[id];
+    delete photosPerdues[id];
+    sauverStructure();
+    sauverModifs();
+    etatSynchro('Version du serveur reprise.', 'succes');
+    rendre({ garderPosition: true });
+  }
+  function blocRetenu(id) {
+    const c = contenant(id);
+    const s = versionsServeur[id];
+    const nb = (x) => pluriel(x.articles.filter((a) => !a.separateur).length, 'article');
+    return el('span', { classe: 'inv-retenu' },
+      el('a', { href: lien(id), texte: cheminNoms(id) }),
+      el('span', { texte: s ? ` : ${nb(c)} sur cet appareil, ${nb(s)} sur le serveur${datesServeur[id] ? ` (modifié le ${new Date(datesServeur[id]).toLocaleDateString('fr-FR')})` : ''}.` : ' : pas encore sur le serveur.' }),
+      el('span', { classe: 'inv-retenu-choix' },
+        s ? el('button', { type: 'button', classe: 'cfg-bouton', texte: choixServeur === id ? 'Confirmer : abandonner mes modifications' : 'Prendre celle du serveur', surclick: () => {
+          if (choixServeur !== id) { choixServeur = id; etatSynchro(synchro.texte, synchro.classe); return; }
+          choixServeur = '';
+          prendreCelleDuServeur(id);
+        } }) : null,
+        el('button', { type: 'button', classe: 'cfg-bouton', texte: s && photosDe(s).length ? 'Envoyer la mienne avec la photo du serveur' : 'Envoyer la mienne sans photo', surclick: () => { choixServeur = ''; garderSansPhotoPerdue(id); } })));
   }
   /** Contenant supprimé dont une photo n'a jamais pu partir : envoyé sans elle (l'identifiant local ne dit rien au serveur). */
   function sansPhotoLocale(c) {
@@ -1829,10 +1888,15 @@ const Inventaires = (() => {
     supprimesServeur = (Array.isArray(rep.supprimes) ? rep.supprimes : []).filter((c) => c && ID.test(c.id));
     connusServeur = new Set([...rep.contenants, ...supprimesServeur].filter(Boolean).map((c) => c.id));
     const contenants = {};
+    versionsServeur = {};
     rep.contenants.forEach((c) => {
       if (!c || !ID.test(c.id)) return;
       const recu = normaliser(c);
       const local = structure.contenants[c.id];
+      if (photosPerdues[c.id] && modifs.ids[c.id] && local) {
+        // Seule la photo perdue les distingue (reprise depuis un autre appareil) : rien d'autre à envoyer, le serveur fait foi.
+        if (identiques(sansPhotos(local), sansPhotos(recu))) { delete modifs.ids[c.id]; delete photosPerdues[c.id]; sauverModifs(); } else { versionsServeur[c.id] = recu; datesServeur[c.id] = c.maj || ''; }
+      }
       // Inventaire identique à celui de l'appareil (cas courant : on vient de l'envoyer) : on garde l'objet
       // de l'appareil, auquel l'écran affiché est relié. Le remplacer ferait partir les ajouts suivants
       // dans une copie qui n'est plus enregistrée.
@@ -1923,12 +1987,13 @@ const Inventaires = (() => {
     let recu = false;
     try {
       const aEnvoyer = enAttente();
-      const retenus = aEnvoyer && estAdmin() ? await pousser() : [];
+      if (aEnvoyer && estAdmin()) await pousser();
       await tirer();
       progresser();
       recu = true;
+      const retenus = retenusPhoto();
       if (retenus.length) {
-        etatSynchro(`Photo introuvable sur cet appareil : ${retenus.map((n) => `« ${n} »`).join(', ')}. Sur cet appareil, ouvrez ${retenus.length > 1 ? 'ces contenants' : 'ce contenant'} en gestion et reprenez la photo (ou retirez-la) pour que ${retenus.length > 1 ? 'leurs' : 'ses'} modifications soient envoyées. Les autres sont enregistrées.`, 'erreur');
+        etatSynchro(`Vos autres modifications sont enregistrées. ${retenus.length > 1 ? 'Ces contenants restent' : 'Ce contenant reste'} à envoyer : une photo prise ici est introuvable. Choisissez la version à garder.`, 'erreur');
       } else etatSynchro(aEnvoyer ? 'Modifications enregistrées.' : '', 'succes');
     } catch (e) {
       const attente = enAttente();
@@ -8219,6 +8284,14 @@ const Inventaires = (() => {
       enfants: enfants(m.id).map((x) => x.id),
     };
   }
+  /**
+   * Gommettes comparables entre un exemplaire et son type : seulement celles d'un sous-inventaire présent ici (`parSource`).
+   * Une gommette restée dans le type après la suppression de son sous-inventaire faisait passer l'exemplaire pour
+   * personnalisé à jamais : ses gommettes ne suivaient plus le type.
+   */
+  const sourcesPresentes = (e) => new Set(Object.values(structure.contenants).filter((x) => !x.supprime && x.parent === e.id).map((x) => x.source || x.id));
+  const gommettesSuivies = (points, presentes) => (points || []).filter((p) => !p.cible || presentes.has(p.cible));
+  const vuesSuivies = (vues, presentes) => (vues || []).map((v) => ({ ...v, points: gommettesSuivies(v.points, presentes) }));
   /** Le même instantané, vu depuis un contenant d'exemplaire (identifiants traduits vers ceux du modèle). */
   function vueExemplaire(e) {
     const versModele = (id) => (contenant(id) || {}).source || id;
@@ -8246,12 +8319,14 @@ const Inventaires = (() => {
     if (!e.base) return [];
     const v = vueExemplaire(e);
     const racine = !contenant(e.parent) || !contenant(e.parent).source;
+    const ici = sourcesPresentes(e);
+    const suivi = (k, x) => (k === 'points' ? gommettesSuivies(x, ici) : k === 'vues' ? vuesSuivies(x, ici) : x);
     return Object.keys(CHAMPS_LIBELLES).filter((k) => !(racine && (k === 'nom' || k === 'ordre')))
       .filter((k) => !(k === 'etiquette' && !v.etiquette))
       .filter((k) => !clPropreAuVehicule(k, contenant(e.source) || {}, e.base))
       // Base antérieure à la répercussion des vignettes : sans vignette propre, le contenant suit le type.
       .filter((k) => !(k === 'vignette' && e.base.vignette === undefined && !v.vignette))
-      .filter((k) => !egal(k === 'articles' ? v.articles : v[k], k === 'articles' ? sansNoms(e.base.articles) : e.base[k]));
+      .filter((k) => !egal(suivi(k, v[k]), k === 'articles' ? sansNoms(e.base.articles) : suivi(k, e.base[k])));
   }
   const estPersonnalise = (e) => personnalisations(e).length > 0;
   const toutPersonnalise = (e) => estPersonnalise(e) || enfants(e.id).some(toutPersonnalise);
@@ -8393,6 +8468,47 @@ const Inventaires = (() => {
   }
 
   /**
+   * Fusion des gommettes et des flèches d'une photo. `ici` : la photo dans l'exemplaire `e` ; `base` : ses points à la dernière
+   * répercussion ; `type` : la photo du type. Chaque gommette non modifiée ici suit le type ; celle d'un sous-inventaire
+   * présent mais sans gommette ici est toujours posée (il resterait sinon introuvable sur la photo) ; une gommette
+   * déplacée ou renommée ici est gardée et signalée. Renvoie { fusion, duType, conflit, noms }.
+   */
+  function fusionnerGommettes(e, ici, base, type) {
+    const fils = Object.values(structure.contenants).filter((x) => !x.supprime && x.parent === e.id);
+    const filsDe = (source) => fils.find((x) => x.source === source);
+    const sourceDe = (id) => { const f = fils.find((x) => x.id === id); return f ? f.source || f.id : ''; };
+    const sig = (p, cible) => sigPoint({ ...p, cible });
+    const duType = type.points.map((p) => { const f = filsDe(p.cible); return f ? { ...p, cible: f.id } : null; }).filter(Boolean);
+    const dansBase = (source) => (base || []).find((p) => p.cible === source);
+    const noms = [];
+    const points = [];
+    duType.forEach((p) => {
+      const source = sourceDe(p.cible);
+      const local = ici.points.find((x) => x.cible === p.cible);
+      const b = dansBase(source);
+      if (!local || egal(sig(local, source), sig(p, source)) || (b && egal(sig(local, source), sigPoint(b)))) { points.push(p); return; }
+      points.push(local);
+      noms.push((contenant(p.cible) || {}).nom || '?');
+    });
+    // Gommettes que le type n'a pas (ou plus) : retirées si elles en venaient sans changement, gardées sinon.
+    ici.points.filter((p) => sourceDe(p.cible) && !duType.some((x) => x.cible === p.cible)).forEach((p) => {
+      const b = dansBase(sourceDe(p.cible));
+      if (b && egal(sig(p, sourceDe(p.cible)), sigPoint(b))) return;
+      points.push(p);
+      noms.push((contenant(p.cible) || {}).nom || '?');
+    });
+    const flType = (type.fleches || []).map(sigFleche);
+    const flIci = (ici.fleches || []).map(sigFleche);
+    const flSuivent = egal(flIci, flType) || egal(flIci, (base || []).filter((p) => !p.cible));
+    if (!flSuivent) noms.push('flèches');
+    return {
+      fusion: { points, fleches: copieProfonde(flSuivent ? type.fleches || [] : ici.fleches || []) },
+      duType: { points: duType, fleches: copieProfonde(type.fleches || []) },
+      conflit: noms.length > 0, noms,
+    };
+  }
+
+  /**
    * Répercute le contenant `m` du modèle sur le contenant `e` de l'exemplaire, et récursivement.
    * `forcer` : « Revenir au modèle » (ce contenant seulement : ses sous-inventaires gardent leurs personnalisations).
    * Renvoie { modifies, conserves }.
@@ -8457,18 +8573,28 @@ const Inventaires = (() => {
         bilanR.modifies += 1;
       } else if (base.enfants.includes(ef.source)) bilanR.conserves += 1;
     });
-    // Points : traduits vers les sous-inventaires de cet exemplaire
-    const versExemplaire = (cible) => (enfants(e.id).find((x) => x.source === cible) || {}).id;
-    const pointsConflit = !forcer && !egal(vueExemplaire(e).points, base.points) && !egal(vueExemplaire(e).points, nm.points);
-    if (forcer || egal(vueExemplaire(e).points, base.points) || (pointsConflit && decider(e, 'points', 'Gommettes de la photo (position ou texte) modifiées ici'))) {
-      e.points = m.points.map((p) => { const id = versExemplaire(p.cible); return id ? { ...p, cible: id } : null; }).filter(Boolean);
-      e.fleches = copieProfonde(m.fleches || []);
-    } else if (pointsConflit) bilanR.conserves += 1;
-    // Vues supplémentaires : comme les points, l'ensemble suit le modèle tant que le sac ne les a pas modifiées.
-    const vuesConflit = !forcer && !egal(vueExemplaire(e).vues, base.vues || []) && !egal(vueExemplaire(e).vues, nm.vues);
-    if (forcer || egal(vueExemplaire(e).vues, base.vues || []) || (vuesConflit && decider(e, 'vues', 'Vues supplémentaires (photos, gommettes) modifiées ici'))) {
-      e.vues = m.vues.map((v) => ({ ...copieProfonde(v), points: v.points.map((p) => { const id = versExemplaire(p.cible); return id ? { ...p, cible: id } : null; }).filter(Boolean) }));
-    } else if (vuesConflit) bilanR.conserves += 1;
+    // Gommettes et flèches : fusionnées une par une (voir fusionnerGommettes), vers les sous-inventaires de cet exemplaire.
+    const nomsConflit = (noms) => (noms.length ? ` : ${noms.join(', ')}` : '');
+    const g = fusionnerGommettes(e, e, base.points, m);
+    if (forcer || (g.conflit && decider(e, 'points', `Gommettes de la photo (position ou texte) modifiées ici${nomsConflit(g.noms)}`))) Object.assign(e, g.duType);
+    else { Object.assign(e, g.fusion); if (g.conflit) bilanR.conserves += 1; }
+    // Vues supplémentaires : mêmes photos que dans le type (ou non modifiées ici), leurs gommettes sont fusionnées vue par vue ;
+    // sinon l'ensemble est gardé, sauf choix contraire.
+    const cadres = (vues) => (vues || []).map((x) => ({ ...x, points: [] }));
+    const cadresSuivis = egal(cadres(vueExemplaire(e).vues), cadres(base.vues)) || egal(cadres(vueExemplaire(e).vues), cadres(nm.vues));
+    const vuesFusion = m.vues.map((mv) => {
+      const ev = e.vues.find((x) => x.id === mv.id);
+      const bv = (base.vues || []).find((x) => x.id === mv.id);
+      return { mv, g: fusionnerGommettes(e, ev || { points: [], fleches: [] }, bv ? bv.points : [], mv) };
+    });
+    const vuesAvec = (cle) => vuesFusion.map(({ mv, g: gv }) => ({ ...copieProfonde(mv), ...gv[cle] }));
+    const vuesConflit = !cadresSuivis || vuesFusion.some((x) => x.g.conflit);
+    if (forcer || !vuesConflit || decider(e, 'vues', `Vues supplémentaires (photos, gommettes) modifiées ici${nomsConflit([...new Set(vuesFusion.flatMap((x) => x.g.noms))])}`)) {
+      e.vues = vuesAvec(forcer || vuesConflit ? 'duType' : 'fusion');
+    } else {
+      if (cadresSuivis) e.vues = vuesAvec('fusion');
+      bilanR.conserves += 1;
+    }
     // Articles
     const [articles, conserves] = fusionnerArticles(e, sansNoms(base.articles), m, forcer, decider);
     e.articles = articles;
@@ -8584,6 +8710,9 @@ const Inventaires = (() => {
       const src = contenant(x.source);
       if (!src || !x.base) return false;
       const nm = instantane(src);
+      // Gommette du type absente ici alors que le sous-inventaire y est (répercussion incomplète des versions avant v536).
+      const posees = new Set(x.points.map((p) => p.cible));
+      if (src.points.some((p) => { const f = enfants(x.id).find((y) => y.source === p.cible); return f && !posees.has(f.id); })) return true;
       return cles.some((k) => {
         if (k === 'vignette' && x.base.vignette === undefined) return false; // base antérieure aux vignettes
         if (k === 'etiquette' && x.base.etiquette === undefined) return false;
